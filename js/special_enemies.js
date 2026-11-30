@@ -20,6 +20,8 @@ import {
   HARD_MODE_MAX_UNLOCK_SECTOR,
   LOGICAL_H,
   LOGICAL_W,
+  MIRAI_LEGION_MAX_REPLACEMENTS,
+  MIRAI_LEGION_REPLACE_DELAY,
   PLAYER_MAX_Y,
   PULSAR_FIRE_INTERVAL,
   SUPER_CENTOID_HEAD_HP,
@@ -98,6 +100,10 @@ function getAbsorbedTintForPrey(preyType) {
       return { outer: '#59081a', mid: '#ff1e42', bright: '#ffa6b8' };
     case 'PULSAR':
       return { outer: '#594804', mid: '#ffe640', bright: '#ffffff' };
+    case 'BOTNET':
+      return { outer: '#072420', mid: '#26f0c8', bright: '#c8fff3' };
+    case 'POLYMORPH':
+      return { outer: '#2d0821', mid: '#ff3b9a', bright: '#ffc4e4' };
     default:
       return { outer: '#2e4700', mid: '#ccff00', bright: '#edff8f' };
   }
@@ -450,8 +456,24 @@ export function handleCentoidSegmentDestroyed(game, e, idx, scored = true) {
  * or +3 (Elite) new 3 HP segments onto its chain!
  */
 function devourPreyAndGrowCentophage(game, chain, segs, prey) {
+  if (!prey || (prey.type === 'POLYMORPH' && prey.miraiLegionId)) return;
   const preyIdx = game.enemies.indexOf(prey);
   if (preyIdx < 0) return;
+
+  // If Centophage devours a Mirai Legion Botnet, queue its replacement slot 3.0s later (capped at 4 replacements)!
+  if (prey.type === 'BOTNET' && prey.miraiLegionId && game.miraiLegions) {
+    const leg = game.miraiLegions.get(prey.miraiLegionId);
+    if (leg && prey.miraiSlot && (leg.replacementsUsed || 0) < MIRAI_LEGION_MAX_REPLACEMENTS) {
+      if (!leg.deadSlots) leg.deadSlots = [];
+      if (!leg.deadSlots.some(ds => ds.slotIdx === prey.miraiSlotIdx)) {
+        leg.deadSlots.push({
+          slotIdx: prey.miraiSlotIdx,
+          slot: prey.miraiSlot,
+          readyTimer: MIRAI_LEGION_REPLACE_DELAY
+        });
+      }
+    }
+  }
 
   const meta = UNIT_META[prey.type] || { tier: 1 };
   const rawGain = meta.tier === 3 ? 3 : (meta.tier === 2 ? 2 : 1);
@@ -613,9 +635,12 @@ export function updateCentoids(game, dt) {
     );
 
     // Master Centophage Parasitic Hunt Scheduler (every 2s -> 80% chase non-centoid, else 6s cooldown!)
+    // NEVER targets or consumes Master-tier Polymorphs inside Mirai Legions!
     if (chain.isCentophage && !challengeEscaping) {
       if (chain.chaseTargetId !== null) {
-        chasingPrey = game.enemies.find(o => o.id === chain.chaseTargetId && !o.isCentoid) || null;
+        chasingPrey = game.enemies.find(
+          o => o.id === chain.chaseTargetId && !o.isCentoid && !(o.type === 'POLYMORPH' && o.miraiLegionId)
+        ) || null;
         if (!chasingPrey) {
           chain.chaseTargetId = null;
           chain.chaseTimer = CENTOPHAGE_CHECK_INTERVAL;
@@ -627,6 +652,7 @@ export function updateCentoids(game, dt) {
         if (chain.chaseTimer <= 0) {
           const candidates = game.enemies.filter((o) => {
             if (!o || o.isCentoid) return false;
+            if (o.type === 'POLYMORPH' && o.miraiLegionId) return false;
             const meta = UNIT_META[o.type];
             return meta && meta.tier >= 1 && meta.tier <= 3 && o.y >= 16 && o.y <= LOGICAL_H - 36;
           });
@@ -790,7 +816,7 @@ export function updateCentoids(game, dt) {
  * Updates Pulsar 3.0s leaf-falling electro ball firing (both in formation & diving!).
  */
 export function updatePulsarAttacks(game, e, dt) {
-  if (e.type !== 'PULSAR' || game.sandboxIdle || (e.fireDisabledTimer || 0) > 0) return;
+  if (e.type !== 'PULSAR' || game.sandboxIdle || (e.fireDisabledTimer || 0) > 0 || (e.infectedTimer || 0) > 0) return;
   if (e.state !== 'FORMATION' && e.state !== 'DIVING') return;
   e.pulsarTimer = (e.pulsarTimer !== undefined ? e.pulsarTimer : PULSAR_FIRE_INTERVAL * (0.5 + Math.random() * 0.5)) - dt;
   if (e.pulsarTimer <= 0 && game.player.alive) {
@@ -848,7 +874,7 @@ export function applyCostBasedSwaps(slots, effSec, hardMode = false) {
   const sec = hardMode ? Math.max(effSec, HARD_MODE_MAX_UNLOCK_SECTOR) : effSec;
   const unlockedByTier = (tier) =>
     Object.entries(UNIT_META)
-      .filter(([, meta]) => meta.tier === tier && sec >= meta.minSec)
+      .filter(([, meta]) => meta.tier === tier && !meta.noFullFormSwap && sec >= meta.minSec)
       .map(([type]) => type);
 
   const normalPool = unlockedByTier(1);
@@ -873,22 +899,29 @@ export function applyCostBasedSwaps(slots, effSec, hardMode = false) {
       continue;
     }
 
-    // 1) Normal (Tier 1, Cost 1): Up (+1 tier) — 2x Normal -> 1x Advanced (Cost 2)
-    if (meta.tier === 1 && advPool.length > 0) {
-      let partnerIdx = -1;
-      for (let j = i + 1; j < slots.length; j++) {
-        if (!consumed.has(j) && UNIT_META[slots[j].type]?.tier === 1) {
-          partnerIdx = j;
-          break;
+    // 1) Normal (Tier 1, Cost 1): Up (+1 tier: 2x Normal -> 1x Advanced) OR Sideways (Normal <-> Normal, incl. Botnet!)
+    if (meta.tier === 1) {
+      if (advPool.length > 0 && Math.random() < 0.50) {
+        let partnerIdx = -1;
+        for (let j = i + 1; j < slots.length; j++) {
+          if (!consumed.has(j) && UNIT_META[slots[j].type]?.tier === 1) {
+            partnerIdx = j;
+            break;
+          }
+        }
+        if (partnerIdx >= 0) {
+          consumed.add(partnerIdx);
+          const swapped = pick(advPool);
+          if (swapped) {
+            result.push({ ...slot, type: swapped });
+            continue;
+          }
         }
       }
-      if (partnerIdx >= 0) {
-        consumed.add(partnerIdx);
-        const swapped = pick(advPool);
-        if (swapped) {
-          result.push({ ...slot, type: swapped });
-          continue;
-        }
+      const altNormal = pick(normalPool, slot.type);
+      if (altNormal && altNormal !== slot.type) {
+        result.push({ ...slot, type: altNormal });
+        continue;
       }
     }
 

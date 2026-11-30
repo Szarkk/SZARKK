@@ -124,7 +124,9 @@ export class SynthEngine {
             ? [329.63, 493.88, 659.25, 987.77]
             : (type === 'PLASMA'
               ? [392.0, 587.33, 880.0, 1318.5]
-              : [392.0, 523.25, 783.99, 1046.5]))));
+              : (type === 'PAYLOAD'
+                ? [349.23, 523.25, 783.99, 1244.51]
+                : [392.0, 523.25, 783.99, 1046.5])))));
     notes.forEach((f, i) => this.tone(f, f * 1.04, 0.11, 'square', 0.18, i * 0.055));
   }
 
@@ -148,6 +150,11 @@ export class SynthEngine {
     this.noise(0.11, 0.10, 2600);
     this.tone(860, 420, 0.06, 'square', 0.09, 0);
     this.tone(540, 1080, 0.07, 'square', 0.09, 0.06);
+  }
+
+  playPrismVortex() {
+    this.tone(260, 1180, 0.78, 'triangle', 0.13, 0);
+    this.tone(390, 1560, 0.72, 'sine', 0.10, 0.05);
   }
 
   playPrismTick(step = 0) {
@@ -187,6 +194,38 @@ export class SynthEngine {
   playPlasmaRingBounce() {
     this.tone(680, 1320, 0.09, 'sine', 0.18);
     this.tone(1140, 720, 0.08, 'triangle', 0.12, 0.015);
+  }
+
+  playBotnetLock() {
+    this.tone(860, 1480, 0.08, 'square', 0.11, 0);
+    this.tone(1480, 1920, 0.06, 'triangle', 0.09, 0.07);
+  }
+
+  playBotnetBlitz() {
+    this.tone(1180, 290, 0.16, 'sawtooth', 0.16, 0);
+    this.noise(0.10, 0.11, 2200);
+  }
+
+  playPolymorphMagnet() {
+    this.tone(240, 760, 0.24, 'sawtooth', 0.15, 0);
+    this.tone(520, 1040, 0.22, 'triangle', 0.13, 0.06);
+  }
+
+  playZeroDayCharge() {
+    this.tone(220, 540, 0.28, 'sawtooth', 0.16, 0);
+    this.tone(440, 880, 0.26, 'square', 0.11, 0.06);
+  }
+
+  playZeroDayFire() {
+    this.noise(0.14, 0.20, 2400);
+    this.tone(1280, 320, 0.20, 'sawtooth', 0.22, 0);
+    this.tone(640, 1680, 0.16, 'square', 0.15, 0.02);
+  }
+
+  playZeroDayInfect() {
+    this.noise(0.10, 0.15, 2800);
+    this.tone(980, 420, 0.08, 'square', 0.14, 0);
+    this.tone(540, 1360, 0.11, 'sawtooth', 0.14, 0.05);
   }
 
   playPurpleBullet(weakened = false) {

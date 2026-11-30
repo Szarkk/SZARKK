@@ -7,10 +7,16 @@ import {
   ARC_WAVE_SPEED,
   CANNON_AOE_RADIUS,
   CANNON_SHOT_SPEED,
+  CHAIN_LIGHTNING_CANNON_AOE_RADIUS,
+  CHAIN_LIGHTNING_CANNON_DISABLE_DUR,
+  CHAIN_LIGHTNING_CANNON_DMG,
+  CHAIN_LIGHTNING_CANNON_MAX_JUMPS,
+  CHAIN_LIGHTNING_CANNON_SPEED,
   CHAIN_LIGHTNING_DMG,
   CHAIN_LIGHTNING_JUMP_RANGE,
   CHAIN_LIGHTNING_MAX_JUMPS,
   CHAIN_LIGHTNING_RANGE,
+  CHAIN_LIGHTNING_SHIELD_DUR,
   CLONE_FIRE_COOLDOWN,
   CLONE_IFRAMES,
   COLORS,
@@ -43,7 +49,7 @@ import {
   hasPowerup,
   removePowerupSlot
 } from './powerups.js';
-import { getPlayerDamageMult, getPlayerFireCooldownMult, getPlayerMoveSpeedMult, isPlasmaShieldActive, isPlayerShootingLightning } from './player.js';
+import { getPlayerDamageMult, getPlayerFireCooldownMult, getPlayerMoveSpeedMult, isLightningShieldActive, isPlasmaShieldActive, isPlayerShootingLightning } from './player.js';
 import { damageEnforcerWing, shatterThreadTrail } from './enforcers.js';
 import { damageEnemy } from './enemies.js';
 
@@ -127,11 +133,13 @@ export function detonateCannonShot(game, x, y, dmg, aoeRadius) {
     }
   }
 
+  let cannonHitAny = false;
+
   // Damage all Enforcer Wings inside the AOE blast
   for (let li = game.enforcerWings.length - 1; li >= 0; li--) {
     const ew = game.enforcerWings[li];
     if (Math.hypot(ew.x - x, ew.y - y) <= aoeRadius + 14) {
-      game.shotsHit++;
+      cannonHitAny = true;
       damageEnforcerWing(game, li, dmg);
     }
   }
@@ -141,7 +149,7 @@ export function detonateCannonShot(game, x, y, dmg, aoeRadius) {
     const ei = game.enemies.indexOf(e);
     if (ei < 0) continue;
     if (Math.hypot(e.x - x, e.y - y) <= aoeRadius + e.hitRadius) {
-      game.shotsHit++;
+      cannonHitAny = true;
       damageEnemy(game, ei, dmg, e.x, e.y, COLORS.purpleBright);
     }
   }
@@ -150,9 +158,11 @@ export function detonateCannonShot(game, x, y, dmg, aoeRadius) {
   for (let ci = game.capsules.length - 1; ci >= 0; ci--) {
     const cap = game.capsules[ci];
     if (Math.hypot(cap.x - x, cap.y - y) <= aoeRadius + cap.hitRadius) {
+      cannonHitAny = true;
       destroyAndCollectCapsule(game, ci);
     }
   }
+  if (cannonHitAny) game.shotsHit++;
 }
 
 /**
@@ -297,11 +307,30 @@ export function updateContinuousLaserBeams(game, dt = 0) {
       stopY = threadBlock.y;
     }
 
+    // 1b) Botnets inside a Mirai Legion CANNOT be pierced by Continuous Laser!
+    // Find the closest Mirai Legion Botnet along [stopY .. beamBottomY] and stop the beam on it.
+    let botnetBlock = null;
+    for (const e of game.enemies) {
+      if (e.type !== 'BOTNET' || !e.miraiLegionId) continue;
+      const beamHalfW = e.hitRadius + 5;
+      if (e.y <= beamBottomY && e.y >= stopY && Math.abs(e.x - beamX) <= beamHalfW) {
+        if (!botnetBlock || e.y > botnetBlock.y) {
+          botnetBlock = { enemy: e, y: e.y };
+        }
+      }
+    }
+    if (botnetBlock) {
+      threadBlock = null;
+      stopY = botnetBlock.y;
+    }
+
+    let beamHitAny = !!threadBlock;
+
     // 2) Pop any floating Power-Up Capsules pierced by the beam (stacks without canceling laser)
     for (let ci = game.capsules.length - 1; ci >= 0; ci--) {
       const cap = game.capsules[ci];
-      if (cap.y <= beamBottomY && cap.y >= stopY && Math.abs(cap.x - beamX) <= cap.hitRadius + 4) {
-        game.shotsHit++;
+      if (cap.y <= beamBottomY && (botnetBlock ? cap.y > stopY : cap.y >= stopY) && Math.abs(cap.x - beamX) <= cap.hitRadius + 4) {
+        beamHitAny = true;
         destroyAndCollectCapsule(game, ci);
       }
     }
@@ -311,24 +340,28 @@ export function updateContinuousLaserBeams(game, dt = 0) {
     // 3) Pierce ALL Enforcer Wings along the beam segment [stopY .. beamBottomY]
     for (let li = game.enforcerWings.length - 1; li >= 0; li--) {
       const ew = game.enforcerWings[li];
-      if (ew.y <= beamBottomY && ew.y >= stopY && Math.abs(ew.x - beamX) <= 18) {
+      if (ew.y <= beamBottomY && (botnetBlock ? ew.y > stopY : ew.y >= stopY) && Math.abs(ew.x - beamX) <= 18) {
         impacts.push(ew.y);
+        beamHitAny = true;
         if (shouldDamageTick) {
-          if (shouldFxTick) game.shotsHit++;
           damageEnforcerWing(game, li, tickBeamDmg, quietTick);
         }
       }
     }
 
     // 4) Pierce ALL Enemy Ships along the beam segment [stopY .. beamBottomY] (snapshot-safe!)
+    //    When blocked by a Mirai Legion Botnet, ONLY enemies strictly in front of it plus that Botnet take damage!
     for (const e of [...game.enemies]) {
       const ei = game.enemies.indexOf(e);
       if (ei < 0) continue;
       const beamHalfW = e.hitRadius + 5;
-      if (e.y <= beamBottomY && e.y >= stopY && Math.abs(e.x - beamX) <= beamHalfW) {
+      const withinSeg = botnetBlock
+        ? (e === botnetBlock.enemy || (e.y <= beamBottomY && e.y > stopY + 0.001))
+        : (e.y <= beamBottomY && e.y >= stopY);
+      if (withinSeg && Math.abs(e.x - beamX) <= beamHalfW) {
         impacts.push(e.y);
+        beamHitAny = true;
         if (shouldDamageTick) {
-          if (shouldFxTick) game.shotsHit++;
           const isFluxBoss = e.type === 'FLUX_ENFORCER' || e.type === 'MASTER_FLUX_ENFORCER';
           const isNormalTier = e.type === 'DRONE' || e.type === 'INTERCEPTOR';
           const finalDmg = isNormalTier
@@ -352,6 +385,7 @@ export function updateContinuousLaserBeams(game, dt = 0) {
     //    - Flux Cyan Thread refracts slowed red bolts on the normal FX cadence (no bullet spam)
     if (shouldFxTick) {
       game.shotsFired++;
+      if (beamHitAny) game.shotsHit++;
     }
     if (threadBlock) {
       if (threadBlock.kind === 'NULL_THREAD' && shouldDamageTick) {
@@ -367,7 +401,7 @@ export function updateContinuousLaserBeams(game, dt = 0) {
           }
         }
       } else if (threadBlock.kind === 'FLUX_THREAD' && shouldFxTick) {
-        // Beam refracts through cyan Flux Thread into slowed red bullets that dissolve after 2.0s!
+        // Flux Thread Nerf: Continuous Laser refracts into slowed red bolts that DO NOT dissolve (dissolve is regular bullets only!)
         game.playerBullets.push({
           x: beamX,
           y: stopY - 6,
@@ -376,9 +410,10 @@ export function updateContinuousLaserBeams(game, dt = 0) {
           weakened,
           purple: false,
           redLaserBullet: true,
+          skipAccuracyHit: true,
           slowedByFlux: true,
-          dissolveTimer: SLOWED_BULLET_DISSOLVE_TIME,
-          dissolveMax: SLOWED_BULLET_DISSOLVE_TIME
+          dissolveTimer: 0,
+          dissolveMax: 0
         });
         game.synth.playShotSlow();
         game.spawnDeleteBurst(beamX, stopY, COLORS.nullRed, 4, 68);
@@ -391,8 +426,10 @@ export function updateContinuousLaserBeams(game, dt = 0) {
       y1: beamBottomY,
       y2: stopY,
       weakened,
-      hit: !!threadBlock,
-      hitColor: threadBlock && threadBlock.kind === 'FLUX_THREAD' ? COLORS.cyan : COLORS.nullRed,
+      hit: !!(threadBlock || botnetBlock),
+      hitColor: botnetBlock
+        ? (botnetBlock.enemy.miraiArchetype === 'DEFENSE' ? COLORS.miraiDefCobalt : COLORS.miraiOffMint)
+        : (threadBlock && threadBlock.kind === 'FLUX_THREAD' ? COLORS.cyan : COLORS.nullRed),
       impacts
     });
   }
@@ -564,11 +601,11 @@ export function updatePlayerBullets(game, dt) {
     if (b.vx) b.x += b.vx * dt;
     b.y += b.vy * dt;
 
-    // Bullets slowed by a cyan Flux Thread dissolve after 2.0 seconds
-    if (b.slowedByFlux) {
+    // Regular bullets slowed by a cyan Flux Thread dissolve after 2.0 seconds (converted Red Laser bolts never dissolve!)
+    if (b.slowedByFlux && !b.redLaserBullet && b.dissolveMax > 0) {
       b.dissolveTimer -= dt;
       if (b.dissolveTimer <= 0) {
-        game.spawnDeleteBurst(b.x, b.y, b.redLaserBullet ? COLORS.nullRed : COLORS.cyan, 3, 45);
+        game.spawnDeleteBurst(b.x, b.y, COLORS.cyan, 3, 45);
         game.playerBullets.splice(i, 1);
         continue;
       }
@@ -596,8 +633,10 @@ export function updatePlayerBullets(game, dt) {
           if (!b.slowedByFlux) {
             b.slowedByFlux = true;
             b.vy /= FLUX_THREAD_BULLET_SLOW;
-            b.dissolveTimer = SLOWED_BULLET_DISSOLVE_TIME;
-            b.dissolveMax = SLOWED_BULLET_DISSOLVE_TIME;
+            if (!b.redLaserBullet) {
+              b.dissolveTimer = SLOWED_BULLET_DISSOLVE_TIME;
+              b.dissolveMax = SLOWED_BULLET_DISSOLVE_TIME;
+            }
             game.synth.playShotSlow();
             game.spawnDeleteBurst(b.x, b.y, COLORS.cyan, 4, 55);
           }
@@ -641,7 +680,7 @@ export function updatePlayerBullets(game, dt) {
     for (let ci = game.capsules.length - 1; ci >= 0; ci--) {
       const cap = game.capsules[ci];
       if (Math.hypot(b.x - cap.x, b.y - cap.y) < cap.hitRadius) {
-        game.shotsHit++;
+        if (!b.skipAccuracyHit) game.shotsHit++;
         destroyAndCollectCapsule(game, ci);
         removed = true;
         break;
@@ -656,7 +695,7 @@ export function updatePlayerBullets(game, dt) {
     for (let li = game.enforcerWings.length - 1; li >= 0; li--) {
       const ew = game.enforcerWings[li];
       if (Math.hypot(b.x - ew.x, b.y - ew.y) < 16) {
-        game.shotsHit++;
+        if (!b.skipAccuracyHit) game.shotsHit++;
         damageEnforcerWing(game, li, b.dmg);
         removed = true;
         break;
@@ -671,7 +710,7 @@ export function updatePlayerBullets(game, dt) {
     for (let ei = game.enemies.length - 1; ei >= 0; ei--) {
       const e = game.enemies[ei];
       if (Math.hypot(b.x - e.x, b.y - e.y) < e.hitRadius) {
-        game.shotsHit++;
+        if (!b.skipAccuracyHit) game.shotsHit++;
         const isFluxBoss = e.type === 'FLUX_ENFORCER' || e.type === 'MASTER_FLUX_ENFORCER';
         const isNormalTier = e.type === 'DRONE' || e.type === 'INTERCEPTOR';
         const finalDmg = b.redLaserBullet
@@ -871,6 +910,7 @@ function inFront270Arc(dx, dy) {
 export function fireChainLightning(game, shipOffsets, baseDmg, _weakened, boltIdx = 0, burstExcludeSet = null) {
   const p = game.player;
   p.lightningActiveTimer = 0.36;
+  p.lightningShieldTimer = CHAIN_LIGHTNING_SHIELD_DUR;
   const dmg = baseDmg * CHAIN_LIGHTNING_DMG;
   // Randomized forward-hull emitter jitter so bolts spark out organically rather than on a fixed grid
   const emitX = (Math.random() - 0.5) * 14;
@@ -1060,6 +1100,8 @@ export function fireChainLightning(game, shipOffsets, baseDmg, _weakened, boltId
     }
 
     // 3) Record jagged lightning arcs and apply damage / void enemy bullets across the entire chain
+    //    Count at most 1 hit per fired lightning bolt toward accuracy!
+    if (chainTargets.length > 0) game.shotsHit++;
     const segments = [];
     let prevX = startX;
     let prevY = startY;
@@ -1068,7 +1110,6 @@ export function fireChainLightning(game, shipOffsets, baseDmg, _weakened, boltId
       prevX = tgt.x;
       prevY = tgt.y;
 
-      game.shotsHit++;
       game.spawnDeleteBurst(tgt.x, tgt.y, COLORS.yellow, tgt.kind === 'ENEMY_BULLET' ? 4 : 5, 95);
       if (tgt.kind === 'ENEMY_BULLET') {
         const bi = game.enemyBullets.indexOf(tgt.ref);
@@ -1093,6 +1134,170 @@ export function fireChainLightning(game, shipOffsets, baseDmg, _weakened, boltId
   }
 
   game.synth.playChainLightning();
+}
+
+/**
+ * ELECTRO BALL CANNON (Chain Lightning 4s no-shoot overlay charge finisher):
+ * - Fires an electric cannon orb with a moderate AOE (radius 56px = 112px diameter, fits 2 Elites) dealing 3 dmg.
+ * - Direct-hit target has ALL ranged attacks, summons (Enforcer Wings, Tractor Beam, Pulsar Orbs, Polymorph magnet)
+ *   and Botnet attacks disabled for 5.0 seconds!
+ * - Chains lightning off the impact to at most 2 other targets (CHAIN_LIGHTNING_CANNON_MAX_JUMPS = 2).
+ */
+export function fireElectroBallCannon(game, baseDmg) {
+  const p = game.player;
+  if (!p || !p.alive || p.capturedById) return;
+  if (!game.electroCannonShots) game.electroCannonShots = [];
+  game.electroCannonShots.push({
+    x: p.x,
+    y: p.y - 22,
+    vy: -CHAIN_LIGHTNING_CANNON_SPEED,
+    radius: 13,
+    dmg: baseDmg * CHAIN_LIGHTNING_CANNON_DMG,
+    aoeRadius: CHAIN_LIGHTNING_CANNON_AOE_RADIUS,
+    trail: []
+  });
+  game.shotsFired++;
+  game.shake = Math.max(game.shake, 0.14);
+  game.synth.playChainLightning();
+  game.spawnDeleteBurst(p.x, p.y - 18, COLORS.yellow, 10, 145, 'PLAYER');
+  game.spawnPopup(p.x, p.y - 36, 'ELECTRO CANNON!', COLORS.yellow, 1.2);
+}
+
+function detonateElectroBallCannon(game, x, y, dmg, aoeRadius, directTarget = null) {
+  if (!game.electroAoeBlasts) game.electroAoeBlasts = [];
+  game.electroAoeBlasts.push({
+    x,
+    y,
+    radius: 12,
+    maxRadius: aoeRadius,
+    life: 0.56,
+    maxLife: 0.56
+  });
+  game.shake = Math.max(game.shake, 0.24);
+  game.hitStop = Math.max(game.hitStop || 0, 0.03);
+  game.synth.playChainLightning();
+  game.synth.playCannonBoom();
+  game.spawnDeleteBurst(x, y, COLORS.yellow, 22, 200, 'PLAYER');
+  game.spawnDeleteBurst(x, y, '#ffffff', 12, 155, 'PLAYER');
+
+  // 1) Disable the direct-hit target's ranged attacks, summons (Enforcer Wings, Tractor Beam) & Botnet attacks for 5.0s!
+  if (directTarget && game.enemies.indexOf(directTarget) >= 0) {
+    directTarget.fireDisabledTimer = Math.max(directTarget.fireDisabledTimer || 0, CHAIN_LIGHTNING_CANNON_DISABLE_DUR);
+    directTarget.wingSurgeQueue = 0;
+    if (directTarget.state === 'BOTNET_LOCK') {
+      directTarget.angle = 0;
+      directTarget.state = directTarget.miraiLegionId
+        ? 'MIRAI_FORMATION'
+        : (directTarget.selfOwnerId ? 'POLY_ORBIT' : 'FORMATION');
+    }
+    if (directTarget.state === 'BEAM_APPROACH' || directTarget.state === 'BEAMING') {
+      if (game.activeBeamBoss === directTarget) {
+        game.activeBeamBoss = null;
+        game.synth.stopTractorBeam();
+      }
+      directTarget.state = 'FORMATION';
+    }
+    if (directTarget.isCentoid) {
+      const head = game.enemies.find(o => o.isCentoid && o.centoidChainId === directTarget.centoidChainId && o.isCentoidHead);
+      if (head) head.fireDisabledTimer = Math.max(head.fireDisabledTimer || 0, CHAIN_LIGHTNING_CANNON_DISABLE_DUR);
+    }
+    game.spawnPopup(directTarget.x, directTarget.y - 26, 'ATTACKS DISABLED 5s!', COLORS.yellow, 1.25);
+  }
+
+  // 2) Void enemy bullets inside moderate AOE
+  for (let i = game.enemyBullets.length - 1; i >= 0; i--) {
+    const eb = game.enemyBullets[i];
+    if (Math.hypot(eb.x - x, eb.y - y) <= aoeRadius) {
+      game.spawnDeleteBurst(eb.x, eb.y, COLORS.yellow, 3, 75);
+      game.enemyBullets.splice(i, 1);
+    }
+  }
+
+  // 3) Track refs hit by AOE so the 2-target lightning chain hits 2 OTHER targets without double-hitting!
+  const aoeHitRefs = new Set();
+  if (directTarget) aoeHitRefs.add(directTarget);
+  let electroHitAny = !!directTarget;
+
+  for (let li = game.enforcerWings.length - 1; li >= 0; li--) {
+    const ew = game.enforcerWings[li];
+    if (Math.hypot(ew.x - x, ew.y - y) <= aoeRadius + 14) {
+      aoeHitRefs.add(ew);
+      electroHitAny = true;
+      damageEnforcerWing(game, li, dmg);
+    }
+  }
+
+  // Snapshot-safe AOE damage across enemies (3.0 base dmg across 56px radius = fits 2 Elites!)
+  for (const e of [...game.enemies]) {
+    const ei = game.enemies.indexOf(e);
+    if (ei < 0) continue;
+    if (e === directTarget || Math.hypot(e.x - x, e.y - y) <= aoeRadius + (e.hitRadius || 16)) {
+      aoeHitRefs.add(e);
+      electroHitAny = true;
+      damageEnemy(game, ei, dmg, e.x, e.y, COLORS.yellow);
+    }
+  }
+
+  // Pop floating capsules caught in the AOE
+  for (let ci = game.capsules.length - 1; ci >= 0; ci--) {
+    const cap = game.capsules[ci];
+    if (Math.hypot(cap.x - x, cap.y - y) <= aoeRadius + cap.hitRadius) {
+      electroHitAny = true;
+      destroyAndCollectCapsule(game, ci);
+    }
+  }
+
+  // 4) Limited Lightning Chain: jump to at most 2 OTHER targets (CHAIN_LIGHTNING_CANNON_MAX_JUMPS = 2)!
+  const visitedRefs = new Set(aoeHitRefs);
+  let curX = x;
+  let curY = y;
+  let curR = directTarget ? (directTarget.hitRadius || 18) : 18;
+  const segments = [];
+
+  for (let jump = 0; jump < CHAIN_LIGHTNING_CANNON_MAX_JUMPS; jump++) {
+    let nextTarget = null;
+    let bestDist = CHAIN_LIGHTNING_JUMP_RANGE;
+
+    const consider = (kind, ref, tx, ty, r) => {
+      if (visitedRefs.has(ref)) return;
+      const edgeDist = Math.max(0, Math.hypot(tx - curX, ty - curY) - curR - r);
+      if (edgeDist <= bestDist) {
+        bestDist = edgeDist;
+        nextTarget = { kind, ref, x: tx, y: ty, radius: r };
+      }
+    };
+
+    for (const e of game.enemies) consider('ENEMY', e, e.x, e.y, e.hitRadius || 16);
+    for (const ew of game.enforcerWings) consider('ENFORCER_WING', ew, ew.x, ew.y, 14);
+
+    if (!nextTarget) break;
+    visitedRefs.add(nextTarget.ref);
+    segments.push(buildLightningPath(curX, curY, nextTarget.x, nextTarget.y));
+    curX = nextTarget.x;
+    curY = nextTarget.y;
+    curR = nextTarget.radius;
+
+    electroHitAny = true;
+    game.spawnDeleteBurst(nextTarget.x, nextTarget.y, COLORS.yellow, 6, 110, 'PLAYER');
+    if (nextTarget.kind === 'ENFORCER_WING') {
+      const li = game.enforcerWings.indexOf(nextTarget.ref);
+      if (li >= 0) damageEnforcerWing(game, li, dmg);
+    } else if (nextTarget.kind === 'ENEMY') {
+      const ei = game.enemies.indexOf(nextTarget.ref);
+      if (ei >= 0) damageEnemy(game, ei, dmg, nextTarget.x, nextTarget.y, COLORS.yellow);
+    }
+  }
+
+  // Count at most 1 hit toward accuracy for this Electro Ball Cannon shot!
+  if (electroHitAny) game.shotsHit++;
+
+  if (segments.length > 0) {
+    game.lightningBolts.push({
+      segments,
+      life: 0.38,
+      maxLife: 0.38
+    });
+  }
 }
 
 /**
@@ -1243,10 +1448,78 @@ export function triggerDeathCrossLightning(game, dx, dy) {
 }
 
 export function updateFighterClonesAndBolts(game, dt) {
-  // 1) Fade visual Chain Lightning arcs & Death Cross Lightning blasts
+  // 1) Fade visual Chain Lightning arcs, Electro Ball Cannon shots/AOEs & Death Cross Lightning blasts
   for (let i = game.lightningBolts.length - 1; i >= 0; i--) {
     game.lightningBolts[i].life -= dt;
     if (game.lightningBolts[i].life <= 0) game.lightningBolts.splice(i, 1);
+  }
+  if (game.electroAoeBlasts && game.electroAoeBlasts.length > 0) {
+    for (let i = game.electroAoeBlasts.length - 1; i >= 0; i--) {
+      const bl = game.electroAoeBlasts[i];
+      bl.life -= dt;
+      const prog = clamp(1 - bl.life / Math.max(0.01, bl.maxLife), 0, 1);
+      bl.radius = lerp(12, bl.maxRadius, 1 - Math.pow(1 - prog, 2.5));
+      if (bl.life <= 0) game.electroAoeBlasts.splice(i, 1);
+    }
+  }
+  if (game.electroCannonShots && game.electroCannonShots.length > 0) {
+    for (let i = game.electroCannonShots.length - 1; i >= 0; i--) {
+      const ec = game.electroCannonShots[i];
+      ec.trail.push({ x: ec.x, y: ec.y });
+      if (ec.trail.length > 7) ec.trail.shift();
+      ec.y += ec.vy * dt;
+
+      // Pop capsules on pass-through without wasting the cannon shot
+      for (let ci = game.capsules.length - 1; ci >= 0; ci--) {
+        const cap = game.capsules[ci];
+        if (Math.hypot(cap.x - ec.x, cap.y - ec.y) <= ec.radius + cap.hitRadius) {
+          destroyAndCollectCapsule(game, ci);
+        }
+      }
+
+      let detonated = false;
+      let directEnemy = null;
+      for (const e of game.enemies) {
+        if (Math.hypot(e.x - ec.x, e.y - ec.y) <= ec.radius + (e.hitRadius || 16)) {
+          directEnemy = e;
+          detonated = true;
+          break;
+        }
+      }
+      if (!detonated) {
+        for (const ew of game.enforcerWings) {
+          if (Math.hypot(ew.x - ec.x, ew.y - ec.y) <= ec.radius + 14) {
+            detonated = true;
+            break;
+          }
+        }
+      }
+      if (!detonated) {
+        for (let ti = game.threadTrails.length - 1; ti >= 0; ti--) {
+          const trail = game.threadTrails[ti];
+          if (trail.variant !== 'NULL') continue;
+          let hitSeg = false;
+          for (const seg of trail.segments) {
+            if (distToSeg(ec.x, ec.y, seg.x1, seg.y1, seg.x2, seg.y2) <= ec.radius + 4) {
+              hitSeg = true;
+              break;
+            }
+          }
+          if (hitSeg) {
+            shatterThreadTrail(game, ti, ec.x, ec.y, COLORS.yellow);
+            detonated = true;
+            break;
+          }
+        }
+      }
+
+      if (detonated) {
+        game.electroCannonShots.splice(i, 1);
+        detonateElectroBallCannon(game, ec.x, ec.y, ec.dmg, ec.aoeRadius, directEnemy);
+      } else if (ec.y < -28) {
+        game.electroCannonShots.splice(i, 1);
+      }
+    }
   }
   if (game.deathCrossLightnings && game.deathCrossLightnings.length > 0) {
     for (let i = game.deathCrossLightnings.length - 1; i >= 0; i--) {
@@ -1395,8 +1668,8 @@ export function updatePulsarHazards(game, dt) {
       game.electroBalls.splice(i, 1);
       continue;
     }
-    if (p.alive && !p.capturedById && isPlasmaShieldActive(game) && Math.hypot(eb.x - p.x, eb.y - p.y) < (p.dual ? 34 : 26)) {
-      game.spawnDeleteBurst(eb.x, eb.y, COLORS.centophageAcid, 5, 100, 'PLAYER');
+    if (p.alive && !p.capturedById && (isPlasmaShieldActive(game) || isLightningShieldActive(game)) && Math.hypot(eb.x - p.x, eb.y - p.y) < (p.dual ? 34 : 26)) {
+      game.spawnDeleteBurst(eb.x, eb.y, isPlasmaShieldActive(game) ? COLORS.centophageAcid : COLORS.yellow, 5, 100, 'PLAYER');
       game.synth.playThreadDeflect();
       game.electroBalls.splice(i, 1);
       continue;
@@ -1435,8 +1708,8 @@ export function updatePulsarHazards(game, dt) {
       continue;
     }
 
-    if (p.alive && !p.capturedById && isPlasmaShieldActive(game) && Math.hypot(sp.x - p.x, sp.y - p.y) < (p.dual ? 32 : 24)) {
-      game.spawnDeleteBurst(sp.x, sp.y, COLORS.centophageAcid, 4, 85, 'PLAYER');
+    if (p.alive && !p.capturedById && (isPlasmaShieldActive(game) || isLightningShieldActive(game)) && Math.hypot(sp.x - p.x, sp.y - p.y) < (p.dual ? 32 : 24)) {
+      game.spawnDeleteBurst(sp.x, sp.y, isPlasmaShieldActive(game) ? COLORS.centophageAcid : COLORS.yellow, 4, 85, 'PLAYER');
       game.synth.playThreadDeflect();
       game.pulsarSparks.splice(i, 1);
       continue;
@@ -1491,7 +1764,7 @@ export function updateEnemyBullets(game, dt) {
       continue;
     }
 
-    if (p.alive && !p.capturedById && p.invulnTimer <= 0 && Math.hypot(eb.x - p.x, eb.y - p.y) < (p.dual ? 22 : 13)) {
+    if (p.alive && !p.capturedById && (p.invulnTimer <= 0 || isLightningShieldActive(game)) && Math.hypot(eb.x - p.x, eb.y - p.y) < (p.dual ? 22 : 13)) {
       if (isPlayerShootingLightning(game)) {
         // Bullet touches user while shooting Chain Lightning -> RICOCHET back to hit enemies!
         const speed = 560;
@@ -1536,6 +1809,14 @@ export function updateEnemyBullets(game, dt) {
         game.spawnDeleteBurst(eb.x, eb.y, COLORS.yellow, 6, 115, 'PLAYER');
         game.synth.playThreadDeflect();
         game.spawnPopup(p.x, p.y - 26, 'RICOCHET!', COLORS.yellow, 0.85);
+        const rmIdx = game.enemyBullets.indexOf(eb);
+        if (rmIdx >= 0) game.enemyBullets.splice(rmIdx, 1);
+        continue;
+      }
+      if (isLightningShieldActive(game)) {
+        // 2.0s defensive electric shock invincibility aura absorbs incoming enemy bullets cleanly!
+        game.spawnDeleteBurst(eb.x, eb.y, COLORS.yellow, 5, 105, 'PLAYER');
+        game.synth.playThreadDeflect();
         const rmIdx = game.enemyBullets.indexOf(eb);
         if (rmIdx >= 0) game.enemyBullets.splice(rmIdx, 1);
         continue;
@@ -1677,6 +1958,7 @@ export function updatePlasmaRings(game, dt) {
     for (let ci = game.capsules.length - 1; ci >= 0; ci--) {
       const cap = game.capsules[ci];
       if (Math.hypot(cap.x - ring.x, cap.y - ring.y) <= r + cap.hitRadius) {
+        if (!ring.countedHit) { ring.countedHit = true; game.shotsHit++; }
         destroyAndCollectCapsule(game, ci);
       }
     }
@@ -1690,7 +1972,7 @@ export function updatePlasmaRings(game, dt) {
         if ((ring.hitCooldowns.get(key) || 0) <= 0) {
           ring.hitCooldowns.set(key, PLASMA_RING_HIT_COOLDOWN);
           startBorderTimerIfNeeded();
-          game.shotsHit++;
+          if (!ring.countedHit) { ring.countedHit = true; game.shotsHit++; }
           damageEnemy(game, ei, ring.dmg, e.x, e.y, COLORS.centophageAcid);
           game.spawnDeleteBurst(e.x, e.y, COLORS.centophageViolet, 4, 110, 'PLAYER');
         }
@@ -1706,7 +1988,7 @@ export function updatePlasmaRings(game, dt) {
         if ((ring.hitCooldowns.get(key) || 0) <= 0) {
           ring.hitCooldowns.set(key, PLASMA_RING_HIT_COOLDOWN);
           startBorderTimerIfNeeded();
-          game.shotsHit++;
+          if (!ring.countedHit) { ring.countedHit = true; game.shotsHit++; }
           damageEnforcerWing(game, wi, ring.dmg);
         }
       }

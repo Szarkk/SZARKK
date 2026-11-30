@@ -2,7 +2,7 @@
    SZARKK — CONSTANTS, LOGICAL PLAYFIELD, COMBAT TUNING & NEXUS ARCHIVE
    ========================================================================= */
 
-export const GAME_VERSION = 'Alpha Test 0.1.4';
+export const GAME_VERSION = 'Alpha Test 0.1.5';
 export const LOGICAL_W = 480;
 export const LOGICAL_H = 640;
 
@@ -22,6 +22,7 @@ export const V1_BUFF_AOE_RADIUS = 130;          // Small AOE enemy buff radius w
 export const ELITE_ENFORCER_HP = 6;             // Elite Enforcers take 6 hits (12 in Challenge 2+ Raiders)
 export const MASTER_START_SECTOR = 6;           // Master Enforcers appear at Sector 06+ alongside Elites
 export const MASTER_ENFORCER_HP = 18;           // Master Enforcers take 18 hits
+export const MASTER_DIVE_VOLLEY_CAP = 3;        // Max 3 diving triple-bullet volleys shared across all concurrently diving Master Enforcers
 export const MASTER_STREAK_REWARD_COUNT = 10;   // Kill 10 Master Flux or Null without dying -> glowing reward capsule
 export const ELITE_ABDUCTION_CHANCE = 0.10;     // 10% chance per wave for 1 Elite Enforcer to abduct
 export const HARD_FIELD_DEBUFF_CHANCE = 0.50;   // Hard Mode: 50% chance when surviving Master/Elite re-enters
@@ -68,18 +69,66 @@ export const PULSAR_SPARK_SLOW_DUR = 4.0;       // Death sparks slow fire rate 2
 export const PULSAR_DROP_CHANCE = 0.10;         // 10% chance to drop Chain Lightning capsule ONLY
 export const COST_SWAP_CHANCE = 0.05;           // 5% chance per mob per wave (strictly +-1 tier!)
 
+// MIRAI FAMILY CONSTANTS (Botnet Sec 02, Polymorph Sec 03, Mirai Legion Sec 05)
+export const BOTNET_START_SECTOR = 2;           // Normal Tier: Solo Botnets appear Sec 02+ (Challenges & non-full waves)
+export const BOTNET_HP = 3;                     // 3 HP Drone-sized blitz unit
+export const BOTNET_BLITZ_SPEED = 460;          // Same speed as Plasma Rings (PLASMA_RING_SPEED = 460), no homing!
+export const BOTNET_LOCK_DUR = 0.52;            // Crisp lock-on telegraph before straight blitz
+export const BOTNET_POST_ENTRY_MIN_DELAY = 2.0; // Solo Botnets wait 2-4s after flying into formation (entry & re-entry)
+export const BOTNET_POST_ENTRY_MAX_DELAY = 4.0;
+export const BOTNET_CHALLENGE_REJOIN_DUR = 6.0; // Challenge Botnets rejoin after blitz wrap on a 6s timer
+export const CHALLENGE_MIRAI_SWAP_CHANCE = 0.02;// 2% swap-in chance for solo Botnets & solo Polymorphs in Challenges (Normal & Hard)
+export const CHALLENGE_BOTNET_BLITZ_MIN = 1.0;  // Challenge Botnets take turns blitzing every 1-3 seconds (never all at once!)
+export const CHALLENGE_BOTNET_BLITZ_MAX = 3.0;
+export const POLYMORPH_START_SECTOR = 3;        // Elite Tier: Solo Polymorphs appear Sec 03+ (normal waves, full formations & 2% Challenge swaps)
+export const POLYMORPH_HP = 6;                  // 6 HP Master-Enforcer-sized elite engine
+export const POLYMORPH_MAX_BOTNETS = 5;         // Solo Polymorph grabs at most 5 eligible entities at once
+export const POLYMORPH_BOTNET_FIRE_INTERVAL = 0.6; // Solo Polymorph fires one Botnet at a time every 0.6s
+export const POLYMORPH_SPAWN_INFECT_MIN_DELAY = 2.0; // 2-3s random delay after solo Polymorph spawns before infecting
+export const POLYMORPH_SPAWN_INFECT_MAX_DELAY = 3.0;
+export const POLYMORPH_EMPTY_DIVE_DELAY = 6.0;  // Both individual & Mirai Legion Polymorphs dive like regular ships if nothing to grab for 6s
+export const MIRAI_LEGION_START_SECTOR = 5;     // Master Tier: Mirai Legion (Polymorph + Botnet mini-formation) Sec 05+
+export const MIRAI_LEGION_POLY_HP = 20;         // Mirai Legion [Offense] Polymorph has 20 HP; killing it destroys its Botnets too!
+export const MIRAI_LEGION_DEFENSE_POLY_HP = 32; // Mirai Legion [Defense] Polymorph has 32 HP; killing it destroys its Botnets too!
+export const MIRAI_LEGION_OFFENSE_BOTNET_HP = 4; // Mirai Legion [Offense] Botnets have 4 HP in formation (1-shot while launched!)
+export const MIRAI_LEGION_DEFENSE_BOTNET_HP = 6; // Mirai Legion [Defense] Botnets have 6 HP
+export const MIRAI_LEGION_REPLACE_DELAY = 3.0;  // 3.0s after a Legion Botnet is defeated, Legion can infect eligible entities to replace it
+export const MIRAI_LEGION_MAX_REPLACEMENTS = 4; // Max 4 total defeated-Botnet replacement infections per Mirai Legion
+export const MIRAI_LEGION_EMERGENCY_HP_RATIO = 1 / 3; // At <= 33% Polymorph HP, remaining Botnets rapidly shift frontward to shield the core!
+export const MIRAI_DEFENSE_BLITZ_SPEED_MULT = 0.5; // Defense Mirai Legion launches Botnets at half the blitz speed of Offense (230 px/s)
+export const MIRAI_DEFENSE_ENTRY_FIRE_DELAY = 3.0; // 3.0s grace delay after Defense Mirai Legion flies into formation before firing
+export const MIRAI_OFFENSE_MAX_BOTNETS = 9;     // Offensive Mirai Legions: max 9 Botnets (faster blitz launches; 1-shot when launched!)
+export const MIRAI_DEFENSE_MAX_BOTNETS = 15;    // Defensive Mirai Legions: max 15 Botnets (defensive shield formations)
+export const MIRAI_POLY_PAYLOAD_DROP = 0.25;    // Typical Master rate (25%) for Payload Capsule from Legion Polymorph ONLY
+export const MIRAI_BOTNET_DROP_CHANCE = 0.03;   // 3% individual drop chance per capsule from direct-killed Legion Botnets ONLY
+
+// POWER-UP CAP & ZERO-DAY PAYLOAD CONSTANTS
+export const MAX_ACTIVE_POWERUPS = 6;           // Max 6 active power-ups; 7th shifts oldest into paused standby!
+export const PAYLOAD_POWERUP_START_SECTOR = 5;  // Payload Capsule (Zero-Day) drops from Mirai Legion Polymorphs (Sec 05+)
+export const ZERO_DAY_CHARGE_DUR = 4.0;         // 4.0s charge (cannot shoot while charging), then auto-fires
+export const ZERO_DAY_SHOT_SPEED = 680;         // Fast upward Zero-Day payload bolt
+export const ZERO_DAY_VIRUS_DUR = 4.0;          // Each infected enemy stays infected for 4.0s
+export const ZERO_DAY_BONUS_DUR = 11.0;         // 11.0s Aurex 1.3x damage bonus (activates on hit; wasted if missed!)
+export const ZERO_DAY_BONUS_DMG_MULT = 1.3;     // 1.3x damage to infected enemies across ALL active power-ups & shots
+export const ZERO_DAY_MAX_INFECTED = 6;         // Max 6 infected entities active at once
+export const ZERO_DAY_BULLET_SPEED = 380;       // Half player bullet speed (760 * 0.5 = 380 px/s)
+export const ZERO_DAY_BULLET_DMG = 0.5;         // Half player bullet damage (0.5 dmg)
+
 export const UNIT_META = {
   DRONE:                { tier: 1, cost: 1, minSec: 1 },
   INTERCEPTOR:          { tier: 1, cost: 1, minSec: 1 },
+  BOTNET:               { tier: 1, cost: 1, minSec: BOTNET_START_SECTOR },
   V1_ENFORCER:          { tier: 2, cost: 2, minSec: 1 },
   CENTOID:              { tier: 2, cost: 2, minSec: CENTOID_START_SECTOR },
   FLUX_ENFORCER:        { tier: 3, cost: 3, minSec: ELITE_FLUX_START_SECTOR },
   NULL_ENFORCER:        { tier: 3, cost: 3, minSec: ELITE_NULL_START_SECTOR },
+  POLYMORPH:            { tier: 3, cost: 3, minSec: POLYMORPH_START_SECTOR },
   ALPHA_CENTOID:        { tier: 3, cost: 3, minSec: ALPHA_CENTOID_START_SECTOR },
   PULSAR:               { tier: 3, cost: 3, minSec: PULSAR_START_SECTOR },
   MASTER_FLUX_ENFORCER: { tier: 4, cost: 6, minSec: MASTER_START_SECTOR },
   MASTER_NULL_ENFORCER: { tier: 4, cost: 6, minSec: MASTER_START_SECTOR },
-  CENTOPHAGE:           { tier: 4, cost: 6, minSec: CENTOPHAGE_START_SECTOR }
+  CENTOPHAGE:           { tier: 4, cost: 6, minSec: CENTOPHAGE_START_SECTOR },
+  MIRAI_LEGION:         { tier: 4, cost: 6, minSec: MIRAI_LEGION_START_SECTOR, noFullFormSwap: true }
 };
 
 // POWER-UP CONSTANTS (Stackable Gauge-based Cyan, Red, Purple, Yellow & Clone Capsules!)
@@ -123,6 +172,13 @@ export const CHAIN_LIGHTNING_MAX_JUMPS = 8;     // Jumps to up to 8 additional t
 export const CHAIN_LIGHTNING_DMG = 1.0;         // 1.0 base damage per hit & jump
 export const CHAIN_LIGHTNING_REPEL_DIST = 114;  // Enemy plane bounce-off distance (~3 planes = 3 * 38px)
 export const CHAIN_LIGHTNING_DISABLE_DUR = 4.0; // Disables repelled enemy firing for 4.0 seconds
+export const CHAIN_LIGHTNING_SHIELD_DUR = 2.0;  // 2.0s defensive electric shock invincibility & repel aura on fire
+export const CHAIN_LIGHTNING_CANNON_CHARGE_DUR = 4.0; // 4.0s no-shoot overlay charge bar for Electro Ball Cannon
+export const CHAIN_LIGHTNING_CANNON_SPEED = 500;      // Upward Electro Ball Cannon velocity
+export const CHAIN_LIGHTNING_CANNON_AOE_RADIUS = 56;  // Moderate AOE (~112px diameter, fits 2 Elites!)
+export const CHAIN_LIGHTNING_CANNON_DMG = 3.0;        // 3.0 damage across moderate AOE & limited chain
+export const CHAIN_LIGHTNING_CANNON_MAX_JUMPS = 2;    // Lightning chain limited to jumping to 2 other targets
+export const CHAIN_LIGHTNING_CANNON_DISABLE_DUR = 5.0;// Disables direct-hit target's ranged/summon/botnet attacks for 5.0s
 export const HOMING_TRACK_HALF_WIDTH = 76;      // Homing tracking corridor: 2 planes (76px) on each side
 export const CHAIN_LIGHTNING_BURST_COUNT = 3;   // 3 bolts fired per burst
 export const CHAIN_LIGHTNING_BURST_INTERVAL = 0.25; // 3 bolts go out over 0.50s (0.00s, 0.25s, 0.50s)
@@ -210,7 +266,50 @@ export const COLORS = {
   centophageAcid: '#ccff00',
   centophagePurple: '#4e30b8',
   centophageViolet: '#8d5cff',
+  payloadMagenta: '#ff3b9a',
+  payloadTeal: '#26f0c8',
+  miraiOffViolet: '#b988ff',
+  miraiOffMint: '#2bffaa',
+  miraiDefCoral: '#ff6d47',
+  miraiDefCobalt: '#4a9bff',
   white: '#ecffff'
+};
+
+// MIRAI FAMILY PALETTES:
+// - A (SOLO): Glitch Magenta + Signal Teal (Individual Botnet, Individual Polymorph & Payload Capsule)
+// - C (OFFENSE): Chrome-Violet + Acid Mint (Mirai Legion [Offense])
+// - B (DEFENSE): Hyper Coral + Electric Cobalt (Mirai Legion [Defense])
+export const MIRAI_PALETTES = {
+  SOLO: {
+    poly:     ['#2D0821', '#7A114B', '#D41C73', '#FF3B9A', '#FFC4E4'],
+    bot:      ['#072420', '#0D574C', '#129E88', '#26F0C8', '#C8FFF3'],
+    botCore:  '#FF2A85',
+    polyCore: '#26F0C8',
+    hexPoly:  '#ff3b9a',
+    hexBot:   '#26f0c8',
+    rgbA:     [255, 42, 133],
+    rgbB:     [38, 240, 200]
+  },
+  OFFENSE: {
+    poly:     ['#170D2E', '#3D2278', '#7B44D9', '#B988FF', '#F0E6FF'],
+    bot:      ['#07261A', '#0D5E3C', '#14A86B', '#2BFFAA', '#CCFFEA'],
+    botCore:  '#B988FF',
+    polyCore: '#2BFFAA',
+    hexPoly:  '#b988ff',
+    hexBot:   '#2bffaa',
+    rgbA:     [185, 136, 255],
+    rgbB:     [43, 255, 170]
+  },
+  DEFENSE: {
+    poly:     ['#33100A', '#7D2314', '#D94326', '#FF6D47', '#FFD0BE'],
+    bot:      ['#0A1638', '#143382', '#1F5ED9', '#4A9BFF', '#CBE4FF'],
+    botCore:  '#FF5733',
+    polyCore: '#4A9BFF',
+    hexPoly:  '#ff6d47',
+    hexBot:   '#4a9bff',
+    rgbA:     [255, 109, 71],
+    rgbB:     [74, 155, 255]
+  }
 };
 
 // 32-BIT SATURN NEON-ALLOY MASTER PALETTE (40 Colors: 8 Hue-Shifted 5-Shade Ramps)
@@ -286,7 +385,7 @@ export const ARCHIVE_ENTRIES = [
       { text: '2x VS NORMAL TIER', cls: '' },
       { text: '1.3x VS FLUX ENF', cls: '' }
     ],
-    desc: `Red power-up (${_fmtSec(RED_POWERUP_START_SECTOR)}+) — shoot the capsule to charge ${_LASER_SECS}s of active high-frequency nose-locked laser firing (drains ONLY while firing, ${RED_LASER_TICK_DMG} dmg @ ${RED_LASER_TICK_MULT}x tick rate so fast swipes never miss). Deals 2x DPS to Normal tier enemies, pierces straight through ships (blocked only by Null Threads; converts into slowed dissolving red bolts through Flux Threads), and deals 1.3x damage to Elite & Master Flux Enforcers.`
+    desc: `Red power-up (${_fmtSec(RED_POWERUP_START_SECTOR)}+) — shoot the capsule to charge ${_LASER_SECS}s of active high-frequency nose-locked laser firing (drains ONLY while firing, ${RED_LASER_TICK_DMG} dmg @ ${RED_LASER_TICK_MULT}x tick rate so fast swipes never miss). Deals 2x DPS to Normal tier enemies, pierces straight through ships (blocked by Null Threads & Mirai Legion Botnets; refracts through Flux Threads into slowed red bolts that do NOT dissolve), and deals 1.3x damage to Elite & Master Flux Enforcers.`
   },
   {
     id: 'CAPSULE_PURPLE',
@@ -310,11 +409,11 @@ export const ARCHIVE_ENTRIES = [
     cardClass: 'tier-pwr-yellow',
     stats: [
       { text: `${CHAIN_LIGHTNING_MAX_SHOTS} SHOTS (${CHAIN_LIGHTNING_BURST_COUNT}x BOLTS)`, cls: 'gold' },
-      { text: 'RICOCHET & REPEL', cls: '' },
-      { text: 'DEATH CROSS ZAP', cls: 'emerald' },
-      { text: `JUMPS +${CHAIN_LIGHTNING_MAX_JUMPS} (${CHAIN_LIGHTNING_JUMP_RANGE}px)`, cls: 'warn' }
+      { text: `${CHAIN_LIGHTNING_SHIELD_DUR}s SHOCK SHIELD + REPEL`, cls: 'emerald' },
+      { text: `${CHAIN_LIGHTNING_CANNON_CHARGE_DUR}s ELECTRO CANNON (${CHAIN_LIGHTNING_CANNON_DMG} DMG)`, cls: 'warn' },
+      { text: `${CHAIN_LIGHTNING_CANNON_DISABLE_DUR}s ATTACK DISABLE`, cls: '' }
     ],
-    desc: `Yellow power-up (${_fmtSec(YELLOW_POWERUP_START_SECTOR)}+ & ${_fmtPct(PULSAR_DROP_CHANCE)} Pulsar drop) — charges ${CHAIN_LIGHTNING_MAX_SHOTS} shots fired as rapid ${CHAIN_LIGHTNING_BURST_COUNT}-bolt bursts across a front 270° arc, chaining up to ${CHAIN_LIGHTNING_JUMP_RANGE}px across ${CHAIN_LIGHTNING_MAX_JUMPS} targets! While shooting lightning, incoming bullets ricochet into enemies and colliding enemy planes bounce 3 planes back with firing disabled for ${CHAIN_LIGHTNING_DISABLE_DUR}s. Dying with Chain Lightning unleashes a full-screen Cross Lightning blast.`
+    desc: `Yellow power-up (${_fmtSec(YELLOW_POWERUP_START_SECTOR)}+ & ${_fmtPct(PULSAR_DROP_CHANCE)} Pulsar drop) — fires ${CHAIN_LIGHTNING_BURST_COUNT}-bolt bursts across a front 270° arc, chaining up to ${CHAIN_LIGHTNING_JUMP_RANGE}px across ${CHAIN_LIGHTNING_MAX_JUMPS} targets while ricocheting incoming bullets. Firing grants a ${CHAIN_LIGHTNING_SHIELD_DUR}s defensive electric shock invincibility aura that bounces colliding enemy planes 3 planes back (fire off ${CHAIN_LIGHTNING_DISABLE_DUR}s). Not shooting fills a ${CHAIN_LIGHTNING_CANNON_CHARGE_DUR}s High-Voltage Arc Crawl overlay bar (resets if you attack before it's ready) to fire a ${CHAIN_LIGHTNING_CANNON_DMG}-dmg Electro Ball Cannon (2-Elite AOE, chains to ${CHAIN_LIGHTNING_CANNON_MAX_JUMPS} other targets, disables the hit target's ranged/summon/Botnet attacks for ${CHAIN_LIGHTNING_CANNON_DISABLE_DUR}s). Dying unleashes Cross Lightning.`
   },
   {
     id: 'CAPSULE_CLONE',
@@ -345,6 +444,20 @@ export const ARCHIVE_ENTRIES = [
     desc: `Green, dark-purple & yellow Plasma Capsule (${_fmtSec(PLASMA_POWERUP_START_SECTOR)}+ & ${_fmtPct(CENTOPHAGE_DROP_PLASMA)} Centophage drop) — wraps your ship in a temporary damage-blocking shield while lighting up the arena borders. You have ${PLASMA_AIM_TIMEOUT}s to aim a guided line in any direction and fire ${PLASMA_RING_COUNT} large piercing Plasma Rings (${PLASMA_RING_SHOT_INTERVAL}s apart), or auto-fire in ${PLASMA_RING_COUNT} random directions! Grants 0.5s post-fire invincibility; the ${PLASMA_BORDER_DUR}s ricochet border timer starts on the first enemy or wall impact.`
   },
   {
+    id: 'CAPSULE_PAYLOAD',
+    name: 'ZERO-DAY PAYLOAD',
+    badge: `POWER-UP • ${_fmtSec(PAYLOAD_POWERUP_START_SECTOR)}+`,
+    badgeClass: 'payload',
+    cardClass: 'tier-pwr-payload',
+    stats: [
+      { text: `${ZERO_DAY_CHARGE_DUR}s CHARGE (NO FIRE)`, cls: 'warn' },
+      { text: `${ZERO_DAY_VIRUS_DUR}s VIRUS (MAX ${ZERO_DAY_MAX_INFECTED})`, cls: 'emerald' },
+      { text: `${ZERO_DAY_BONUS_DUR}s ${ZERO_DAY_BONUS_DMG_MULT}x ALL PWR`, cls: 'gold' },
+      { text: `${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} LEGION POLY DROP`, cls: '' }
+    ],
+    desc: `Glitch-magenta & signal-teal Payload Capsule (drops ONLY from Mirai Legion Polymorphs at ${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)}) — grants a ship aura whenever active. Tap Fire to charge for ${ZERO_DAY_CHARGE_DUR}s (cannot shoot while charging), then auto-fires a Zero-Day bolt. Hitting an enemy infects it for ${ZERO_DAY_VIRUS_DUR}s with a glitching gradient aura so it fires half-speed, half-damage virus bolts at allies (spreading to equal or lower tiers, max ${ZERO_DAY_MAX_INFECTED} infected; enemies cannot be re-infected once infected) and activates an ${ZERO_DAY_BONUS_DUR}s ${ZERO_DAY_BONUS_DMG_MULT}x damage bonus across ALL active power-ups against infected targets! Missing wastes the shot.`
+  },
+  {
     id: 'DRONE',
     name: 'DRONE',
     badge: 'NORMAL',
@@ -369,6 +482,20 @@ export const ARCHIVE_ENTRIES = [
       { text: 'DROP: 0.1%', cls: '' }
     ],
     desc: 'Mid-row assault interceptors that dive in wide arcs while firing amber plasma bolts.'
+  },
+  {
+    id: 'BOTNET',
+    name: 'BOTNET',
+    badge: `NORMAL • ${_fmtSec(BOTNET_START_SECTOR)}+`,
+    badgeClass: 'payload',
+    cardClass: 'tier-mirai-solo',
+    stats: [
+      { text: `HP: ${BOTNET_HP}`, cls: '' },
+      { text: 'NO BULLETS • BLITZ', cls: 'warn' },
+      { text: `${BOTNET_BLITZ_SPEED} px/s STRAIGHT`, cls: 'emerald' },
+      { text: 'SWAP-IN • 2% CHALLENGES', cls: '' }
+    ],
+    desc: `Corrupted Drone-sized malware striker (${_fmtSec(BOTNET_START_SECTOR)}+, ${BOTNET_HP} HP). Appears as a swap-in across normal waves, full formations, and Challenges (2% chance). Does not shoot bullets — waits ${BOTNET_POST_ENTRY_MIN_DELAY}-${BOTNET_POST_ENTRY_MAX_DELAY}s after flying into formation (entry & re-entry), then locks onto a non-invulnerable player or clone (cannot lock onto blinking i-frames) and blitzes straight at Plasma Ring speed (${BOTNET_BLITZ_SPEED} px/s, no homing). In Challenges, present Botnets take turns blitzing every ${CHALLENGE_BOTNET_BLITZ_MIN}-${CHALLENGE_BOTNET_BLITZ_MAX}s and rejoin on a ${BOTNET_CHALLENGE_REJOIN_DUR}s timer.`
   },
   {
     id: 'V1_ENFORCER',
@@ -441,6 +568,34 @@ export const ARCHIVE_ENTRIES = [
     desc: `Yellow elite-sized fighter with twin lightning rods (${_fmtSec(PULSAR_START_SECTOR)}+). Drops leaf-falling electro balls every ${PULSAR_FIRE_INTERVAL}s that jam your firing for ${PULSAR_JAM_DUR}s (no HP damage), and explodes on death into downward sparks that halve fire rate for ${PULSAR_SPARK_SLOW_DUR}s. ${_fmtPct(PULSAR_DROP_CHANCE)} chance to drop Chain Lightning.`
   },
   {
+    id: 'POLYMORPH',
+    name: 'POLYMORPH',
+    badge: `ELITE • ${_fmtSec(POLYMORPH_START_SECTOR)}+`,
+    badgeClass: 'payload',
+    cardClass: 'tier-mirai-solo',
+    stats: [
+      { text: `HP: ${POLYMORPH_HP}`, cls: '' },
+      { text: `MAX ${POLYMORPH_MAX_BOTNETS} BOTS • ${POLYMORPH_BOTNET_FIRE_INTERVAL}s FIRE`, cls: 'warn' },
+      { text: 'HIT TO RELEASE', cls: 'emerald' },
+      { text: `${POLYMORPH_EMPTY_DIVE_DELAY}s EMPTY DIVE`, cls: '' }
+    ],
+    desc: `Master-sized shifting prism malware engine (${_fmtSec(POLYMORPH_START_SECTOR)}+, ${POLYMORPH_HP} HP). Appears as a swap-in across normal waves, full formations, and Challenges (2% chance). After a ${POLYMORPH_SPAWN_INFECT_MIN_DELAY}-${POLYMORPH_SPAWN_INFECT_MAX_DELAY}s spawn delay (when out of Botnets), it magnetizes up to ${POLYMORPH_MAX_BOTNETS} eligible Normal & Advanced tier enemies (including single-head Centoids) into personal Botnets and fires them one at a time every ${POLYMORPH_BOTNET_FIRE_INTERVAL}s. Shooting the Polymorph releases its corrupted Botnets back to normal, and if it has nothing to grab for ${POLYMORPH_EMPTY_DIVE_DELAY}s it dives like a regular ship!`
+  },
+  {
+    id: 'MIRAI_LEGION',
+    name: 'MIRAI LEGION',
+    badge: `MASTER • ${_fmtSec(MIRAI_LEGION_START_SECTOR)}+`,
+    badgeClass: 'mirai-legion',
+    cardClass: 'tier-mirai-legion',
+    stats: [
+      { text: `CORE: ${MIRAI_LEGION_POLY_HP} / ${MIRAI_LEGION_DEFENSE_POLY_HP} HP`, cls: 'warn' },
+      { text: `BOTS: ${MIRAI_LEGION_OFFENSE_BOTNET_HP} / ${MIRAI_LEGION_DEFENSE_BOTNET_HP} HP`, cls: 'emerald' },
+      { text: 'BLOCKS RED LASER', cls: 'gold' },
+      { text: `${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} PAYLOAD / ${_fmtPct(MIRAI_BOTNET_DROP_CHANCE)} BOT`, cls: '' }
+    ],
+    desc: `Master-tier Polymorph + Botnet mini-formation (${_fmtSec(MIRAI_LEGION_START_SECTOR)}+, immune to Centophage devour) with 8 formations. Offensive Legions (Chrome-Violet/Mint, ${MIRAI_LEGION_POLY_HP}-HP core, ≤${MIRAI_OFFENSE_MAX_BOTNETS} ${MIRAI_LEGION_OFFENSE_BOTNET_HP}-HP Botnets) launch fast 1-shot blitzers; Defensive Legions (Coral/Cobalt, ${MIRAI_LEGION_DEFENSE_POLY_HP}-HP core, ≤${MIRAI_DEFENSE_MAX_BOTNETS} ${MIRAI_LEGION_DEFENSE_BOTNET_HP}-HP Botnets) wait ${MIRAI_DEFENSE_ENTRY_FIRE_DELAY}s after entering and fire at half speed. At 33% HP, the Polymorph shifts remaining Botnets frontward to shield itself. Defeated Botnets can be replaced ${MIRAI_LEGION_REPLACE_DELAY}s later (max ${MIRAI_LEGION_MAX_REPLACEMENTS} per Legion); if left with nothing to grab for ${POLYMORPH_EMPTY_DIVE_DELAY}s, the Polymorph dives like a regular ship. Legion Botnets block Continuous Laser; killing the Polymorph wipes its Botnets (${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} Payload drop; ${_fmtPct(MIRAI_BOTNET_DROP_CHANCE)} per directly shot Botnet).`
+  },
+  {
     id: 'FLUX_ENFORCER',
     name: 'ELITE ENFORCER [FLUX]',
     badge: `ELITE • ${_fmtSec(ELITE_FLUX_START_SECTOR)} W${ELITE_FLUX_START_WAVE}+`,
@@ -452,7 +607,7 @@ export const ARCHIVE_ENTRIES = [
       { text: 'DROP: 10%C / 2%R / 2%P', cls: 'gold' },
       { text: `${FLUX_THREAD_BULLET_SLOW}x SLOW + DISSOLVE`, cls: 'warn' }
     ],
-    desc: `Deploys starting at ${_fmtSec(ELITE_FLUX_START_SECTOR)} Wave ${ELITE_FLUX_START_WAVE}. Takes ${ELITE_ENFORCER_HP} hits to destroy and dives slower than normal ships (${_fmtPct(ELITE_ABDUCTION_CHANCE)} chance per wave for an Elite to attempt abduction). Launches curved cyan Enforcer Wings (${_fmtPct(ELITE_SURGE_CHANCE)} surge) whose double-length Flux Threads slow your ship 4s, slow passing bullets ${FLUX_THREAD_BULLET_SLOW}x (dissolving after ${SLOWED_BULLET_DISSOLVE_TIME}s), and turn Red Lasers into slowed dissolving bolts.`
+    desc: `Deploys starting at ${_fmtSec(ELITE_FLUX_START_SECTOR)} Wave ${ELITE_FLUX_START_WAVE}. Takes ${ELITE_ENFORCER_HP} hits to destroy and dives slower than normal ships (${_fmtPct(ELITE_ABDUCTION_CHANCE)} chance per wave for an Elite to attempt abduction). Launches curved cyan Enforcer Wings (${_fmtPct(ELITE_SURGE_CHANCE)} surge) whose double-length Flux Threads slow your ship 4s, slow regular bullets ${FLUX_THREAD_BULLET_SLOW}x (dissolving after ${SLOWED_BULLET_DISSOLVE_TIME}s), and refract Red Lasers into slowed red bolts that stay intact without dissolving.`
   },
   {
     id: 'NULL_ENFORCER',
@@ -480,7 +635,7 @@ export const ARCHIVE_ENTRIES = [
       { text: 'DROP: 25%C / 5%R / 10%P', cls: 'gold' },
       { text: `${MASTER_STREAK_REWARD_COUNT}-KILL STREAK REWARD`, cls: 'emerald' }
     ],
-    desc: `Master-tier Flux dreadnought ringed in a radiant cyan aura (${_fmtSec(MASTER_START_SECTOR)}+ alongside Elites, and guarded in Challenge ${CHALLENGE_MASTER_START}+ / Hard Mode). Kill ${MASTER_STREAK_REWARD_COUNT} without dying for a glowing Cyan reward capsule! On Hard Mode, re-entering after a dive can trigger a ${HARD_FIELD_DEBUFF_DUR}s Flux Field (1.5x slower move & fire rate).`
+    desc: `Master-tier Flux dreadnought ringed in a radiant cyan aura (${_fmtSec(MASTER_START_SECTOR)}+ alongside Elites, and guarded in Challenge ${CHALLENGE_MASTER_START}+ / Hard Mode). Diving Masters share a max pool of ${MASTER_DIVE_VOLLEY_CAP} triple-bullet volleys across all diving Masters. Kill ${MASTER_STREAK_REWARD_COUNT} without dying for a glowing Cyan reward capsule! On Hard Mode, re-entering after a dive can trigger a ${HARD_FIELD_DEBUFF_DUR}s Flux Field (1.5x slower move & fire rate).`
   },
   {
     id: 'MASTER_NULL_ENFORCER',
@@ -494,7 +649,7 @@ export const ARCHIVE_ENTRIES = [
       { text: 'DROP: 25%R / 5%C / 10%P', cls: 'gold' },
       { text: `${MASTER_STREAK_REWARD_COUNT}-KILL STREAK REWARD`, cls: 'emerald' }
     ],
-    desc: `Master-tier Null warframe blazing with a crimson-red aura (${_fmtSec(MASTER_START_SECTOR)}+ alongside Elites, and guarded in Challenge ${CHALLENGE_MASTER_START}+ / Hard Mode). Kill ${MASTER_STREAK_REWARD_COUNT} without dying for a glowing Red reward capsule! On Hard Mode, re-entering after a dive can trigger a ${HARD_FIELD_DEBUFF_DUR}s Null Field (reduces player damage to ${NULL_FIELD_DMG_MULT}x).`
+    desc: `Master-tier Null warframe blazing with a crimson-red aura (${_fmtSec(MASTER_START_SECTOR)}+ alongside Elites, and guarded in Challenge ${CHALLENGE_MASTER_START}+ / Hard Mode). Diving Masters share a max pool of ${MASTER_DIVE_VOLLEY_CAP} triple-bullet volleys across all diving Masters. Kill ${MASTER_STREAK_REWARD_COUNT} without dying for a glowing Red reward capsule! On Hard Mode, re-entering after a dive can trigger a ${HARD_FIELD_DEBUFF_DUR}s Null Field (reduces player damage to ${NULL_FIELD_DMG_MULT}x).`
   },
   {
     id: 'ENFORCER_WING',

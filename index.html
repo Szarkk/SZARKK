@@ -3,37 +3,38 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>SZARKK — Alpha Test 0.1.4</title>
+  <title>SZARKK — Alpha Test 0.1.5</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=0.1.4a">
+  <link rel="stylesheet" href="css/style.css?v=0.2.0">
   <script type="importmap">
     {
       "imports": {
         "./js/animator.js": "./js/animator.js?v=0.1.3",
-        "./js/audio.js": "./js/audio.js?v=0.1.3q",
-        "./js/config.js": "./js/config.js?v=0.1.4",
-        "./js/enemies.js": "./js/enemies.js?v=0.1.3s",
-        "./js/enforcers.js": "./js/enforcers.js?v=0.1.3",
-        "./js/field_guide.js": "./js/field_guide.js?v=0.1.3s",
-        "./js/leaderboard.js": "./js/leaderboard.js?v=0.1.3",
-        "./js/main.js": "./js/main.js?v=0.1.3s",
-        "./js/player.js": "./js/player.js?v=0.1.3r",
-        "./js/powerups.js": "./js/powerups.js?v=0.1.3q",
-        "./js/prism_reveal.js": "./js/prism_reveal.js?v=0.1.4a",
-        "./js/projectiles.js": "./js/projectiles.js?v=0.1.3r",
-        "./js/renderer.js": "./js/renderer.js?v=0.1.4",
-        "./js/renderers/saturn_enemy_sprites.js": "./js/renderers/saturn_enemy_sprites.js?v=0.1.3",
-        "./js/renderers/saturn_fx.js": "./js/renderers/saturn_fx.js?v=0.1.3o",
-        "./js/renderers/saturn_pixel_sprites.js": "./js/renderers/saturn_pixel_sprites.js?v=0.1.3",
-        "./js/sandbox.js": "./js/sandbox.js?v=0.1.3k",
+        "./js/audio.js": "./js/audio.js?v=0.1.5",
+        "./js/config.js": "./js/config.js?v=0.2.4",
+        "./js/enemies.js": "./js/enemies.js?v=0.2.4",
+        "./js/enforcers.js": "./js/enforcers.js?v=0.1.4c",
+        "./js/field_guide.js": "./js/field_guide.js?v=0.1.7",
+        "./js/leaderboard.js": "./js/leaderboard.js?v=0.1.4c",
+        "./js/main.js": "./js/main.js?v=0.2.4",
+        "./js/mirai.js": "./js/mirai.js?v=0.2.4",
+        "./js/player.js": "./js/player.js?v=0.1.8",
+        "./js/powerups.js": "./js/powerups.js?v=0.1.6",
+        "./js/prism_reveal.js": "./js/prism_reveal.js?v=0.1.5",
+        "./js/projectiles.js": "./js/projectiles.js?v=0.2.2",
+        "./js/renderer.js": "./js/renderer.js?v=0.2.3",
+        "./js/renderers/saturn_enemy_sprites.js": "./js/renderers/saturn_enemy_sprites.js?v=0.1.5",
+        "./js/renderers/saturn_fx.js": "./js/renderers/saturn_fx.js?v=0.2.3",
+        "./js/renderers/saturn_pixel_sprites.js": "./js/renderers/saturn_pixel_sprites.js?v=0.1.5",
+        "./js/sandbox.js": "./js/sandbox.js?v=0.1.6",
         "./js/skins.js": "./js/skins.js?v=0.1.3",
-        "./js/special_enemies.js": "./js/special_enemies.js?v=0.1.3s",
+        "./js/special_enemies.js": "./js/special_enemies.js?v=0.2.3",
         "./js/sprite_loader.js": "./js/sprite_loader.js?v=0.1.3",
         "./js/sprite_manifest.js": "./js/sprite_manifest.js?v=0.1.3",
-        "./js/sprites.js": "./js/sprites.js?v=0.1.3j",
-        "./js/ui.js": "./js/ui.js?v=0.1.4a",
+        "./js/sprites.js": "./js/sprites.js?v=0.1.7",
+        "./js/ui.js": "./js/ui.js?v=0.2.2",
         "./js/utils.js": "./js/utils.js?v=0.1.3"
       }
     }
@@ -292,7 +293,7 @@
             </div>
             <h1 class="nexus-title szarkk-title">SZARKK</h1>
             <div class="nexus-subtitle szarkk-acronym">SENTIENT ZENITH AUGMENTATION RECURSIVE KNOWLEDGE KERNEL</div>
-            <div class="version-badge" id="menu-version">Alpha Test 0.1.4</div>
+            <div class="version-badge" id="menu-version">Alpha Test 0.1.5</div>
             <div class="wire-accent">
               <span class="wire-line"></span>
               <span class="wire-diamond"></span>
@@ -413,6 +414,7 @@
             <span class="lb-right">SCORE</span>
             <span class="lb-right">SEC</span>
             <span class="lb-right">ACC</span>
+            <span class="lb-head-toggle" aria-hidden="true"></span>
           </div>
           <div id="leaderboard-list" class="lb-scroll"></div>
 
@@ -473,7 +475,7 @@
         <div class="nexus-card">
           <div class="nexus-subtitle">// NEXUS SUSPENDED //</div>
           <h2 class="nexus-title modal-heading">SYSTEM PAUSED</h2>
-          <div class="version-badge" id="pause-version">Alpha Test 0.1.4</div>
+          <div class="version-badge" id="pause-version">Alpha Test 0.1.5</div>
 
           <button type="button" id="btn-resume" class="nexus-cta">RESUME</button>
 
@@ -606,6 +608,6 @@
     <div id="crt-overlay" aria-hidden="true"></div>
   </div>
 
-  <script type="module" src="js/main.js?v=0.1.3s"></script>
+  <script type="module" src="js/main.js?v=0.2.4"></script>
 </body>
 </html>

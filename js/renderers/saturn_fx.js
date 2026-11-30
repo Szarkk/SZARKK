@@ -543,39 +543,88 @@ export function drawDeathCrossLightning(ctx, cl, time = 0) {
 }
 
 /**
- * Subtle crackling yellow-white electric stun sparks on enemies whose firing is disabled for 4s!
+ * 32-bit Arc-Clamp Rings (Yellow + Cyan + White, zero purple) for fire-disabled enemies!
+ * Supports depth-sorted `pass`: 'back' (behind enemy), 'front' (in front), or 'both'.
  */
-export function drawEnemyFireDisabledSparks(ctx, e, time = 0, isPixel = true) {
+export function drawEnemyFireDisabledSparks(ctx, e, time = 0, isPixel = true, pass = 'both') {
   const rx = Math.round(e.x);
   const ry = Math.round(e.y);
-  const r = (e.hitRadius || 16) + 4;
-  ctx.save();
-  for (let k = 0; k < 3; k++) {
-    const a0 = time * 6.5 + (k * Math.PI * 2) / 3 + (e.id || 0);
-    const a1 = a0 + 0.85;
-    const am = (a0 + a1) * 0.5;
-    const rm = r + Math.sin(time * 42 + k * 3.1) * 4;
-    const x0 = rx + Math.cos(a0) * r;
-    const y0 = ry + Math.sin(a0) * r;
-    const xm = rx + Math.cos(am) * rm;
-    const ym = ry + Math.sin(am) * rm;
-    const x1 = rx + Math.cos(a1) * r;
-    const y1 = ry + Math.sin(a1) * r;
+  const baseR = Math.max(12, Math.round((e.hitRadius || 16) + 3));
+  const f = Math.floor(time * 14);
+  const seed = f + ((e.id || 0) * 7);
+  const clampPulse = Math.sin(f * 0.55 + (e.id || 0)) * 1.4;
+  const ringRx = baseR + clampPulse;
+  const ringRy = Math.max(5, Math.round(baseR * 0.34));
+  const offY = Math.max(3, Math.round(baseR * 0.28));
+
+  const rings = [
+    { tilt: 0.26, rot: f * 0.30 + (e.id || 0), colF: '#ffe640', colM: '#f09a18', colB: '#783c0c', colRim: '#1a0e04', offY: -offY },
+    { tilt: -0.26, rot: -f * 0.30 + 1.2 + (e.id || 0), colF: '#2be8ff', colM: '#129cd6', colB: '#0f4470', colRim: '#061526', offY }
+  ];
+
+  const drawPass = (backPass) => {
     if (isPixel) {
-      drawPixelThickLine(ctx, x0, y0, xm, ym, 2, COLORS.yellow);
-      drawPixelThickLine(ctx, xm, ym, x1, y1, 2, COLORS.yellow);
-      drawPixelThickLine(ctx, x0, y0, xm, ym, 1, '#ffffff');
-      drawPixelThickLine(ctx, xm, ym, x1, y1, 1, '#ffffff');
+      const steps = Math.max(24, Math.min(40, Math.round(ringRx * 1.6)));
+      for (const rg of rings) {
+        const cosT = Math.cos(rg.tilt);
+        const sinT = Math.sin(rg.tilt);
+        for (let i = 0; i < steps; i++) {
+          const a = rg.rot + (i / steps) * Math.PI * 2;
+          const s = Math.sin(a);
+          if ((s < 0) !== backPass) continue;
+          const ex = Math.cos(a) * ringRx;
+          const ey = s * ringRy;
+          const px = Math.round(rx + ex * cosT - ey * sinT);
+          const py = Math.round(ry + rg.offY + ex * sinT + ey * cosT);
+          if (s < 0) {
+            ctx.fillStyle = rg.colB;
+            ctx.fillRect(px, py, 2, 1);
+          } else {
+            ctx.fillStyle = rg.colRim;
+            ctx.fillRect(px, py - 1, 2, 3);
+            ctx.fillStyle = (i % 6 === 0) ? '#ffffff' : rg.colF;
+            ctx.fillRect(px, py, 2, 1);
+            ctx.fillStyle = rg.colM;
+            ctx.fillRect(px, py + 1, 1, 1);
+          }
+        }
+      }
     } else {
-      ctx.strokeStyle = COLORS.yellow;
-      ctx.shadowColor = COLORS.yellow;
-      ctx.shadowBlur = 8;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(xm, ym);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
+      for (const rg of rings) {
+        ctx.save();
+        ctx.translate(rx, ry + rg.offY);
+        ctx.rotate(rg.tilt);
+        ctx.strokeStyle = backPass ? rg.colB : rg.colF;
+        ctx.shadowColor = backPass ? 'transparent' : rg.colF;
+        ctx.shadowBlur = backPass ? 0 : 8;
+        ctx.lineWidth = backPass ? 1.4 : 2.1;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, ringRx, ringRy, 0, backPass ? Math.PI : 0, backPass ? Math.PI * 2 : Math.PI);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  };
+
+  ctx.save();
+  if (pass === 'back' || pass === 'both') drawPass(true);
+  if (pass === 'front' || pass === 'both') {
+    drawPass(false);
+    // Periodic fizzle spark pop near enemy firing bay
+    if (f % 7 < 3) {
+      const sx = rx + (((seed % 3) - 1) * Math.max(4, Math.round(baseR * 0.35)));
+      const sy = ry + baseR - 4;
+      const fizzCol = (seed % 2 === 0) ? '#ffe640' : '#2be8ff';
+      if (isPixel) {
+        drawPixelStarGlint(ctx, sx, sy, 2, fizzCol, '#ffffff', 1);
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = fizzCol;
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
   ctx.restore();
@@ -745,28 +794,249 @@ export function drawPixelPulsarSpark(ctx, sp) {
   ctx.restore();
 }
 
-export function drawPixelShipShockAura(ctx, px, py, dual, isJam, time = 0) {
-  const rx = Math.round(px);
-  const ry = Math.round(py);
-  const shockR = dual ? 31 : 22;
-  const bolts = isJam ? 5 : 4;
+/**
+ * 32-bit Tesla Orbit Coils (Yellow + Cyan + White, zero purple) for the 2.0s Chain Lightning Shield!
+ * Supports depth-sorted `pass`: 'back' (behind Aurex), 'front' (in front), or 'both'.
+ */
+export function drawLightningShield(ctx, px, py, dual, time = 0, fade = 1, isPixel = true, pass = 'both') {
+  if (fade <= 0.01) return;
+  const cx = Math.round(px);
+  const cy = Math.round(py);
+  const f = Math.floor(time * 14);
+  const rxBase = dual ? 39 : 29;
+  const ryBase = dual ? 13 : 11;
+
+  const rings = [
+    { rx: rxBase, ry: ryBase, tilt: 0.46, rot: f * 0.24, front: '#ffe640', mid: '#f09a18', back: '#7a440c', rim: '#1a0e04' },
+    { rx: rxBase, ry: ryBase, tilt: -0.46, rot: -f * 0.21 + 1.4, front: '#2be8ff', mid: '#129cd6', back: '#0f4470', rim: '#061526' }
+  ];
+
+  const drawRingHalf = (backPass) => {
+    if (isPixel) {
+      const steps = dual ? 50 : 42;
+      for (const rg of rings) {
+        const cosT = Math.cos(rg.tilt);
+        const sinT = Math.sin(rg.tilt);
+        for (let i = 0; i < steps; i++) {
+          const a = rg.rot + (i / steps) * Math.PI * 2;
+          const s = Math.sin(a);
+          if ((s < 0) !== backPass) continue;
+          const ex = Math.cos(a) * rg.rx;
+          const ey = s * rg.ry;
+          const x = Math.round(cx + ex * cosT - ey * sinT);
+          const y = Math.round(cy + ex * sinT + ey * cosT);
+          if (s < 0) {
+            ctx.fillStyle = rg.back;
+            ctx.fillRect(x, y, 2, 1);
+          } else {
+            ctx.fillStyle = rg.rim;
+            ctx.fillRect(x, y - 1, 2, 3);
+            ctx.fillStyle = (i % 7 === 0) ? '#ffffff' : rg.front;
+            ctx.fillRect(x, y, 2, 2);
+            ctx.fillStyle = rg.mid;
+            ctx.fillRect(x, y + 1, 1, 1);
+          }
+        }
+      }
+    } else {
+      for (const rg of rings) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rg.tilt);
+        ctx.strokeStyle = backPass ? rg.back : rg.front;
+        ctx.shadowColor = backPass ? 'transparent' : rg.front;
+        ctx.shadowBlur = backPass ? 0 : 12;
+        ctx.lineWidth = backPass ? 1.5 : 2.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rg.rx, rg.ry, 0, backPass ? Math.PI : 0, backPass ? Math.PI * 2 : Math.PI);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  };
+
   ctx.save();
-  // Pixelated electric shock arcs crackling around the fighter
-  for (let k = 0; k < bolts; k++) {
-    const a0 = time * (isJam ? 7.5 : 4.5) + (k / bolts) * Math.PI * 2;
-    const a1 = a0 + 0.95;
-    const am = (a0 + a1) * 0.5;
-    const rMid = shockR + Math.round(Math.sin(time * 48 + k * 2.7) * 5);
-    const x0 = rx + Math.cos(a0) * shockR;
-    const y0 = ry + Math.sin(a0) * shockR;
-    const xm = rx + Math.cos(am) * rMid;
-    const ym = ry + Math.sin(am) * rMid;
-    const x1 = rx + Math.cos(a1) * shockR;
-    const y1 = ry + Math.sin(a1) * shockR;
-    drawPixelThickLine(ctx, x0, y0, xm, ym, isJam ? 3 : 2, '#9eeeff');
-    drawPixelThickLine(ctx, xm, ym, x1, y1, isJam ? 3 : 2, '#9eeeff');
-    drawPixelThickLine(ctx, x0, y0, xm, ym, 1, '#ffffff');
-    drawPixelThickLine(ctx, xm, ym, x1, y1, 1, '#ffffff');
+  ctx.globalAlpha = fade;
+
+  if (pass === 'back' || pass === 'both') {
+    // Subtle inner cyan-navy Bayer-dithered energy charge behind Aurex (zero purple!)
+    if (isPixel) {
+      const hrX = dual ? 30 : 21;
+      const hrY = 20;
+      ctx.fillStyle = '#0d4675';
+      for (let dy = -hrY; dy <= hrY; dy += 2) {
+        for (let dx = -hrX; dx <= hrX; dx += 2) {
+          const d = Math.hypot(dx / hrX, dy / hrY);
+          if (d < 1 && d > 0.64 && bayer2Pass((cx + dx) >> 1, (cy + dy) >> 1, 0.34)) {
+            ctx.fillRect(cx + dx, cy + dy, 2, 2);
+          }
+        }
+      }
+    } else {
+      const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, rxBase + 4);
+      g.addColorStop(0, 'rgba(43, 232, 255, 0.16)');
+      g.addColorStop(0.6, 'rgba(255, 230, 64, 0.10)');
+      g.addColorStop(1, 'rgba(43, 232, 255, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rxBase + 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    drawRingHalf(true);
+  }
+
+  if (pass === 'front' || pass === 'both') {
+    drawRingHalf(false);
+    // Live yellow/white bridging voltage bolt + orbiting yellow & cyan star glints
+    const ba = f * 0.55;
+    const bx1 = cx + Math.cos(ba) * (rxBase - 3);
+    const by1 = cy - 12 + Math.sin(ba) * 5;
+    const bx2 = cx - Math.cos(ba) * (rxBase - 3);
+    const by2 = cy + 12 - Math.sin(ba) * 5;
+    if (isPixel) {
+      if (f % 2 === 0) {
+        drawPixelBolt3Tone(
+          ctx,
+          bx1,
+          by1,
+          cx + Math.cos(ba + 1.2) * (rxBase - 5),
+          cy + 10,
+          '#0d4675',
+          '#ffe640',
+          '#ffffff',
+          3.0,
+          5,
+          f
+        );
+      }
+      drawPixelStarGlint(ctx, bx1, by1, 2, '#ffe640', '#ffffff', 1);
+      drawPixelStarGlint(ctx, bx2, by2, 2, '#2be8ff', '#ffffff', 1);
+    } else {
+      ctx.strokeStyle = '#ffffff';
+      ctx.shadowColor = COLORS.yellow;
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(bx1, by1);
+      ctx.lineTo(cx + Math.cos(ba + 0.6) * (rxBase * 0.65), cy);
+      ctx.lineTo(cx + Math.cos(ba + 1.2) * (rxBase - 5), cy + 10);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * 32-bit Player Disable / Fire-Jam VFX:
+ * - Gyro-Lock Bands (Yellow + Cyan + White depth highlights, zero purple!)
+ * - White-Out Surge Glitch over the hull (pure white & silver-white glitch slices + white static bolts, NO disabled nose tip!)
+ * Supports depth-sorted `pass`: 'back' (behind Aurex), 'front' (in front), or 'both'.
+ */
+export function drawPixelShipShockAura(ctx, px, py, dual, isJam, time = 0, pass = 'both', isPixel = true) {
+  const baseX = Math.round(px);
+  const baseY = Math.round(py);
+  const f = Math.floor(time * 14);
+  const offsets = dual ? [-14, 14] : [0];
+  const clampPulse = Math.sin(f * (isJam ? 0.50 : 0.34)) * (isJam ? 1.1 : 0.7);
+  const spinSpeed = isJam ? 0.28 : 0.18;
+
+  ctx.save();
+  if (!isJam) ctx.globalAlpha = 0.76;
+
+  for (let si = 0; si < offsets.length; si++) {
+    const cx = baseX + offsets[si];
+    const cy = baseY;
+    const seed = f + si * 11;
+    const rings = [
+      { rx: 13.5 + clampPulse, ry: 5.5, tilt: 0.44, rot: f * spinSpeed + si, colF: '#ffe640', colM: '#f09a18', colB: '#783c0c', rim: '#1a0e04', offY: -4 },
+      { rx: 13.5 + clampPulse, ry: 5.5, tilt: -0.44, rot: -f * (spinSpeed * 0.92) + 1.3 + si, colF: '#2be8ff', colM: '#129cd6', colB: '#0c3d6b', rim: '#061526', offY: 2 }
+    ];
+
+    const drawBands = (backPass) => {
+      if (isPixel) {
+        const steps = 30;
+        for (const rg of rings) {
+          const cosT = Math.cos(rg.tilt);
+          const sinT = Math.sin(rg.tilt);
+          for (let i = 0; i < steps; i++) {
+            const a = rg.rot + (i / steps) * Math.PI * 2;
+            const s = Math.sin(a);
+            if ((s < 0) !== backPass) continue;
+            const ex = Math.cos(a) * rg.rx;
+            const ey = s * rg.ry;
+            const x = Math.round(cx + ex * cosT - ey * sinT);
+            const y = Math.round(cy + rg.offY + ex * sinT + ey * cosT);
+            if (s < 0) {
+              ctx.fillStyle = rg.colB;
+              ctx.fillRect(x, y, 2, 1);
+            } else {
+              ctx.fillStyle = rg.rim;
+              ctx.fillRect(x, y - 1, 2, 3);
+              ctx.fillStyle = (i % 6 === 0) ? '#ffffff' : rg.colF;
+              ctx.fillRect(x, y, 2, 1);
+              ctx.fillStyle = rg.colM;
+              ctx.fillRect(x, y + 1, 1, 1);
+            }
+          }
+        }
+      } else {
+        for (const rg of rings) {
+          ctx.save();
+          ctx.translate(cx, cy + rg.offY);
+          ctx.rotate(rg.tilt);
+          ctx.strokeStyle = backPass ? rg.colB : rg.colF;
+          ctx.shadowColor = backPass ? 'transparent' : rg.colF;
+          ctx.shadowBlur = backPass ? 0 : 9;
+          ctx.lineWidth = backPass ? 1.3 : 2.0;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, rg.rx, rg.ry, 0, backPass ? Math.PI : 0, backPass ? Math.PI * 2 : Math.PI);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    };
+
+    if (pass === 'back' || pass === 'both') {
+      drawBands(true);
+    }
+
+    if (pass === 'front' || pass === 'both') {
+      drawBands(false);
+
+      // White-Out Surge Glitch (with WHITE instead of cyan, replacing the disabled nose tip!)
+      const sliceCount = isJam ? 3 : 2;
+      for (let k = 0; k < sliceCount; k++) {
+        const gy = cy - 11 + ((seed * 5 + k * 7) % 21);
+        const gw = 10 + ((seed + k * 4) % 9);
+        const gx = cx - Math.floor(gw / 2) + (((seed + k) % 3) - 1) * 3;
+        ctx.fillStyle = '#182030';
+        ctx.fillRect(gx, gy - 1, gw, 1);
+        ctx.fillStyle = k === 0 ? '#ffffff' : '#e6eef8';
+        ctx.fillRect(gx, gy, gw, 1);
+      }
+
+      // Asymmetric pure-white surge static bolts snapping across the wings & hull (zero cyan!)
+      if (isPixel) {
+        drawPixelBolt3Tone(ctx, cx - 12, cy + 2, cx + 2, cy - 12, '#222c40', '#dce6f5', '#ffffff', 2.8, 4, seed);
+        if (isJam && seed % 2 === 0) {
+          drawPixelBolt3Tone(ctx, cx + 11, cy + 3, cx - 3, cy - 7, '#222c40', '#dce6f5', '#ffffff', 2.4, 3, seed + 5);
+        }
+      } else {
+        ctx.save();
+        ctx.strokeStyle = '#ffffff';
+        ctx.shadowColor = '#ffffff';
+        ctx.shadowBlur = 10;
+        ctx.lineWidth = isJam ? 1.8 : 1.3;
+        const midX = cx - 4 + Math.sin(seed * 7.1) * 4;
+        const midY = cy - 5 + Math.cos(seed * 5.3) * 3;
+        ctx.beginPath();
+        ctx.moveTo(cx - 12, cy + 2);
+        ctx.lineTo(midX, midY);
+        ctx.lineTo(cx + 2, cy - 12);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
   }
   ctx.restore();
 }
@@ -1412,5 +1682,294 @@ export function drawPlasmaArenaBorder(ctx, ps, time = 0, isPixel = true, isSandb
   ctx.textAlign = 'center';
   ctx.fillStyle = expiring ? COLORS.yellow : COLORS.centophageAcid;
   ctx.fillText(label, LOGICAL_W * 0.5, pillY + 10);
+  ctx.restore();
+}
+
+/* =========================================================================
+   14) 32-BIT ELECTRO THUNDER-NOVA (CHARGED ELECTRO BALL) & IMPLOSION OVERLOAD
+       100% integer-pixel Saturn / Cave / CPS-2 styling — strictly Yellow,
+       Cyan & White for depth (ZERO purple / dark purple on palette!)
+   ========================================================================= */
+const ELECTRO_NOVA_RAMP = ['#061526', '#0d4d7a', '#169ce0', '#2be8ff', '#ffe640', '#fff9b8', '#ffffff'];
+const BAYER2_FX = [[0, 2], [3, 1]];
+
+function bayer2Pass(x, y, frac) {
+  return frac > (BAYER2_FX[y & 1][x & 1] + 0.5) / 4;
+}
+
+function drawPixelBolt3Tone(ctx, x0, y0, x1, y1, colRim, colMid, colCore, amp, segs, seed) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len = Math.max(1, Math.hypot(dx, dy));
+  const nx = -dy / len;
+  const ny = dx / len;
+  const pts = [[x0, y0]];
+  for (let i = 1; i < segs; i++) {
+    const u = i / segs;
+    const jig = Math.sin(seed * 19.3 + i * 7.7) * amp;
+    pts.push([x0 + dx * u + nx * jig, y0 + dy * u + ny * jig]);
+  }
+  pts.push([x1, y1]);
+  for (let i = 1; i < pts.length; i++) drawPixelThickLine(ctx, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], 3, colRim);
+  for (let i = 1; i < pts.length; i++) drawPixelThickLine(ctx, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], 2, colMid);
+  for (let i = 1; i < pts.length; i++) drawPixelThickLine(ctx, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], 1, colCore);
+}
+
+function drawPixelStarGlint(ctx, cx, cy, arm, colOuter, colCore, step = 2) {
+  const x = Math.round(cx);
+  const y = Math.round(cy);
+  const a = Math.max(1, Math.round(arm));
+  ctx.fillStyle = colOuter;
+  ctx.fillRect(x - a * step, y, (a * 2 + 1) * step, step);
+  ctx.fillRect(x, y - a * step, step, (a * 2 + 1) * step);
+  if (a >= 2) {
+    ctx.fillRect(x - step, y - step, step * 3, step * 3);
+    const a2 = Math.max(1, a - 1);
+    ctx.fillStyle = colCore;
+    ctx.fillRect(x - a2 * step, y, (a2 * 2 + 1) * step, step);
+    ctx.fillRect(x, y - a2 * step, step, (a2 * 2 + 1) * step);
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(x, y, step, step);
+}
+
+function drawDitherPixelRing(ctx, cx, cy, r, thick, colRim, colMid, colCore, fade, step = 2) {
+  if (fade <= 0.02 || r <= 1) return;
+  const ix = Math.round(cx);
+  const iy = Math.round(cy);
+  const rMax = Math.ceil(r + thick);
+  const rMin = Math.max(0, r - thick);
+  for (let dy = -rMax; dy <= rMax; dy += step) {
+    for (let dx = -rMax; dx <= rMax; dx += step) {
+      const d = Math.hypot(dx, dy);
+      if (d > rMax || d < rMin) continue;
+      const dist = Math.abs(d - r);
+      const gx = (ix + dx) >> 1;
+      const gy = (iy + dy) >> 1;
+      if (dist <= thick * 0.28) {
+        if (fade >= 0.94 || bayer2Pass(gx, gy, fade)) {
+          ctx.fillStyle = colCore;
+          ctx.fillRect(ix + dx, iy + dy, step, step);
+        }
+      } else if (dist <= thick * 0.65) {
+        if (bayer2Pass(gx, gy, fade * 0.92)) {
+          ctx.fillStyle = colMid;
+          ctx.fillRect(ix + dx, iy + dy, step, step);
+        }
+      } else if (bayer2Pass(gx, gy, fade * 0.55)) {
+        ctx.fillStyle = colRim;
+        ctx.fillRect(ix + dx, iy + dy, step, step);
+      }
+    }
+  }
+}
+
+function drawHollowSaturnPuff(ctx, cx, cy, r, age, step = 2) {
+  if (age <= 0 || age >= 1 || r < 2) return;
+  const ix = Math.round(cx);
+  const iy = Math.round(cy);
+  const ir = Math.ceil(r);
+  const holeR = age > 0.36 ? r * ((age - 0.36) / 0.64) * 0.92 : 0;
+  for (let dy = -ir; dy <= ir; dy += step) {
+    for (let dx = -ir; dx <= ir; dx += step) {
+      const d = Math.hypot(dx, dy);
+      if (d > r) continue;
+      if (holeR > 0 && Math.hypot(dx - step, dy - step) < holeR) continue;
+      const gx = (ix + dx) >> 1;
+      const gy = (iy + dy) >> 1;
+      if (age > 0.72 && !bayer2Pass(gx, gy, (1 - age) / 0.28)) continue;
+      if (d > r - step * 0.95) {
+        ctx.fillStyle = ELECTRO_NOVA_RAMP[0];
+        ctx.fillRect(ix + dx, iy + dy, step, step);
+        continue;
+      }
+      const nx = dx / r;
+      const ny = dy / r;
+      const lit = Math.max(0, 0.55 - nx * 0.35 - ny * 0.35);
+      const heat = clamp((1 - age * 0.9) * 0.85 + lit * 0.35, 0.05, 0.99);
+      const sc = heat * (ELECTRO_NOVA_RAMP.length - 2) + 1;
+      const idx = Math.floor(sc);
+      const pick = (idx < ELECTRO_NOVA_RAMP.length - 1 && bayer2Pass(gx, gy, sc - idx)) ? idx + 1 : idx;
+      ctx.fillStyle = ELECTRO_NOVA_RAMP[Math.min(ELECTRO_NOVA_RAMP.length - 1, pick)];
+      ctx.fillRect(ix + dx, iy + dy, step, step);
+    }
+  }
+}
+
+export function drawPixelElectroNoseReady(ctx, px, py, dual, time = 0) {
+  const f = Math.floor(time * 14);
+  const offsets = dual ? [-14, 14] : [0];
+  ctx.save();
+  for (const ox of offsets) {
+    const nx = Math.round(px + ox);
+    const ny = Math.round(py - 19);
+    // Yellow + Cyan + White pulsing star glint & converging spark motes (zero purple!)
+    drawPixelStarGlint(ctx, nx, ny, f % 2 === 0 ? 4 : 3, f % 2 === 0 ? ELECTRO_NOVA_RAMP[4] : ELECTRO_NOVA_RAMP[3], '#ffffff', 2);
+    for (let k = 0; k < 4; k++) {
+      const ang = f * 0.45 + k * Math.PI * 0.5;
+      const dist = 12 - ((f * 2 + k * 3) % 10);
+      ctx.fillStyle = k % 2 === 0 ? '#ffffff' : (k === 1 ? ELECTRO_NOVA_RAMP[4] : ELECTRO_NOVA_RAMP[3]);
+      ctx.fillRect(Math.round(nx + Math.cos(ang) * dist), Math.round(ny + Math.sin(ang) * dist), 2, 2);
+    }
+  }
+  ctx.restore();
+}
+
+export function drawPixelElectroCannonBall(ctx, ec, time = 0) {
+  const cx = Math.round(ec.x);
+  const cy = Math.round(ec.y);
+  const r = Math.round(ec.radius || 13);
+  const f = Math.floor(time * 14);
+  const step = 2;
+
+  ctx.save();
+  // 1) Bayer-dithered Yellow-to-Cyan ghost afterimage orbs along trail!
+  if (ec.trail && ec.trail.length > 0) {
+    const tLen = ec.trail.length;
+    const sampleStep = Math.max(1, Math.floor(tLen / 3));
+    for (let k = 0; k < tLen; k += sampleStep) {
+      const pt = ec.trail[k];
+      const frac = (k + 1) / Math.max(1, tLen);
+      const gr = Math.max(4, Math.round(r * (0.42 + frac * 0.45)));
+      const col = frac > 0.68 ? ELECTRO_NOVA_RAMP[4] : (frac > 0.36 ? ELECTRO_NOVA_RAMP[3] : ELECTRO_NOVA_RAMP[1]);
+      const px0 = Math.round(pt.x);
+      const py0 = Math.round(pt.y);
+      ctx.fillStyle = col;
+      for (let dy = -gr; dy <= gr; dy += step) {
+        for (let dx = -gr; dx <= gr; dx += step) {
+          if (dx * dx + dy * dy <= gr * gr && bayer2Pass((px0 + dx) >> 1, (py0 + dy) >> 1, 0.25 + frac * 0.55)) {
+            ctx.fillRect(px0 + dx, py0 + dy, step, step);
+          }
+        }
+      }
+    }
+  }
+
+  // 2) 4 rotating jagged 32-bit pixel electric crescents (alternating Yellow & Cyan with white cores!)
+  for (let k = 0; k < 4; k++) {
+    const baseA = f * 0.38 + k * Math.PI * 0.5;
+    const bladeCol = k % 2 === 0 ? ELECTRO_NOVA_RAMP[4] : ELECTRO_NOVA_RAMP[3];
+    for (let s = 0; s < 5; s++) {
+      const a = baseA + s * 0.17;
+      const rr = r + 3 + (s === 0 || s === 4 ? 0 : (s === 2 ? 4 : 2));
+      const px = Math.round(cx + Math.cos(a) * rr);
+      const py = Math.round(cy + Math.sin(a) * rr);
+      ctx.fillStyle = ELECTRO_NOVA_RAMP[1];
+      ctx.fillRect(px - 2, py - 2, 6, 6);
+      ctx.fillStyle = (s >= 1 && s <= 3) ? '#ffffff' : bladeCol;
+      ctx.fillRect(px - 1, py - 1, 3, 3);
+    }
+  }
+
+  // 3) Volumetric 7-shade Bayer-dithered Yellow/Cyan/White super-orb core!
+  for (let dy = -r; dy <= r; dy += step) {
+    for (let dx = -r; dx <= r; dx += step) {
+      const d = Math.hypot(dx, dy);
+      if (d > r) continue;
+      const gx = (cx + dx) >> 1;
+      const gy = (cy + dy) >> 1;
+      if (d > r - 2.1) {
+        ctx.fillStyle = ELECTRO_NOVA_RAMP[0];
+        ctx.fillRect(cx + dx, cy + dy, step, step);
+        continue;
+      }
+      const swirl = Math.sin((dx / r) * 3.5 + f * 0.7) * Math.cos((dy / r) * 3.5 - f * 0.5) * 0.12;
+      const val = clamp((1 - d / r) * 0.7 + Math.max(0, -dx / r * 0.32 - dy / r * 0.32 + 0.36) + swirl, 0.08, 0.99);
+      const sc = val * (ELECTRO_NOVA_RAMP.length - 2) + 1;
+      const idx = Math.floor(sc);
+      const pick = (idx < ELECTRO_NOVA_RAMP.length - 1 && bayer2Pass(gx, gy, sc - idx)) ? idx + 1 : idx;
+      ctx.fillStyle = ELECTRO_NOVA_RAMP[Math.min(ELECTRO_NOVA_RAMP.length - 1, pick)];
+      ctx.fillRect(cx + dx, cy + dy, step, step);
+    }
+  }
+
+  // 4) Pulsing 4-point center glint (Yellow/Cyan/White)!
+  if (f % 2 === 0) {
+    drawPixelStarGlint(ctx, cx, cy, 4, ELECTRO_NOVA_RAMP[4], '#ffffff', 2);
+  }
+  ctx.restore();
+}
+
+export function drawPixelElectroAoeBlast(ctx, bl, time = 0) {
+  const maxLife = Math.max(0.01, bl.maxLife || 0.56);
+  const u = clamp(1 - bl.life / maxLife, 0, 1);
+  const cx = Math.round(bl.x);
+  const cy = Math.round(bl.y);
+  const maxR = Math.round(bl.maxRadius || 56);
+  const step = 2;
+
+  ctx.save();
+  // PHASE 1 (0.00..0.20): Electric Cyan-Yellow pinch collapse into white singularity!
+  if (u < 0.20) {
+    const p = u / 0.20;
+    const inR = Math.round(maxR * 0.76 * (1 - p) + 8);
+    drawDitherPixelRing(ctx, cx, cy, inR, 5, ELECTRO_NOVA_RAMP[0], ELECTRO_NOVA_RAMP[3], ELECTRO_NOVA_RAMP[4], 0.96, step);
+    const coreR = Math.round(8 + p * 8);
+    drawHollowSaturnPuff(ctx, cx, cy, coreR, 0.05, step);
+    drawPixelStarGlint(ctx, cx, cy, Math.round(3 + p * 7), ELECTRO_NOVA_RAMP[4], '#ffffff', step);
+    for (let k = 0; k < 6; k++) {
+      const ang = (k / 6) * Math.PI * 2 + p * 2.2;
+      const d = inR + 4;
+      drawPixelThickLine(
+        ctx,
+        cx + Math.cos(ang) * d,
+        cy + Math.sin(ang) * d,
+        cx + Math.cos(ang) * Math.max(4, d - 12),
+        cy + Math.sin(ang) * Math.max(4, d - 12),
+        2,
+        k % 2 === 0 ? '#ffffff' : ELECTRO_NOVA_RAMP[3]
+      );
+    }
+    ctx.restore();
+    return;
+  }
+
+  // PHASE 2 (0.20..1.00): Violent 8-ray Yellow/Cyan/White sunburst + double shockwave + hollow-dissolving core!
+  const eu = (u - 0.20) / 0.80;
+  const fade = clamp(1 - eu, 0, 1);
+  const blastR = Math.round(14 + Math.pow(eu, 0.55) * (maxR - 10));
+
+  // Double-stepped Bayer-dithered Cyan/Yellow/White shockwave rings
+  drawDitherPixelRing(ctx, cx, cy, blastR, 7.5 * fade + 2.2, ELECTRO_NOVA_RAMP[1], ELECTRO_NOVA_RAMP[3], ELECTRO_NOVA_RAMP[4], fade, step);
+  drawDitherPixelRing(ctx, cx, cy, Math.max(4, blastR - 8), 3.6, ELECTRO_NOVA_RAMP[2], ELECTRO_NOVA_RAMP[5], '#ffffff', fade, step);
+
+  // Violent 8-ray rotating 32-bit starburst spikes (alternating Yellow & Cyan with white spines!)
+  if (eu < 0.78) {
+    const spikeFade = 1 - eu / 0.78;
+    for (let k = 0; k < 8; k++) {
+      const ang = (k / 8) * Math.PI * 2 + eu * 0.45;
+      const inner = Math.max(4, blastR * 0.34);
+      const outer = blastR + (k % 2 === 0 ? 10 : 2);
+      const x0 = cx + Math.cos(ang) * inner;
+      const y0 = cy + Math.sin(ang) * inner;
+      const x1 = cx + Math.cos(ang) * outer;
+      const y1 = cy + Math.sin(ang) * outer;
+      drawPixelThickLine(ctx, x0, y0, x1, y1, k % 2 === 0 ? 5 : 3, ELECTRO_NOVA_RAMP[1]);
+      drawPixelThickLine(ctx, x0, y0, x1, y1, k % 2 === 0 ? 3 : 2, k % 2 === 0 ? ELECTRO_NOVA_RAMP[4] : ELECTRO_NOVA_RAMP[3]);
+      if (spikeFade > 0.32) {
+        drawPixelThickLine(ctx, x0, y0, x1, y1, 1, '#ffffff');
+      }
+    }
+  }
+
+  // Hollow-dissolving central plasma fireball core
+  drawHollowSaturnPuff(ctx, cx, cy, 26 * (0.62 + eu * 0.48), eu * 1.12, step);
+
+  // 8 flying outward star shard glints (alternating Yellow & Cyan with white cores!)
+  if (eu < 0.86) {
+    const sd = 12 + eu * (maxR + 8);
+    for (let k = 0; k < 8; k++) {
+      const ang = (k / 8) * Math.PI * 2 + 0.39;
+      drawPixelStarGlint(
+        ctx,
+        cx + Math.cos(ang) * sd,
+        cy + Math.sin(ang) * sd,
+        eu < 0.42 ? 2 : 1,
+        k % 2 === 0 ? ELECTRO_NOVA_RAMP[4] : ELECTRO_NOVA_RAMP[3],
+        '#ffffff',
+        step
+      );
+    }
+  }
   ctx.restore();
 }

@@ -3,16 +3,21 @@
    ========================================================================= */
 
 import {
+  BOTNET_LOCK_DUR,
   CANNON_AUTO_FIRE_DELAY,
+  CHAIN_LIGHTNING_CANNON_CHARGE_DUR,
   CHAIN_LIGHTNING_JUMP_RANGE,
   CHAIN_LIGHTNING_RANGE,
+  CHAIN_LIGHTNING_SHIELD_DUR,
   COLORS,
   LOGICAL_H,
   LOGICAL_W,
+  MIRAI_PALETTES,
   PLAYER_DEFAULT_Y,
   PLAYER_MIN_Y,
   TOUCH_HINT_DURATION,
-  TRACTOR_BEAM_Y
+  TRACTOR_BEAM_Y,
+  ZERO_DAY_CHARGE_DUR
 } from './config.js';
 import { clamp } from './utils.js';
 import { getActivePowerups } from './powerups.js';
@@ -21,12 +26,16 @@ import { getAurexSkinMeta, getEnemySkinMeta } from './skins.js';
 import {
   drawDeathCrossLightning,
   drawEnemyFireDisabledSparks,
+  drawLightningShield,
   drawPixelAoeBlast,
   drawPixelArcWave,
   drawPixelBuffWave,
   drawPixelCannonShot,
   drawPixelChainLightning,
+  drawPixelElectroAoeBlast,
   drawPixelElectroBall,
+  drawPixelElectroCannonBall,
+  drawPixelElectroNoseReady,
   drawPixelEnemyBullet,
   drawPixelHomingMissile,
   drawPixelPlasmaRing,
@@ -569,7 +578,9 @@ export function renderFrame(game) {
           ? COLORS.yellow
           : (cap.type === 'PLASMA'
             ? COLORS.centophageAcid
-            : (cap.type === 'CLONE' ? COLORS.clonePurple : COLORS.nullRed))));
+            : (cap.type === 'PAYLOAD'
+              ? COLORS.payloadMagenta
+              : (cap.type === 'CLONE' ? COLORS.clonePurple : COLORS.nullRed)))));
     const r = 17 + Math.sin(game.clock * 6) * 2;
     const arm = 5;
     ctx.save();
@@ -667,6 +678,70 @@ export function renderFrame(game) {
     }
   }
 
+  // 5b) Solo Polymorph & Mirai Legion Magnetic Corruption Tethers
+  for (const dr of game.enemies) {
+    if (dr.state !== 'MAGNETIZED' || !dr.magnetByPolyId) continue;
+    const poly = game.enemies.find(o => o.id === dr.magnetByPolyId);
+    if (!poly) continue;
+    const pal = poly.miraiArchetype === 'OFFENSE'
+      ? MIRAI_PALETTES.OFFENSE
+      : (poly.miraiArchetype === 'DEFENSE' ? MIRAI_PALETTES.DEFENSE : MIRAI_PALETTES.SOLO);
+    ctx.save();
+    ctx.strokeStyle = Math.floor(game.clock * 16) % 2 === 0 ? pal.hexPoly : pal.hexBot;
+    ctx.shadowColor = pal.hexPoly;
+    ctx.shadowBlur = 8;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 3]);
+    ctx.lineDashOffset = game.clock * 54;
+    ctx.beginPath();
+    ctx.moveTo(poly.x, poly.y);
+    ctx.lineTo(dr.x, dr.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // 5c) Botnet Lock-On Sightlines & Straight Blitz Afterimage Trails
+  for (const e of game.enemies) {
+    if (e.type !== 'BOTNET') continue;
+    const pal = e.miraiArchetype === 'OFFENSE'
+      ? MIRAI_PALETTES.OFFENSE
+      : (e.miraiArchetype === 'DEFENSE' ? MIRAI_PALETTES.DEFENSE : MIRAI_PALETTES.SOLO);
+    if (e.state === 'BOTNET_LOCK') {
+      const prog = 1 - clamp((e.blitzLockTimer || 0) / Math.max(0.05, BOTNET_LOCK_DUR), 0, 1);
+      ctx.save();
+      ctx.strokeStyle = pal.hexPoly;
+      ctx.globalAlpha = 0.45 + prog * 0.45;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(e.x, e.y);
+      ctx.lineTo(e.blitzTargetX, e.blitzTargetY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Contracting fixed-vector lock reticle (telegraphs no homing!)
+      const lockR = Math.max(7, 20 - prog * 12);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(e.blitzTargetX, e.blitzTargetY, lockR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    } else if (e.state === 'BOTNET_BLITZ' && e.blitzTrail && e.blitzTrail.length > 0) {
+      for (let ti = 0; ti < e.blitzTrail.length; ti++) {
+        const pt = e.blitzTrail[ti];
+        const frac = (ti + 1) / (e.blitzTrail.length + 1);
+        ctx.save();
+        ctx.globalAlpha = frac * 0.34;
+        ctx.translate(Math.round(pt.x), Math.round(pt.y));
+        if (pt.angle) ctx.rotate(pt.angle);
+        ctx.fillStyle = ti % 2 === 0 ? pal.hexBot : pal.hexPoly;
+        ctx.fillRect(-7, -7, 14, 14);
+        ctx.restore();
+      }
+    }
+  }
+
   // Draw Centoid heads in a second pass so weak-point heads always sit cleanly on top of body segments
   const enemyAnimTime = (game.sandboxMode && game.sandboxPauseAnim) ? 0 : game.clock;
   const centoidHeads = [];
@@ -692,9 +767,12 @@ export function renderFrame(game) {
       ctx.stroke();
       ctx.restore();
     }
+    if ((e.fireDisabledTimer || 0) > 0) {
+      drawEnemyFireDisabledSparks(ctx, e, game.clock, isPixelEnemyFx, 'back');
+    }
     drawEnemySprite(ctx, e, enemyAnimTime, null, game.enemySkin);
     if ((e.fireDisabledTimer || 0) > 0) {
-      drawEnemyFireDisabledSparks(ctx, e, game.clock, isPixelEnemyFx);
+      drawEnemyFireDisabledSparks(ctx, e, game.clock, isPixelEnemyFx, 'front');
     }
     if (e.state === 'BEAM_APPROACH' && e.beamShield > 0) {
       ctx.save();
@@ -710,9 +788,12 @@ export function renderFrame(game) {
     }
   }
   for (const head of centoidHeads) {
+    if ((head.fireDisabledTimer || 0) > 0) {
+      drawEnemyFireDisabledSparks(ctx, head, game.clock, isPixelEnemyFx, 'back');
+    }
     drawEnemySprite(ctx, head, enemyAnimTime, null, game.enemySkin);
     if ((head.fireDisabledTimer || 0) > 0) {
-      drawEnemyFireDisabledSparks(ctx, head, game.clock, isPixelEnemyFx);
+      drawEnemyFireDisabledSparks(ctx, head, game.clock, isPixelEnemyFx, 'front');
     }
   }
 
@@ -831,11 +912,28 @@ export function renderFrame(game) {
   // 9b) Player Ship (White default; power-up color when 1 active; moving RGB wave when 2+ stacked; vibration + cannon overcharge!)
   if (game.player.alive && !game.player.capturedById) {
     const aw = game.arcWaveState;
+    const zd = game.zeroDayState;
     const isCannonCharging = aw.phase === 'CANNON_CHARGING';
     const hasPurpleAura = isCannonCharging || aw.phase === 'CANNON_READY' || aw.auraFade > 0;
+    // Zero-Day Aurex gradient aura is active whenever Zero-Day Payload is active (READY, CHARGING, FIRED, and BONUS)!
     const activePowerups = getActivePowerups(game);
     const px = game.player.x + vibX;
     const py = game.player.y + vibY;
+    const shieldFade = (game.player.lightningShieldTimer || 0) > 0
+      ? clamp(game.player.lightningShieldTimer / 0.35, 0, 1)
+      : 0;
+    const hasShockDebuff = game.player.fireJamTimer > 0 || game.player.sparkSlowTimer > 0;
+    const isJam = game.player.fireJamTimer > 0;
+
+    // Back half of depth-sorted 3D Tesla Orbit Coils (2s Chain Lightning Shield)
+    if (shieldFade > 0) {
+      drawLightningShield(ctx, px, py, game.player.dual, game.clock, shieldFade, isPixelPlayerFx, 'back');
+    }
+    // Back half of depth-sorted 3D Gyro-Lock Bands (Player Fire-Jam / Disable)
+    if (hasShockDebuff) {
+      drawPixelShipShockAura(ctx, px, py, game.player.dual, isJam, game.clock, 'back', isPixelEnemyFx);
+    }
+
     drawAurexFighter(
       ctx,
       px,
@@ -851,42 +949,43 @@ export function renderFrame(game) {
       game.player
     );
 
-    // White Electric Shock Aura (Pulsar Electro Ball Fire Jam OR Pulsar Death Spark — bound to Enemy Skin!)
-    if (game.player.fireJamTimer > 0 || game.player.sparkSlowTimer > 0) {
-      const isJam = game.player.fireJamTimer > 0;
-      if (isPixelEnemyFx) {
-        drawPixelShipShockAura(ctx, px, py, game.player.dual, isJam, game.clock);
-      } else {
-        const shockR = game.player.dual ? 31 : 22;
-        ctx.save();
-        const grad = ctx.createRadialGradient(px, py, 3, px, py, shockR + 10);
-        grad.addColorStop(0, isJam ? 'rgba(255, 255, 255, 0.42)' : 'rgba(255, 255, 255, 0.28)');
-        grad.addColorStop(0.65, 'rgba(220, 240, 255, 0.18)');
-        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(px, py, shockR + 10, 0, Math.PI * 2);
-        ctx.fill();
+    // Front half of depth-sorted 3D Tesla Orbit Coils (2s Chain Lightning Shield)
+    if (shieldFade > 0) {
+      drawLightningShield(ctx, px, py, game.player.dual, game.clock, shieldFade, isPixelPlayerFx, 'front');
+    }
 
-        // Crackling white electric arcs dancing around ship perimeter
-        ctx.strokeStyle = '#ffffff';
-        ctx.shadowColor = '#ffffff';
-        ctx.shadowBlur = 14;
-        ctx.lineWidth = isJam ? 2.0 : 1.5;
-        const bolts = isJam ? 5 : 4;
-        for (let k = 0; k < bolts; k++) {
-          const a0 = game.clock * (isJam ? 7.5 : 4.5) + (k / bolts) * Math.PI * 2;
-          const a1 = a0 + 0.95;
-          const am = (a0 + a1) * 0.5;
-          const rMid = shockR + (Math.sin(game.clock * 48 + k * 2.7) * 5);
+    // Electro Thunder-Nova nose charge ready glint when Electro Ball Cannon 4s overlay charge is full!
+    if ((game.player.lightningCannonCharge || 0) >= CHAIN_LIGHTNING_CANNON_CHARGE_DUR) {
+      if (isPixelPlayerFx) {
+        drawPixelElectroNoseReady(ctx, px, py, game.player.dual, game.clock);
+      } else {
+        const pulse = 0.72 + Math.sin(game.clock * 18) * 0.28;
+        const offsets = game.player.dual ? [-14, 14] : [0];
+        ctx.save();
+        for (const ox of offsets) {
+          const nx = px + ox;
+          const ny = py - 19;
+          ctx.strokeStyle = COLORS.yellow;
+          ctx.shadowColor = COLORS.cyan;
+          ctx.shadowBlur = 12;
+          ctx.lineWidth = 1.6;
+          const arm = 6 + pulse * 3;
           ctx.beginPath();
-          ctx.moveTo(px + Math.cos(a0) * shockR, py + Math.sin(a0) * shockR);
-          ctx.lineTo(px + Math.cos(am) * rMid, py + Math.sin(am) * rMid);
-          ctx.lineTo(px + Math.cos(a1) * shockR, py + Math.sin(a1) * shockR);
+          ctx.moveTo(nx - arm, ny); ctx.lineTo(nx + arm, ny);
+          ctx.moveTo(nx, ny - arm); ctx.lineTo(nx, ny + arm);
           ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(nx, ny, 2.8, 0, Math.PI * 2);
+          ctx.fill();
         }
         ctx.restore();
       }
+    }
+
+    // Front half of depth-sorted 3D Gyro-Lock Bands + White-Out Surge Glitch (Pulsar Fire Jam / Slow)
+    if (hasShockDebuff) {
+      drawPixelShipShockAura(ctx, px, py, game.player.dual, isJam, game.clock, 'front', isPixelEnemyFx);
     }
 
     // Small compact on-field Cannon Shot auto-fire timer indicator during CANNON_CHARGING (or ready prompt)
@@ -926,6 +1025,56 @@ export function renderFrame(game) {
       ctx.shadowBlur = 8;
       ctx.globalAlpha = 0.72 + Math.sin(game.clock * 10) * 0.28;
       ctx.fillText('2x TAP CANNON', ix, iy);
+      ctx.restore();
+    }
+
+    // Zero-Day Payload on-field Charge Bar / Ready Prompt (player moves freely, cannot shoot during 4s charge!)
+    if (zd && zd.phase === 'CHARGING') {
+      const prog = clamp(1 - (zd.chargeTimer / Math.max(0.1, zd.chargeMax || ZERO_DAY_CHARGE_DUR)), 0, 1);
+      const ix = Math.round(game.player.x);
+      const iy = Math.round(Math.min(LOGICAL_H - 12, game.player.y + 24));
+      const bw = 54;
+      const bx = Math.round(ix - bw * 0.5);
+      const fillW = Math.round(bw * prog);
+      ctx.save();
+      // Contracting Palette-A glitch charge ring around Aurex
+      const ringR = Math.max(14, 30 - prog * 14);
+      ctx.strokeStyle = Math.floor(game.clock * 14) % 2 === 0 ? COLORS.payloadMagenta : COLORS.payloadTeal;
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(px, py, ringR, game.clock * 5, game.clock * 5 + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = '#120512';
+      ctx.fillRect(bx - 2, iy - 2, bw + 4, 8);
+      ctx.fillStyle = COLORS.payloadMagenta;
+      ctx.fillRect(bx - 1, iy - 1, bw + 2, 1);
+      ctx.fillRect(bx - 1, iy + 5, bw + 2, 1);
+      ctx.fillRect(bx - 1, iy, 1, 5);
+      ctx.fillRect(bx + bw, iy, 1, 5);
+      ctx.fillStyle = COLORS.payloadTeal;
+      ctx.fillRect(bx, iy, fillW, 5);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(bx, iy, fillW, 2);
+
+      ctx.textAlign = 'center';
+      ctx.font = `700 7.8px ${FONT_ARCADE_UI}`;
+      ctx.fillStyle = COLORS.payloadTeal;
+      ctx.fillText(`ZERO-DAY ${zd.chargeTimer.toFixed(1)}s`, ix, iy + 15);
+      ctx.restore();
+    } else if (zd && zd.phase === 'READY') {
+      const ix = game.player.x;
+      const iy = Math.min(LOGICAL_H - 8, game.player.y + (aw.phase === 'CANNON_READY' ? 40 : 28));
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = `700 7.6px ${FONT_ARCADE_UI}`;
+      ctx.fillStyle = COLORS.payloadMagenta;
+      ctx.shadowColor = COLORS.payloadMagenta;
+      ctx.shadowBlur = 8;
+      ctx.globalAlpha = 0.72 + Math.sin(game.clock * 10) * 0.28;
+      ctx.fillText('TAP FIRE // ZERO-DAY', ix, iy);
       ctx.restore();
     }
 
@@ -1065,6 +1214,114 @@ export function renderFrame(game) {
     }
   }
 
+  // 10b2) Cave Thunder-Nova Electro Ball Cannon & Implosion Overload AOE Shockwaves (Chain Lightning 4s Charge!)
+  if (game.electroCannonShots && game.electroCannonShots.length > 0) {
+    for (const ec of game.electroCannonShots) {
+      if (isPixelPlayerFx) {
+        drawPixelElectroCannonBall(ctx, ec, game.clock);
+        continue;
+      }
+      ctx.save();
+      if (ec.trail && ec.trail.length > 1) {
+        for (let k = 0; k < ec.trail.length; k++) {
+          const frac = (k + 1) / ec.trail.length;
+          const pt = ec.trail[k];
+          ctx.globalAlpha = frac * 0.38;
+          ctx.strokeStyle = frac > 0.55 ? COLORS.yellow : '#2be8ff';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, Math.max(3, ec.radius * (0.45 + frac * 0.45)), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+      // 4 rotating neon electric crescents (Yellow + Cyan + White, zero purple!)
+      ctx.lineWidth = 2.2;
+      for (let s = 0; s < 4; s++) {
+        const a0 = game.clock * 8 + s * Math.PI * 0.5;
+        const cCol = s % 2 === 0 ? COLORS.yellow : '#2be8ff';
+        ctx.strokeStyle = cCol;
+        ctx.shadowColor = cCol;
+        ctx.shadowBlur = 16;
+        ctx.beginPath();
+        ctx.arc(ec.x, ec.y, ec.radius + 4, a0, a0 + 0.72);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#061526';
+      ctx.beginPath();
+      ctx.arc(ec.x, ec.y, ec.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#2be8ff';
+      ctx.beginPath();
+      ctx.arc(ec.x, ec.y, ec.radius - 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = COLORS.yellow;
+      ctx.beginPath();
+      ctx.arc(ec.x, ec.y, ec.radius - 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(ec.x, ec.y, Math.max(3, ec.radius - 8), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  if (game.electroAoeBlasts && game.electroAoeBlasts.length > 0) {
+    for (const bl of game.electroAoeBlasts) {
+      if (isPixelPlayerFx) {
+        drawPixelElectroAoeBlast(ctx, bl, game.clock);
+        continue;
+      }
+      const u = clamp(1 - bl.life / Math.max(0.01, bl.maxLife), 0, 1);
+      ctx.save();
+      if (u < 0.20) {
+        // Implosion pinch collapse (Cyan + Yellow + White, zero purple!)
+        const p = u / 0.20;
+        const inR = (bl.maxRadius || 56) * 0.75 * (1 - p) + 8;
+        ctx.strokeStyle = '#2be8ff';
+        ctx.shadowColor = COLORS.yellow;
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(bl.x, bl.y, inR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(bl.x, bl.y, 4 + p * 6, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const eu = (u - 0.20) / 0.80;
+        const alpha = clamp(1 - eu, 0, 1);
+        const blastR = 14 + Math.pow(eu, 0.55) * ((bl.maxRadius || 56) - 10);
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = COLORS.yellow;
+        ctx.shadowColor = '#2be8ff';
+        ctx.shadowBlur = 18;
+        ctx.lineWidth = 3.2 * alpha + 1.2;
+        ctx.beginPath();
+        ctx.arc(bl.x, bl.y, blastR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#2be8ff';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(bl.x, bl.y, Math.max(4, blastR - 8), 0, Math.PI * 2);
+        ctx.stroke();
+        // 8-ray sunburst spikes alternating Yellow & Cyan + White core
+        for (let k = 0; k < 8; k++) {
+          const ang = (k / 8) * Math.PI * 2 + eu * 0.45;
+          const r0 = blastR * 0.35;
+          const r1 = blastR + (k % 2 === 0 ? 10 : 2);
+          ctx.strokeStyle = k % 2 === 0 ? COLORS.yellow : '#2be8ff';
+          ctx.beginPath();
+          ctx.moveTo(bl.x + Math.cos(ang) * r0, bl.y + Math.sin(ang) * r0);
+          ctx.lineTo(bl.x + Math.cos(ang) * r1, bl.y + Math.sin(ang) * r1);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
   // 10c) Full-Screen Death Cross Lightning (copied across BOTH 32-Bit AND Alpha Test skins!)
   if (game.deathCrossLightnings && game.deathCrossLightnings.length > 0) {
     for (const cl of game.deathCrossLightnings) {
@@ -1131,6 +1388,50 @@ export function renderFrame(game) {
         ctx.arc(sx, sy, 2.8, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
+    }
+  }
+
+  // 10e) Zero-Day Payload Bolts (auto-fired after 4s charge — Palette A Glitch Magenta & Signal Teal!)
+  if (game.zeroDayBolts && game.zeroDayBolts.length > 0) {
+    for (const bolt of game.zeroDayBolts) {
+      ctx.save();
+      if (bolt.trail && bolt.trail.length > 1) {
+        for (let k = 0; k < bolt.trail.length; k++) {
+          const frac = (k + 1) / bolt.trail.length;
+          const pt = bolt.trail[k];
+          ctx.globalAlpha = frac * 0.45;
+          ctx.fillStyle = k % 2 === 0 ? COLORS.payloadMagenta : COLORS.payloadTeal;
+          const jitter = ((k + Math.floor(game.clock * 30)) % 3 - 1) * 2;
+          ctx.fillRect(Math.round(pt.x - 4 + jitter), Math.round(pt.y - 4), 8, 8);
+        }
+        ctx.globalAlpha = 1;
+      }
+      const bx = Math.round(bolt.x);
+      const by = Math.round(bolt.y);
+      ctx.shadowColor = COLORS.payloadMagenta;
+      ctx.shadowBlur = 16;
+      ctx.fillStyle = COLORS.payloadMagenta;
+      ctx.fillRect(bx - 6, by - 12, 12, 22);
+      ctx.fillStyle = COLORS.payloadTeal;
+      ctx.fillRect(bx - 8, by - 4, 16, 6);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(bx - 3, by - 10, 6, 16);
+      ctx.restore();
+    }
+  }
+
+  // 10f) Converted Friendly Virus Bullets (fired by Zero-Day infected enemies at allies — 0.5x spd, 0.5x dmg!)
+  if (game.virusBullets && game.virusBullets.length > 0) {
+    for (const vb of game.virusBullets) {
+      const vx = Math.round(vb.x);
+      const vy = Math.round(vb.y);
+      const flip = Math.floor(game.clock * 22 + vx) % 2 === 0;
+      ctx.save();
+      ctx.fillStyle = flip ? COLORS.payloadMagenta : COLORS.payloadTeal;
+      ctx.fillRect(vx - 3, vy - 3, 6, 6);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(vx - 1, vy - 1, 2, 2);
       ctx.restore();
     }
   }

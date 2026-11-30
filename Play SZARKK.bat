@@ -2,31 +2,32 @@
 setlocal
 cd /d "%~dp0"
 
-set "PORT=8000"
-set "URL=http://127.0.0.1:%PORT%/"
-
-:: Check if the SZARKK local server is already listening on port 8000
-netstat -ano | findstr ":%PORT% " | findstr "LISTENING" >nul 2>&1
-if %errorlevel%==0 (
-  start "" "%URL%"
-  exit /b 0
+set "PY_CMD="
+python -c "import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)" >nul 2>&1
+if not errorlevel 1 (
+  set "PY_CMD=python"
+  goto :have_python
 )
 
-:: Start local Python HTTP server minimized in the background
-where python >nul 2>&1
-if %errorlevel%==0 (
-  start "SZARKK Local Server" /min python -m http.server %PORT% --bind 127.0.0.1
-) else (
-  where py >nul 2>&1
-  if %errorlevel%==0 (
-    start "SZARKK Local Server" /min py -m http.server %PORT% --bind 127.0.0.1
-  ) else (
-    echo Python was not found on PATH. Please install Python 3 to run SZARKK locally.
-    pause
-    exit /b 1
-  )
+py -3 -c "import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)" >nul 2>&1
+if not errorlevel 1 (
+  set "PY_CMD=py -3"
+  goto :have_python
 )
 
-timeout /t 1 /nobreak >nul
-start "" "%URL%"
+echo Python 3 was not found on PATH.
+echo Please install Python 3 from https://www.python.org/downloads/ to run SZARKK locally.
+echo.
+pause
+exit /b 1
+
+:have_python
+%PY_CMD% "%~dp0tools\local_server.py" --launch %*
+if errorlevel 1 (
+  echo.
+  echo Failed to start the SZARKK local server.
+  pause
+  exit /b 1
+)
+
 exit /b 0

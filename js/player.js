@@ -10,6 +10,8 @@ import {
   CHAIN_LIGHTNING_BURST_COOLDOWN,
   CHAIN_LIGHTNING_BURST_COUNT,
   CHAIN_LIGHTNING_BURST_INTERVAL,
+  CHAIN_LIGHTNING_CANNON_CHARGE_DUR,
+  CHAIN_LIGHTNING_SHIELD_DUR,
   COLORS,
   CYAN_SHOT_ENERGY_COST,
   FIRE_COOLDOWN,
@@ -26,7 +28,8 @@ import {
   POWERUP_MAX_ENERGY,
   PULSAR_JAM_DUR,
   PULSAR_SPARK_SLOW_DUR,
-  YELLOW_SHOT_ENERGY_COST
+  YELLOW_SHOT_ENERGY_COST,
+  ZERO_DAY_CHARGE_DUR
 } from './config.js';
 import { clamp } from './utils.js';
 import {
@@ -35,7 +38,8 @@ import {
   hasPowerup,
   removePowerupSlot
 } from './powerups.js';
-import { fireCannonShot, fireChainLightning, fireHomingMissiles, fireSinglePlasmaRing, spawnArcWaveFromPlayer, triggerDeathCrossLightning } from './projectiles.js';
+import { fireCannonShot, fireChainLightning, fireElectroBallCannon, fireHomingMissiles, fireSinglePlasmaRing, spawnArcWaveFromPlayer, triggerDeathCrossLightning } from './projectiles.js';
+import { fireZeroDayBolt } from './mirai.js';
 
 export function createPlayerState() {
   return {
@@ -64,6 +68,8 @@ export function createPlayerState() {
     lightningBurstTimer: 0,
     lightningBurstExclude: null,
     lightningActiveTimer: 0,
+    lightningShieldTimer: 0,
+    lightningCannonCharge: 0,
     vibrateAmp: 0,
     missileVibTimer: 0,
     slowTimer: 0,
@@ -100,13 +106,22 @@ export function isPlasmaShieldActive(game) {
 }
 
 /**
- * True while the player is actively discharging Chain Lightning (enables bullet ricochet & enemy bounce-repel!).
+ * True while the player is actively discharging Chain Lightning (enables bullet ricochet!).
  */
 export function isPlayerShootingLightning(game) {
   const p = game.player;
   if (!p || !p.alive || p.capturedById || p.fireJamTimer > 0) return false;
   if (!hasPowerup(game, 'YELLOW')) return false;
   return p.lightningBurstLeft > 0 || (p.lightningActiveTimer || 0) > 0;
+}
+
+/**
+ * True while Chain Lightning's 2.0s defensive electric shock invincibility & repel aura is active!
+ */
+export function isLightningShieldActive(game) {
+  const p = game.player;
+  if (!p || !p.alive) return false;
+  return (p.lightningShieldTimer || 0) > 0;
 }
 
 /**
@@ -186,7 +201,7 @@ function fireSingleArcWave(game) {
 export function damagePlayer(game) {
   const p = game.player;
   if (!p.alive || p.invulnTimer > 0) return;
-  if (isPlasmaShieldActive(game)) return;
+  if (isPlasmaShieldActive(game) || isLightningShieldActive(game)) return;
 
   const active = getActivePowerups(game);
   const lead = active[0] || null;
@@ -198,7 +213,9 @@ export function damagePlayer(game) {
         ? COLORS.yellow
         : (lead === 'PLASMA'
           ? COLORS.centophageAcid
-          : (lead === 'CLONE' ? COLORS.clonePurple : (lead === 'CYAN' ? COLORS.cyan : '#ffffff')))));
+          : (lead === 'PAYLOAD'
+            ? COLORS.payloadMagenta
+            : (lead === 'CLONE' ? COLORS.clonePurple : (lead === 'CYAN' ? COLORS.cyan : '#ffffff'))))));
 
   if (p.dual) {
     p.dual = false;
@@ -228,6 +245,7 @@ export function damagePlayer(game) {
   p.lightningBurstLeft = 0;
   p.lightningBurstTimer = 0;
   p.lightningActiveTimer = 0;
+  p.lightningShieldTimer = 0;
   game.masterFluxStreak = 0;
   game.masterNullStreak = 0;
   game.masterFluxRewardSpawned = false;
@@ -238,6 +256,7 @@ export function damagePlayer(game) {
 
   if (!game.sandboxMode) {
     game.lives--;
+    game.livesLost = (game.livesLost || 0) + 1;
   }
   game.shake = hadChainLightning ? 0.46 : 0.34;
   game.hitStop = 0.05;
@@ -256,7 +275,7 @@ export function damagePlayer(game) {
 
 export function applyThreadDebuff(game, variant) {
   const p = game.player;
-  if (!p.alive || isPlasmaShieldActive(game)) return;
+  if (!p.alive || isPlasmaShieldActive(game) || isLightningShieldActive(game)) return;
   if (variant === 'FLUX') {
     if (p.slowTimer < 3.6) {
       game.synth.playDebuff(false);
@@ -309,8 +328,12 @@ export function updatePlayer(game, dt) {
   if (p.arcWaveCooldown > 0) p.arcWaveCooldown = Math.max(0, p.arcWaveCooldown - dt);
   if (p.lightningCooldown > 0) p.lightningCooldown = Math.max(0, p.lightningCooldown - dt);
   if (p.lightningActiveTimer > 0) p.lightningActiveTimer = Math.max(0, p.lightningActiveTimer - dt);
+  if (p.lightningShieldTimer > 0) p.lightningShieldTimer = Math.max(0, p.lightningShieldTimer - dt);
   if (p.missileVibTimer > 0) p.missileVibTimer = Math.max(0, p.missileVibTimer - dt);
   if (aw.cannonTapGrace > 0) aw.cannonTapGrace = Math.max(0, aw.cannonTapGrace - dt);
+  if (game.zeroDayState && game.zeroDayState.tapGrace > 0) {
+    game.zeroDayState.tapGrace = Math.max(0, game.zeroDayState.tapGrace - dt);
+  }
   if (game.tapFireBuffer > 0) game.tapFireBuffer = Math.max(0, game.tapFireBuffer - dt);
 
   if (!p.alive || p.capturedById) {
@@ -431,10 +454,51 @@ export function updatePlayer(game, dt) {
     (game.sectorPhase === 'WAVE_GAP' && game.capsules.length === 0);
   const autoActive = game.autoFire && !inBannerOrCleared;
   const fireJammed = p.fireJamTimer > 0;
-  const wantsFire = !fireJammed && (manualHold || autoActive || game.tapFireBuffer > 0);
+  const zd = game.zeroDayState;
 
-  // Double-Tap / Double-Click Purple Cannon Finisher State Machine (paused while fire-jammed!)
-  if (!fireJammed && aw.phase === 'CANNON_READY') {
+  // Zero-Day Payload State Machine:
+  // Tap or tap fire to start 4.0s charge (player moves freely, CANNOT shoot while charging!), then auto-fires!
+  if (zd && zd.phase === 'READY' && !fireJammed && zd.tapGrace <= 0) {
+    if (game.freshFirePress || game.zeroDayTapQueued) {
+      zd.phase = 'CHARGING';
+      zd.chargeTimer = ZERO_DAY_CHARGE_DUR;
+      zd.chargeMax = ZERO_DAY_CHARGE_DUR;
+      game.zeroDayTapQueued = false;
+      game.freshFirePress = false;
+      game.tapFireBuffer = 0;
+      game.redLaserActive = false;
+      game.activeLaserBeams = [];
+      p.lightningBurstLeft = 0;
+      p.lightningBurstTimer = 0;
+      p.lightningBurstExclude = null;
+      game.synth.playZeroDayCharge();
+      game.spawnPopup(p.x, p.y - 38, 'ZERO-DAY CHARGING (4.0s)!', COLORS.payloadMagenta, 1.35);
+    }
+  } else if (zd && zd.phase === 'CHARGING') {
+    zd.chargeTimer = Math.max(0, zd.chargeTimer - dt);
+    game.powerup.slots.PAYLOAD = clamp(
+      (1 - zd.chargeTimer / Math.max(0.1, zd.chargeMax || ZERO_DAY_CHARGE_DUR)) * POWERUP_MAX_ENERGY,
+      4,
+      POWERUP_MAX_ENERGY
+    );
+    game.redLaserActive = false;
+    game.activeLaserBeams = [];
+    p.lightningBurstLeft = 0;
+    p.lightningBurstTimer = 0;
+    p.lightningBurstExclude = null;
+    if (zd.chargeTimer <= 0.001) {
+      zd.phase = 'FIRED';
+      zd.chargeTimer = 0;
+      fireZeroDayBolt(game);
+    }
+  }
+  game.zeroDayTapQueued = false;
+
+  const zeroDayCharging = !!(zd && zd.phase === 'CHARGING');
+  const wantsFire = !fireJammed && !zeroDayCharging && (manualHold || autoActive || game.tapFireBuffer > 0);
+
+  // Double-Tap / Double-Click Purple Cannon Finisher State Machine (paused while fire-jammed or Zero-Day charging!)
+  if (!fireJammed && !zeroDayCharging && aw.phase === 'CANNON_READY') {
     if ((game.freshFirePress || autoActive) && aw.cannonTapGrace <= 0) {
       // Tap 1: Violent vibration + bright purple overcharge + 3.0s auto-fire countdown
       aw.phase = 'CANNON_CHARGING';
@@ -444,7 +508,7 @@ export function updatePlayer(game, dt) {
       game.spawnPopup(p.x, p.y - 38, 'OVERCHARGE! TAP AGAIN!', COLORS.purpleBright, 1.35);
       game.freshFirePress = false;
     }
-  } else if (!fireJammed && aw.phase === 'CANNON_CHARGING') {
+  } else if (!fireJammed && !zeroDayCharging && aw.phase === 'CANNON_CHARGING') {
     if (game.freshFirePress && aw.cannonTapGrace <= 0) {
       // Tap 2: Immediately fire AOE Cannon Shot!
       fireCannonShot(game);
@@ -459,7 +523,7 @@ export function updatePlayer(game, dt) {
   const hasPurple = hasPowerup(game, 'PURPLE');
   const hasYellow = hasPowerup(game, 'YELLOW');
   const purplePendingCannon = aw.phase === 'CANNON_READY' || aw.phase === 'CANNON_CHARGING';
-  // Note: Fighter Clones (CLONE) are autonomous companions and do NOT override the main gun!
+  // Note: Fighter Clones (CLONE) & Zero-Day (PAYLOAD) do NOT override the main gun (except Zero-Day suppresses shooting during its 4s charge)!
   const hasAnyWeaponPowerup = hasCyan || hasRed || hasPurple || hasYellow || purplePendingCannon;
 
   const baseDmg = getPlayerDamageMult(game);
@@ -468,7 +532,7 @@ export function updatePlayer(game, dt) {
   let consumedTap = false;
 
   // 1) Red Continuous Laser layer (stacks simultaneously with Cyan, Purple & Yellow!)
-  if (hasRed && !fireJammed) {
+  if (hasRed && !fireJammed && !zeroDayCharging) {
     if (game.tapFireBuffer > 0) {
       game.redLaserPulseTimer = Math.max(game.redLaserPulseTimer, FIRE_COOLDOWN);
       consumedTap = true;
@@ -502,20 +566,61 @@ export function updatePlayer(game, dt) {
     }
   }
 
-  // 4) Yellow Chain Lightning layer (3 individual lightning bolt lines over 0.50s, 1 shot each = 3 ammo, then 0.80s cooldown!)
-  if (fireJammed || !hasYellow) {
+  // 4) Yellow Chain Lightning layer:
+  //    - Overlay 4.0s Electro Ball Cannon charge bar fills while user is NOT shooting!
+  //    - Firing when charged unleashes the 3-dmg Electro Ball Cannon (moderate 2-Elite AOE, max 2 chain jumps, 5s disable!).
+  //    - Any Chain Lightning fire grants a 2.0s defensive electric shock invincibility + repel aura!
+  if (fireJammed || zeroDayCharging || !hasYellow) {
     p.lightningBurstLeft = 0;
     p.lightningBurstTimer = 0;
     p.lightningBurstExclude = null;
-  } else if (p.lightningBurstLeft > 0) {
-    p.lightningBurstTimer -= dt;
-    if (p.lightningBurstTimer <= 0) {
-      const boltIdx = CHAIN_LIGHTNING_BURST_COUNT - p.lightningBurstLeft;
-      fireChainLightning(game, shipOffsets, baseDmg, weakened, boltIdx, p.lightningBurstExclude);
-      consumePowerupEnergy(game, 'YELLOW', YELLOW_SHOT_ENERGY_COST);
-      p.lightningBurstLeft--;
+    if (!hasYellow) p.lightningCannonCharge = 0;
+  } else {
+    const isActivelyShooting = wantsFire || game.redLaserActive || p.lightningBurstLeft > 0 || aw.phase === 'CANNON_CHARGING';
+    if (!isActivelyShooting && !inBannerOrCleared) {
+      const prevCharge = p.lightningCannonCharge || 0;
+      p.lightningCannonCharge = Math.min(CHAIN_LIGHTNING_CANNON_CHARGE_DUR, prevCharge + dt);
+      if (prevCharge < CHAIN_LIGHTNING_CANNON_CHARGE_DUR && p.lightningCannonCharge >= CHAIN_LIGHTNING_CANNON_CHARGE_DUR) {
+        game.synth.playArmorPing();
+        game.spawnPopup(p.x, p.y - 34, 'ELECTRO CANNON READY!', COLORS.yellow, 1.15);
+      }
+    } else if (isActivelyShooting && (p.lightningCannonCharge || 0) < CHAIN_LIGHTNING_CANNON_CHARGE_DUR) {
+      // Attacking before the 4s Electro Ball charge finishes resets the charge back to 0!
+      p.lightningCannonCharge = 0;
+    }
+
+    if (p.lightningBurstLeft > 0) {
+      p.lightningBurstTimer -= dt;
+      if (p.lightningBurstTimer <= 0) {
+        const boltIdx = CHAIN_LIGHTNING_BURST_COUNT - p.lightningBurstLeft;
+        fireChainLightning(game, shipOffsets, baseDmg, weakened, boltIdx, p.lightningBurstExclude);
+        consumePowerupEnergy(game, 'YELLOW', YELLOW_SHOT_ENERGY_COST);
+        p.lightningBurstLeft--;
+        const fireMult = getPlayerFireCooldownMult(game);
+        if (p.lightningBurstLeft > 0 && hasPowerup(game, 'YELLOW')) {
+          p.lightningBurstTimer = CHAIN_LIGHTNING_BURST_INTERVAL * fireMult;
+        } else {
+          p.lightningBurstLeft = 0;
+          p.lightningBurstTimer = 0;
+          p.lightningBurstExclude = null;
+          p.lightningCooldown = CHAIN_LIGHTNING_BURST_COOLDOWN * fireMult;
+        }
+      }
+    } else if (wantsFire && (p.lightningCannonCharge || 0) >= CHAIN_LIGHTNING_CANNON_CHARGE_DUR) {
       const fireMult = getPlayerFireCooldownMult(game);
-      if (p.lightningBurstLeft > 0 && hasPowerup(game, 'YELLOW')) {
+      p.lightningCannonCharge = 0;
+      p.lightningShieldTimer = CHAIN_LIGHTNING_SHIELD_DUR;
+      fireElectroBallCannon(game, baseDmg);
+      consumePowerupEnergy(game, 'YELLOW', YELLOW_SHOT_ENERGY_COST);
+      p.lightningCooldown = CHAIN_LIGHTNING_BURST_COOLDOWN * fireMult;
+      consumedTap = true;
+    } else if (wantsFire && p.lightningCooldown <= 0) {
+      const fireMult = getPlayerFireCooldownMult(game);
+      p.lightningBurstExclude = new Set();
+      fireChainLightning(game, shipOffsets, baseDmg, weakened, 0, p.lightningBurstExclude);
+      consumePowerupEnergy(game, 'YELLOW', YELLOW_SHOT_ENERGY_COST);
+      if (hasPowerup(game, 'YELLOW')) {
+        p.lightningBurstLeft = Math.max(0, CHAIN_LIGHTNING_BURST_COUNT - 1);
         p.lightningBurstTimer = CHAIN_LIGHTNING_BURST_INTERVAL * fireMult;
       } else {
         p.lightningBurstLeft = 0;
@@ -523,22 +628,8 @@ export function updatePlayer(game, dt) {
         p.lightningBurstExclude = null;
         p.lightningCooldown = CHAIN_LIGHTNING_BURST_COOLDOWN * fireMult;
       }
+      consumedTap = true;
     }
-  } else if (hasYellow && wantsFire && p.lightningCooldown <= 0) {
-    const fireMult = getPlayerFireCooldownMult(game);
-    p.lightningBurstExclude = new Set();
-    fireChainLightning(game, shipOffsets, baseDmg, weakened, 0, p.lightningBurstExclude);
-    consumePowerupEnergy(game, 'YELLOW', YELLOW_SHOT_ENERGY_COST);
-    if (hasPowerup(game, 'YELLOW')) {
-      p.lightningBurstLeft = Math.max(0, CHAIN_LIGHTNING_BURST_COUNT - 1);
-      p.lightningBurstTimer = CHAIN_LIGHTNING_BURST_INTERVAL * fireMult;
-    } else {
-      p.lightningBurstLeft = 0;
-      p.lightningBurstTimer = 0;
-      p.lightningBurstExclude = null;
-      p.lightningCooldown = CHAIN_LIGHTNING_BURST_COOLDOWN * fireMult;
-    }
-    consumedTap = true;
   }
 
   // 5) Standard White Pulse Cannon (when no active weapon power-up is loaded)
@@ -558,6 +649,10 @@ export function updatePlayer(game, dt) {
   if (game.redLaserActive) vib = Math.max(vib, 1.45);
   if (p.missileVibTimer > 0) vib = Math.max(vib, 1.35);
   if (fireJammed) vib = Math.max(vib, 1.75);
+  if (zeroDayCharging && zd) {
+    const zProg = 1 - clamp(zd.chargeTimer / Math.max(0.1, zd.chargeMax || ZERO_DAY_CHARGE_DUR), 0, 1);
+    vib = Math.max(vib, 1.1 + zProg * 2.1);
+  }
   if (aw.phase === 'CANNON_CHARGING') {
     const urgency = 1 - clamp(aw.cannonTimer / CANNON_AUTO_FIRE_DELAY, 0, 1);
     vib = Math.max(vib, 3.6 + urgency * 1.9);

@@ -6,6 +6,7 @@ import {
   ARCHIVE_ENTRIES,
   ARC_WAVE_MAX,
   CANNON_AUTO_FIRE_DELAY,
+  CHAIN_LIGHTNING_CANNON_CHARGE_DUR,
   CHAIN_LIGHTNING_MAX_SHOTS,
   COLORS,
   CYAN_SHOT_ENERGY_COST,
@@ -21,10 +22,12 @@ import {
   STORAGE_KEYS,
   TAP_BUFFER_TIME,
   TOUCH_HINT_DURATION,
-  YELLOW_SHOT_ENERGY_COST
+  YELLOW_SHOT_ENERGY_COST,
+  ZERO_DAY_BONUS_DUR,
+  ZERO_DAY_CHARGE_DUR
 } from './config.js';
 import { clamp, writeLS } from './utils.js';
-import { activateReadyPowerup, getActivePowerups, getPowerupDisplayName } from './powerups.js';
+import { activateReadyPowerup, getActivePowerups, getPausedPowerups, getPowerupDisplayName } from './powerups.js';
 import { getPlayerMoveSpeedMult } from './player.js';
 import {
   disarmSandboxDeploy,
@@ -122,6 +125,7 @@ export function cacheDomElements(game) {
   game.btnLbTabHard = document.getElementById('btn-lb-tab-hard');
   game.btnLbExpand = document.getElementById('btn-lb-expand');
   game.lbExpanded = false;
+  game.lbExpandedEntryId = null;
   game.lbClearWrap = document.getElementById('lb-clear-wrap');
   game.lbClearStep0 = document.getElementById('lb-clear-step0');
   game.lbClearStep1 = document.getElementById('lb-clear-step1');
@@ -148,10 +152,23 @@ export function cacheDomElements(game) {
   if (pauseVer) pauseVer.textContent = GAME_VERSION;
 }
 
+const MIRAI_ARCHIVE_FORMATIONS = [
+  { id: 'SPEARHEAD', name: 'SPEARHEAD', arch: 'OFFENSE', countLabel: '9 BOTNETS', patIdx: 0, polyY: 22 },
+  { id: 'TRIDENT_LANCE', name: 'TRIDENT LANCE', arch: 'OFFENSE', countLabel: '9 BOTNETS', patIdx: 2, polyY: 24 },
+  { id: 'TWIN_FANG', name: 'TWIN FANG', arch: 'OFFENSE', countLabel: '8 BOTNETS', patIdx: 4, polyY: 29 },
+  { id: 'CROSS_VORTEX', name: 'CROSS VORTEX', arch: 'OFFENSE', countLabel: '8 BOTNETS', patIdx: 6, polyY: 29 },
+  { id: 'AEGIS_SHELL', name: 'AEGIS SHELL', arch: 'DEFENSE', countLabel: '15 BOTNETS', patIdx: 1, polyY: 29 },
+  { id: 'CITADEL_DIAMOND', name: 'CITADEL DIAMOND', arch: 'DEFENSE', countLabel: '14 BOTNETS', patIdx: 3, polyY: 28 },
+  { id: 'BULWARK_PHALANX', name: 'BULWARK PHALANX', arch: 'DEFENSE', countLabel: '14 BOTNETS', patIdx: 5, polyY: 21 },
+  { id: 'GATE_SENTINEL', name: 'GATE SENTINEL', arch: 'DEFENSE', countLabel: '15 BOTNETS', patIdx: 7, polyY: 21 }
+];
+
 export function buildArchiveCards(game) {
   const container = document.getElementById('archive-scroll');
   container.innerHTML = '';
   game.archivePreviews = [];
+  game.archiveMiraiFormationPreviews = [];
+  game.archiveMiraiFormationsOpen = false;
 
   for (const entry of ARCHIVE_ENTRIES) {
     const card = document.createElement('article');
@@ -190,6 +207,77 @@ export function buildArchiveCards(game) {
 
     card.appendChild(top);
     card.appendChild(desc);
+
+    if (entry.id === 'MIRAI_LEGION') {
+      const wrap = document.createElement('div');
+      wrap.className = 'archive-formations-wrap';
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'archive-form-toggle';
+      toggleBtn.setAttribute('aria-expanded', 'false');
+      toggleBtn.textContent = `▸ FORMATIONS (${MIRAI_ARCHIVE_FORMATIONS.length})`;
+
+      const panel = document.createElement('div');
+      panel.className = 'archive-form-panel hidden';
+
+      const groups = [
+        { arch: 'OFFENSE', title: 'OFFENSE', cls: 'is-off' },
+        { arch: 'DEFENSE', title: 'DEFENSE', cls: 'is-def' }
+      ];
+
+      for (const grp of groups) {
+        const subhead = document.createElement('div');
+        subhead.className = `archive-form-subhead ${grp.cls}`;
+        subhead.textContent = grp.title;
+        panel.appendChild(subhead);
+
+        const grid = document.createElement('div');
+        grid.className = 'archive-form-grid';
+
+        for (const fm of MIRAI_ARCHIVE_FORMATIONS.filter(x => x.arch === grp.arch)) {
+          const item = document.createElement('div');
+          item.className = `archive-form-item ${grp.cls}`;
+
+          const fCanvas = document.createElement('canvas');
+          fCanvas.className = 'archive-form-canvas';
+          fCanvas.width = 68;
+          fCanvas.height = 58;
+
+          const fMeta = document.createElement('div');
+          fMeta.className = 'archive-form-meta';
+          const fName = document.createElement('span');
+          fName.className = 'archive-form-name';
+          fName.textContent = fm.name;
+          const fTag = document.createElement('span');
+          fTag.className = 'archive-form-tag';
+          fTag.textContent = fm.countLabel;
+          fMeta.append(fName, fTag);
+
+          item.append(fCanvas, fMeta);
+          grid.appendChild(item);
+          game.archiveMiraiFormationPreviews.push({
+            ...fm,
+            ctx: fCanvas.getContext('2d')
+          });
+        }
+        panel.appendChild(grid);
+      }
+
+      toggleBtn.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        game.archiveMiraiFormationsOpen = !game.archiveMiraiFormationsOpen;
+        const isOpen = game.archiveMiraiFormationsOpen;
+        panel.classList.toggle('hidden', !isOpen);
+        toggleBtn.setAttribute('aria-expanded', String(isOpen));
+        toggleBtn.classList.toggle('is-open', isOpen);
+        toggleBtn.textContent = `${isOpen ? '▾' : '▸'} FORMATIONS (${MIRAI_ARCHIVE_FORMATIONS.length})`;
+      });
+
+      wrap.append(toggleBtn, panel);
+      card.appendChild(wrap);
+    }
+
     container.appendChild(card);
   }
 }
@@ -291,6 +379,107 @@ export function syncArchiveTabsUI(game) {
   if (game.fieldGuideScroll) game.fieldGuideScroll.classList.toggle('hidden', !isGuide);
 }
 
+function getMiraiArchivePolyY(patIdx) {
+  if (patIdx === 0) return 22; // SPEARHEAD
+  if (patIdx === 2) return 24; // TRIDENT_LANCE
+  if (patIdx === 3) return 28; // CITADEL_DIAMOND
+  if (patIdx === 5 || patIdx === 7) return 21; // BULWARK_PHALANX / GATE_SENTINEL
+  return 29; // AEGIS_SHELL / TWIN_FANG / CROSS_VORTEX
+}
+
+function getMiraiArchivePatternPts(patIdx, t) {
+  if (patIdx === 0) {
+    // 0: SPEARHEAD (Offense, 9 Botnets)
+    return [
+      [34, 51], [23, 44], [45, 44], [13, 35], [55, 35],
+      [7, 23], [61, 23], [18, 12], [50, 12]
+    ];
+  }
+  if (patIdx === 1) {
+    // 1: AEGIS_SHELL (Defense, 12 Botnets: 4 inner + 8 outer counter-rotating)
+    const pts = [];
+    for (let i = 0; i < 4; i++) {
+      const a = t * 0.95 + (i / 4) * Math.PI * 2;
+      pts.push([34 + Math.cos(a) * 14, 29 + Math.sin(a) * 12]);
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = -t * 0.55 + (i / 8) * Math.PI * 2;
+      pts.push([34 + Math.cos(a) * 26, 29 + Math.sin(a) * 22]);
+    }
+    return pts;
+  }
+  if (patIdx === 2) {
+    // 2: TRIDENT_LANCE (Offense, 9 Botnets: 2-deep center spine + shoulders + twin outer prongs + crown)
+    return [
+      [34, 49], [34, 38], [22, 32], [46, 32],
+      [11, 42], [57, 42], [10, 27], [58, 27], [34, 10]
+    ];
+  }
+  if (patIdx === 3) {
+    // 3: CITADEL_DIAMOND (Defense, 14 Botnets: 10 diamond perimeter + 4 inner cross)
+    const tilt = Math.sin(t * 1.1) * 0.08;
+    const outer = [
+      [0, 24], [-11, 16], [11, 16], [-21, 7], [21, 7],
+      [-26, -3], [26, -3], [-15, -13], [15, -13], [0, -20]
+    ];
+    const inner = [[0, 12], [-13, 0], [13, 0], [0, -11]];
+    const pts = [];
+    for (const [ox, oy] of outer) {
+      const rx = ox * Math.cos(tilt) - oy * Math.sin(tilt);
+      const ry = ox * Math.sin(tilt) + oy * Math.cos(tilt);
+      pts.push([34 + rx, 28 + ry]);
+    }
+    for (const [ox, oy] of inner) pts.push([34 + ox, 28 + oy]);
+    return pts;
+  }
+  if (patIdx === 4) {
+    // 4: TWIN_FANG (Offense, 8 Botnets in dual flanking rail columns)
+    return [
+      [11, 11], [8, 23], [11, 35], [17, 47],
+      [57, 11], [60, 23], [57, 35], [51, 47]
+    ];
+  }
+  if (patIdx === 5) {
+    // 5: BULWARK_PHALANX (Defense, 12 Botnets: 6 outer arc + 4 inner arc + 2 rear guards)
+    const pts = [];
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI * 0.12 + (i / 5) * Math.PI * 0.76;
+      pts.push([34 + Math.cos(a) * 27, 25 + Math.sin(a) * 24]);
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI * 0.18 + (i / 3) * Math.PI * 0.64;
+      pts.push([34 + Math.cos(a) * 16, 25 + Math.sin(a) * 14]);
+    }
+    pts.push([18, 11], [50, 11]);
+    return pts;
+  }
+  if (patIdx === 6) {
+    // 6: CROSS_VORTEX (Offense, 8 Botnets: 4 inner sweeping blades + 4 outer swept tips)
+    const pts = [];
+    const rot = t * 0.95;
+    for (let i = 0; i < 4; i++) {
+      const aIn = rot + (i / 4) * Math.PI * 2;
+      const aOut = aIn + 0.24;
+      pts.push([34 + Math.cos(aIn) * 13, 29 + Math.sin(aIn) * 11]);
+      pts.push([34 + Math.cos(aOut) * 25, 29 + Math.sin(aOut) * 20]);
+    }
+    return pts;
+  }
+  // 7: GATE_SENTINEL (Defense, 15 Botnets: 5 inner halo + dual counter-sliding 5-Botnet front blast doors)
+  const pts = [];
+  for (let i = 0; i < 5; i++) {
+    const a = t * 0.72 + (i / 5) * Math.PI * 2;
+    pts.push([34 + Math.cos(a) * 15, 21 + Math.sin(a) * 11]);
+  }
+  const slide = Math.sin(t * 1.45) * 7;
+  for (let i = 0; i < 5; i++) {
+    const bx = 34 + (i - 2) * 11;
+    pts.push([bx + slide, 38]);
+    pts.push([bx - slide, 49]);
+  }
+  return pts;
+}
+
 export function renderArchivePreviews(game) {
   if (game.overlayArchive.classList.contains('hidden') || game.archiveTab === 'GUIDE') return;
   const t = game.clock;
@@ -327,6 +516,66 @@ export function renderArchivePreviews(game) {
       drawPixelCapsule(c, 34, 29 + bob, 'CLONE', t, 1.35);
     } else if (p.id === 'CAPSULE_PLASMA') {
       drawPixelCapsule(c, 34, 29 + bob, 'PLASMA', t, 1.35);
+    } else if (p.id === 'CAPSULE_PAYLOAD') {
+      drawPixelCapsule(c, 34, 29 + bob, 'PAYLOAD', t, 1.35);
+    } else if (p.id === 'MIRAI_LEGION') {
+      // Full 8-Swarm live preview smoothly morphing across all 8 Offense <-> Defense Mirai Legion formations!
+      const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
+      c.imageSmoothingEnabled = !isPixelEnemy;
+      const phase = (t / 2.3) % 8;
+      const patIdx = Math.floor(phase);
+      const nextIdx = (patIdx + 1) % 8;
+      const local = phase - patIdx;
+      const blend = local > 0.80 ? (local - 0.80) / 0.20 : 0;
+      const ease = blend * blend * (3 - 2 * blend);
+
+      const arch = patIdx % 2 === 0 ? 'OFFENSE' : 'DEFENSE';
+      const nextArch = nextIdx % 2 === 0 ? 'OFFENSE' : 'DEFENSE';
+      const drawArch = ease > 0.5 ? nextArch : arch;
+      const legionBob = Math.sin(t * 2.6) * 1.4;
+
+      const pA = getMiraiArchivePatternPts(patIdx, t);
+      const pB = getMiraiArchivePatternPts(nextIdx, t);
+      const count = Math.max(pA.length, pB.length);
+      const cyA = getMiraiArchivePolyY(patIdx);
+      const cyB = getMiraiArchivePolyY(nextIdx);
+      const polyY = cyA + (cyB - cyA) * ease + legionBob;
+      const polyHp = drawArch === 'DEFENSE' ? 32 : 20;
+      const botHp = drawArch === 'DEFENSE' ? 6 : 4;
+
+      drawEnemySprite(c, {
+        type: 'POLYMORPH',
+        miraiLegionId: 1,
+        miraiArchetype: drawArch,
+        x: 34,
+        y: polyY,
+        hp: polyHp,
+        maxHp: polyHp,
+        hitFlash: 0,
+        angle: 0,
+        animPhase: 0
+      }, t, 0.45, game.enemySkin);
+
+      for (let bi = 0; bi < count; bi++) {
+        const a = pA[bi % pA.length];
+        const b = pB[bi % pB.length];
+        const bx = a[0] + (b[0] - a[0]) * ease;
+        const by = a[1] + (b[1] - a[1]) * ease + legionBob;
+        const isActive = drawArch === 'OFFENSE' && bi === 0 && Math.floor(t * 6) % 2 === 0;
+        drawEnemySprite(c, {
+          type: 'BOTNET',
+          miraiLegionId: 1,
+          miraiArchetype: drawArch,
+          state: isActive ? 'BOTNET_LOCK' : 'MIRAI_FORMATION',
+          x: bx,
+          y: by,
+          hp: botHp,
+          maxHp: botHp,
+          hitFlash: 0,
+          angle: 0,
+          animPhase: bi * 0.6
+        }, t, 0.34, game.enemySkin);
+      }
     } else if (p.id === 'CENTOID' || p.id === 'ALPHA_CENTOID' || p.id === 'CENTOPHAGE') {
       // Miniature 3-segment Centoid / Super Centoid / Master Centophage chain with horned head in front!
       const isAlpha = p.id === 'ALPHA_CENTOID';
@@ -362,19 +611,72 @@ export function renderArchivePreviews(game) {
     } else {
       const isMaster = p.id === 'MASTER_FLUX_ENFORCER' || p.id === 'MASTER_NULL_ENFORCER';
       const isPulsar = p.id === 'PULSAR';
-      const isElite = isMaster || p.id === 'FLUX_ENFORCER' || p.id === 'NULL_ENFORCER' || isPulsar;
+      const isPoly = p.id === 'POLYMORPH';
+      const isBot = p.id === 'BOTNET';
+      const isElite = isMaster || p.id === 'FLUX_ENFORCER' || p.id === 'NULL_ENFORCER' || isPulsar || isPoly;
       const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
       c.imageSmoothingEnabled = !isPixelEnemy;
       drawEnemySprite(c, {
         type: p.id,
+        miraiArchetype: (isPoly || isBot) ? 'SOLO' : null,
         x: 34,
         y: isPulsar ? 27 + bob : 30 + bob,
-        hp: isMaster ? 18 : (p.id === 'V1_ENFORCER' ? 3 : 6),
-        maxHp: isMaster ? 18 : (p.id === 'V1_ENFORCER' ? 3 : 6),
+        hp: isMaster ? 18 : (p.id === 'V1_ENFORCER' || isBot ? 3 : 6),
+        maxHp: isMaster ? 18 : (p.id === 'V1_ENFORCER' || isBot ? 3 : 6),
         hitFlash: 0,
         angle: 0,
         animPhase: 0
-      }, t, isMaster ? 0.78 : (isPulsar ? 0.88 : (isElite ? 0.92 : 0.92)), game.enemySkin);
+      }, t, (isMaster || isPoly) ? 0.78 : (isPulsar ? 0.88 : (isElite ? 0.92 : 0.92)), game.enemySkin);
+    }
+  }
+
+  // Render live mini formation previews inside the collapsible Mirai Legion drawer ONLY when expanded!
+  if (game.archiveMiraiFormationsOpen && game.archiveMiraiFormationPreviews && game.archiveMiraiFormationPreviews.length > 0) {
+    const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
+    const legionBob = Math.sin(t * 2.6) * 1.4;
+    for (const fm of game.archiveMiraiFormationPreviews) {
+      const c = fm.ctx;
+      if (!c) continue;
+      c.imageSmoothingEnabled = !isPixelEnemy;
+      c.clearRect(0, 0, 68, 58);
+      c.strokeStyle = 'rgba(0, 246, 255, 0.12)';
+      c.lineWidth = 1;
+      for (let gx = 17; gx < 68; gx += 17) {
+        c.beginPath(); c.moveTo(gx, 0); c.lineTo(gx, 58); c.stroke();
+      }
+      for (let gy = 14; gy < 58; gy += 14) {
+        c.beginPath(); c.moveTo(0, gy); c.lineTo(68, gy); c.stroke();
+      }
+      const polyHp = fm.arch === 'DEFENSE' ? 14 : 8;
+      drawEnemySprite(c, {
+        type: 'POLYMORPH',
+        miraiLegionId: 1,
+        miraiArchetype: fm.arch,
+        x: 34,
+        y: fm.polyY + legionBob,
+        hp: polyHp,
+        maxHp: polyHp,
+        hitFlash: 0,
+        angle: 0,
+        animPhase: 0
+      }, t, 0.45, game.enemySkin);
+      const pts = getMiraiArchivePatternPts(fm.patIdx, t);
+      pts.forEach(([bx, by], bi) => {
+        const isActive = fm.arch === 'OFFENSE' && bi === 0 && Math.floor(t * 6) % 2 === 0;
+        drawEnemySprite(c, {
+          type: 'BOTNET',
+          miraiLegionId: 1,
+          miraiArchetype: fm.arch,
+          state: isActive ? 'BOTNET_LOCK' : 'MIRAI_FORMATION',
+          x: bx,
+          y: by + legionBob,
+          hp: 3,
+          maxHp: 3,
+          hitFlash: 0,
+          angle: 0,
+          animPhase: bi * 0.6
+        }, t, 0.34, game.enemySkin);
+      });
     }
   }
 }
@@ -382,11 +684,13 @@ export function renderArchivePreviews(game) {
 const ENEMY_SHOWCASE_CYCLE = [
   { type: 'MASTER_FLUX_ENFORCER', scale: 0.76, yOff: 3 },
   { type: 'MASTER_NULL_ENFORCER', scale: 0.76, yOff: 3 },
+  { type: 'POLYMORPH', scale: 0.78, yOff: 1 },
   { type: 'CENTOPHAGE', scale: 1.15, yOff: 0, isCentoid: true, isCentoidHead: true },
   { type: 'PULSAR', scale: 0.86, yOff: -1 },
   { type: 'V1_ENFORCER', scale: 1.0, yOff: 0 },
   { type: 'ALPHA_CENTOID', scale: 1.15, yOff: 0, isCentoid: true, isCentoidHead: true },
   { type: 'CENTOID', scale: 1.18, yOff: 0, isCentoid: true, isCentoidHead: true },
+  { type: 'BOTNET', scale: 1.22, yOff: 0 },
   { type: 'INTERCEPTOR', scale: 1.18, yOff: 0 },
   { type: 'DRONE', scale: 1.25, yOff: 0 }
 ];
@@ -574,6 +878,54 @@ export function setLeaderboardExpanded(game, expanded) {
   }
 }
 
+function formatLeaderboardDuration(sec) {
+  if (typeof sec !== 'number' || !Number.isFinite(sec) || sec < 0) return '—';
+  if (sec >= 60) {
+    const mins = Math.floor(sec / 60);
+    const rem = (sec - mins * 60).toFixed(1).padStart(4, '0');
+    return `${mins}M ${rem}S`;
+  }
+  return `${sec.toFixed(1)}S`;
+}
+
+function getLbPowerupChipClass(type) {
+  if (type === 'CYAN') return 'pwr-cyan';
+  if (type === 'RED') return 'pwr-red';
+  if (type === 'PURPLE') return 'pwr-purple';
+  if (type === 'YELLOW') return 'pwr-yellow';
+  if (type === 'CLONE') return 'pwr-clone';
+  if (type === 'PLASMA') return 'pwr-plasma';
+  if (type === 'PAYLOAD') return 'pwr-payload';
+  return 'pwr-cyan';
+}
+
+function buildLbStatCell(label, value, valueCls = '') {
+  const cell = document.createElement('div');
+  cell.className = 'lb-stat-cell';
+  const elLbl = document.createElement('span');
+  elLbl.className = 'lb-stat-label';
+  elLbl.textContent = label;
+  const elVal = document.createElement('span');
+  elVal.className = `lb-stat-val${valueCls ? ` ${valueCls}` : ''}`;
+  elVal.textContent = value;
+  cell.append(elLbl, elVal);
+  return cell;
+}
+
+function syncLeaderboardAccordionDOM(game) {
+  if (!game.leaderboardList) return;
+  const cards = game.leaderboardList.querySelectorAll('.lb-entry');
+  cards.forEach((card) => {
+    const isOpen = !!game.lbExpandedEntryId && card.dataset.entryId === game.lbExpandedEntryId;
+    card.classList.toggle('is-open', isOpen);
+    const btn = card.querySelector('.lb-row-toggle');
+    if (btn) {
+      btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      btn.textContent = isOpen ? '▴' : '▾';
+    }
+  });
+}
+
 export function renderLeaderboard(game) {
   if (!game.leaderboardList) return;
   const viewMode = game.lbViewMode === 'HARD' ? 'HARD' : 'NORMAL';
@@ -581,6 +933,9 @@ export function renderLeaderboard(game) {
   if (game.btnLbTabHard) game.btnLbTabHard.classList.toggle('selected', viewMode === 'HARD');
 
   const entries = loadLeaderboard(viewMode);
+  if (game.lbExpandedEntryId && !entries.some(e => e.id === game.lbExpandedEntryId)) {
+    game.lbExpandedEntryId = null;
+  }
   game.leaderboardList.innerHTML = '';
   setLeaderboardClearStep(game, 0);
 
@@ -600,9 +955,15 @@ export function renderLeaderboard(game) {
 
   entries.forEach((entry, idx) => {
     const rank = idx + 1;
-    const row = document.createElement('div');
+    const isOpen = !!game.lbExpandedEntryId && game.lbExpandedEntryId === entry.id;
     const rankCls = rank <= 3 ? ` rank-${rank}` : '';
     const recentCls = game.lastSavedEntryId && entry.id === game.lastSavedEntryId ? ' is-recent' : '';
+
+    const wrapper = document.createElement('div');
+    wrapper.className = `lb-entry${rankCls}${recentCls}${isOpen ? ' is-open' : ''}`;
+    wrapper.dataset.entryId = entry.id;
+
+    const row = document.createElement('div');
     row.className = `lb-row${rankCls}${recentCls}`;
 
     const elRank = document.createElement('span');
@@ -625,8 +986,92 @@ export function renderLeaderboard(game) {
     elAcc.className = 'lb-acc';
     elAcc.textContent = entry.accuracy;
 
-    row.append(elRank, elTag, elScore, elSec, elAcc);
-    game.leaderboardList.appendChild(row);
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'lb-row-toggle';
+    toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    toggleBtn.setAttribute('aria-label', `Toggle full round record for ${entry.tag}`);
+    toggleBtn.title = 'View full round record';
+    toggleBtn.textContent = isOpen ? '▴' : '▾';
+
+    const toggleRecord = (ev) => {
+      ev.stopPropagation();
+      game.lbExpandedEntryId = game.lbExpandedEntryId === entry.id ? null : entry.id;
+      syncLeaderboardAccordionDOM(game);
+    };
+    toggleBtn.addEventListener('click', toggleRecord);
+    row.addEventListener('click', toggleRecord);
+
+    row.append(elRank, elTag, elScore, elSec, elAcc, toggleBtn);
+
+    // Collapsible Full Round Record Drawer
+    const details = document.createElement('div');
+    details.className = 'lb-details';
+    const st = entry.stats;
+
+    const grid = document.createElement('div');
+    grid.className = 'lb-stat-grid';
+
+    const secVal = st && st.avgSectorTime !== null
+      ? `${formatLeaderboardDuration(st.avgSectorTime)}${st.sectorsCleared > 0 ? ` (${st.sectorsCleared})` : ''}`
+      : '—';
+    const chVal = st && st.avgChallengeTime !== null
+      ? `${formatLeaderboardDuration(st.avgChallengeTime)}${st.challengesCleared > 0 ? ` (${st.challengesCleared})` : ''}`
+      : '—';
+    const gainedVal = st ? (st.livesGained > 0 ? `+${st.livesGained}` : '0') : '—';
+    const lostVal = st ? String(st.livesLost) : '—';
+
+    grid.append(
+      buildLbStatCell('AVG SECTOR CLEAR', secVal, 'cyan'),
+      buildLbStatCell('AVG CHALLENGE CLEAR', chVal, 'gold'),
+      buildLbStatCell('LIVES GAINED', gainedVal, st && st.livesGained > 0 ? 'emerald' : ''),
+      buildLbStatCell('LIVES LOST', lostVal, st && st.livesLost > 0 ? 'warn' : '')
+    );
+
+    const pwrRow = document.createElement('div');
+    pwrRow.className = 'lb-pwr-row';
+    const pwrLabel = document.createElement('span');
+    pwrLabel.className = 'lb-stat-label';
+    pwrLabel.textContent = 'MOST USED POWER-UPS';
+    const pwrChips = document.createElement('div');
+    pwrChips.className = 'lb-pwr-chips';
+
+    const sortedPwrs = st && st.powerupUsage
+      ? Object.entries(st.powerupUsage)
+          .filter(([, cnt]) => cnt > 0)
+          .sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]))
+          .slice(0, 3)
+      : [];
+
+    if (sortedPwrs.length > 0) {
+      for (const [type, cnt] of sortedPwrs) {
+        const chip = document.createElement('span');
+        chip.className = `lb-pwr-chip ${getLbPowerupChipClass(type)}`;
+        chip.textContent = `${getPowerupDisplayName(type, true)} x${cnt}`;
+        pwrChips.appendChild(chip);
+      }
+    } else {
+      const noneChip = document.createElement('span');
+      noneChip.className = 'lb-pwr-none';
+      noneChip.textContent = st ? 'NONE USED' : '—';
+      pwrChips.appendChild(noneChip);
+    }
+    pwrRow.append(pwrLabel, pwrChips);
+
+    // Version number strictly LAST inside the expanded round record
+    const verRow = document.createElement('div');
+    verRow.className = 'lb-version-row';
+    const verLbl = document.createElement('span');
+    verLbl.className = 'lb-stat-label';
+    verLbl.textContent = 'RANKED VERSION';
+    const verVal = document.createElement('span');
+    verVal.className = 'lb-version-val';
+    verVal.textContent = st && st.version ? st.version.toUpperCase() : 'PRE-0.1.4 RECORD';
+    verRow.append(verLbl, verVal);
+
+    details.append(grid, pwrRow, verRow);
+    wrapper.append(row, details);
+    game.leaderboardList.appendChild(wrapper);
   });
 }
 
@@ -951,14 +1396,28 @@ function buildFloatingGaugeSlots(game, activeTypes, slotClsFor) {
     const fill = document.createElement('div');
     fill.className = 'flt-pwr-fill';
     track.appendChild(fill);
+    let overlayFill = null;
+    let overlayCtx = null;
+    if (type === 'YELLOW') {
+      overlayFill = document.createElement('div');
+      overlayFill.className = 'flt-pwr-overlay';
+      track.appendChild(overlayFill);
+      const ovCv = document.createElement('canvas');
+      ovCv.width = 200;
+      ovCv.height = 12;
+      ovCv.className = 'flt-pwr-arc-canvas';
+      ovCv.setAttribute('aria-hidden', 'true');
+      track.appendChild(ovCv);
+      overlayCtx = ovCv.getContext('2d');
+    }
 
     slot.append(elVal, track);
     flt.appendChild(slot);
-    game._fltSlotEls[type] = { elVal, fill };
+    game._fltSlotEls[type] = { slot, elVal, fill, overlayFill, overlayCtx };
   }
 }
 
-function buildPowerupGaugeSlots(game, activeTypes, readyGroups, prismActive = false) {
+function buildPowerupGaugeSlots(game, activeTypes, readyGroups, prismActive = false, pausedList = []) {
   const bar = game.pwrGaugeBar;
   bar.innerHTML = '';
   bar.style.borderTopColor = '';
@@ -1058,14 +1517,76 @@ function buildPowerupGaugeSlots(game, activeTypes, readyGroups, prismActive = fa
     const fill = document.createElement('div');
     fill.className = 'pwr-gauge-fill';
     track.appendChild(fill);
+    let overlayFill = null;
+    let overlayCtx = null;
+    if (type === 'YELLOW') {
+      overlayFill = document.createElement('div');
+      overlayFill.className = 'pwr-gauge-overlay';
+      track.appendChild(overlayFill);
+      const ovCv = document.createElement('canvas');
+      ovCv.width = 200;
+      ovCv.height = 12;
+      ovCv.className = 'pwr-gauge-arc-canvas';
+      ovCv.setAttribute('aria-hidden', 'true');
+      track.appendChild(ovCv);
+      overlayCtx = ovCv.getContext('2d');
+    }
 
     slot.append(meta, track);
     bar.appendChild(slot);
-    game._pwrSlotEls[type] = { elName, elVal, fill };
+    game._pwrSlotEls[type] = { slot, elName, elVal, fill, overlayFill, overlayCtx };
   }
 
   for (const grp of readyGroups) {
     bar.appendChild(buildReadySlot(game, grp, barClsFor));
+  }
+
+  // Show a compact standby badge whenever a 7th+ power-up shifted older ones into paused standby!
+  if (pausedList && pausedList.length > 0) {
+    const pSlot = document.createElement('div');
+    pSlot.className = `pwr-paused-chip ${slotClsFor(pausedList[0].type)}`;
+    const names = pausedList.map(p => getPowerupDisplayName(p.type, true)).join('+');
+    pSlot.textContent = `⏸ ${names}`;
+    pSlot.title = 'Paused in standby — auto-resumes when an active power-up slot frees up';
+    bar.appendChild(pSlot);
+  }
+}
+
+function renderHighVoltageArcOverlay(ctx, w, h, ch, isCharged, t) {
+  if (!ctx) return;
+  ctx.clearRect(0, 0, w, h);
+  if (ch <= 0.01) return;
+  const drawSeg = (x0, y0, x1, y1, sz, col) => {
+    ctx.fillStyle = col;
+    const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
+    const half = Math.floor(sz * 0.5);
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      ctx.fillRect(Math.round(x0 + (x1 - x0) * u) - half, Math.round(y0 + (y1 - y0) * u) - half, sz, sz);
+    }
+  };
+  if (isCharged) {
+    // Full-bar sizzling horizontal electric filament!
+    let px = 0;
+    let py = Math.floor(h * 0.5);
+    for (let x = 14; x <= w; x += 14) {
+      const ny = 2 + ((Math.floor(t * 32 + x * 0.7) * 7) % Math.max(2, h - 4));
+      drawSeg(px, py, x, ny, 2, COLORS.cyan);
+      drawSeg(px, py, x, ny, 1, '#ffffff');
+      px = x;
+      py = ny;
+    }
+  } else {
+    // Live crackling spark head riding the leading edge of the 4s charge bar!
+    const tipX = Math.max(2, Math.round(ch * (w - 2)));
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(tipX - 2, 0, 3, h);
+    for (let s = 0; s < 3; s++) {
+      const sx = tipX - 3 - Math.floor((t * 45 + s * 7) % 16);
+      const sy = 1 + ((Math.floor(t * 30 + s * 5) * 3) % Math.max(2, h - 2));
+      ctx.fillStyle = s === 0 ? '#ffffff' : COLORS.cyan;
+      ctx.fillRect(Math.max(0, sx), sy, 4, 2);
+    }
   }
 }
 
@@ -1075,18 +1596,20 @@ export function updateStatusPills(game) {
   if (game.pwrGaugeBar) {
     const prismActive = !!(game.prismReveal && game.prismReveal.active);
     const activeTypes = getActivePowerups(game);
+    const pausedList = getPausedPowerups(game);
     const readyGroups = groupReadyPowerups(game.readyPowerups);
     const activeKey = activeTypes.length > 0 ? activeTypes.join('|') : 'EMPTY';
+    const pausedKey = pausedList.length > 0 ? `Q:${pausedList.map(x => x.type).join(',')}` : 'Q:NONE';
     const readyKey = readyGroups.length > 0
       ? `R:${readyGroups.map(g => `${g.type}x${g.count}`).join(',')}`
       : 'R:NONE';
     const prismKey = prismActive
       ? `P:${game.prismReveal.animId}:${game.prismReveal.targetType}`
       : 'P:NONE';
-    const key = `${activeKey}#${readyKey}#${prismKey}`;
+    const key = `${activeKey}#${pausedKey}#${readyKey}#${prismKey}`;
     if (key !== game._pwrGaugeKey) {
       game._pwrGaugeKey = key;
-      buildPowerupGaugeSlots(game, activeTypes, readyGroups, prismActive);
+      buildPowerupGaugeSlots(game, activeTypes, readyGroups, prismActive, pausedList);
       if (game.sandboxMode) syncSandboxPowerupTray(game);
     }
 
@@ -1131,11 +1654,26 @@ export function updateStatusPills(game) {
         refs.fill.style.width = `${pct}%`;
       } else if (type === 'YELLOW') {
         const shotsLeft = Math.max(0, Math.min(CHAIN_LIGHTNING_MAX_SHOTS, Math.ceil((energy - 0.01) / YELLOW_SHOT_ENERGY_COST)));
-        if (refs.elName) refs.elName.textContent = compact ? 'LIGHTNING' : 'CHAIN LIGHTNING';
-        refs.elVal.textContent = compact
-          ? `${shotsLeft}/${CHAIN_LIGHTNING_MAX_SHOTS}`
-          : `${shotsLeft}/${CHAIN_LIGHTNING_MAX_SHOTS} SHOTS`;
+        const ch = clamp((p.lightningCannonCharge || 0) / Math.max(0.1, CHAIN_LIGHTNING_CANNON_CHARGE_DUR), 0, 1);
+        const isCharged = ch >= 0.999;
+        if (refs.elName) {
+          refs.elName.textContent = isCharged
+            ? (compact ? '⚡ CANNON' : 'CHAIN LIGHTNING // ⚡ CANNON RDY')
+            : (compact ? 'LIGHTNING' : 'CHAIN LIGHTNING');
+        }
+        refs.elVal.textContent = isCharged
+          ? (compact ? `⚡${shotsLeft}` : `⚡ RDY • ${shotsLeft}/${CHAIN_LIGHTNING_MAX_SHOTS}`)
+          : (compact ? `${shotsLeft}/${CHAIN_LIGHTNING_MAX_SHOTS}` : `${shotsLeft}/${CHAIN_LIGHTNING_MAX_SHOTS} SHOTS`);
         refs.fill.style.width = `${pct}%`;
+        if (refs.overlayFill) {
+          refs.overlayFill.style.width = `${(ch * 100).toFixed(1)}%`;
+        }
+        if (refs.overlayCtx) {
+          renderHighVoltageArcOverlay(refs.overlayCtx, 200, 12, ch, isCharged, game.clock || 0);
+        }
+        if (refs.slot) {
+          refs.slot.classList.toggle('is-cannon-charged', isCharged);
+        }
       } else if (type === 'CLONE') {
         const secLeft = Math.max(0, game.cloneTimer || 0);
         const cnt = (game.fighterClones || []).length;
@@ -1165,6 +1703,31 @@ export function updateStatusPills(game) {
           refs.fill.style.width = `${clamp((secLeft / Math.max(0.1, ps.borderMax || PLASMA_BORDER_DUR)) * 100, 0, 100)}%`;
         } else {
           if (refs.elName) refs.elName.textContent = 'PLASMA RINGS';
+          refs.elVal.textContent = '0.0s';
+          refs.fill.style.width = '0%';
+        }
+      } else if (type === 'PAYLOAD') {
+        const zd = game.zeroDayState;
+        if (zd && zd.phase === 'READY') {
+          if (refs.elName) refs.elName.textContent = compact ? 'ZERO-DAY' : 'ZERO-DAY // TAP FIRE';
+          refs.elVal.textContent = 'TAP';
+          refs.fill.style.width = '100%';
+        } else if (zd && zd.phase === 'CHARGING') {
+          const chProg = clamp(1 - (zd.chargeTimer / Math.max(0.1, zd.chargeMax || ZERO_DAY_CHARGE_DUR)), 0, 1);
+          if (refs.elName) refs.elName.textContent = compact ? 'CHARGING' : 'ZERO-DAY // CHARGING';
+          refs.elVal.textContent = `${zd.chargeTimer.toFixed(1)}s`;
+          refs.fill.style.width = `${Math.max(4, chProg * 100)}%`;
+        } else if (zd && zd.phase === 'FIRED') {
+          if (refs.elName) refs.elName.textContent = compact ? 'ZERO-DAY' : 'ZERO-DAY // IN FLIGHT';
+          refs.elVal.textContent = 'LIVE';
+          refs.fill.style.width = '100%';
+        } else if (zd && zd.phase === 'BONUS') {
+          const bPct = clamp((zd.bonusTimer / Math.max(0.1, zd.bonusMax || ZERO_DAY_BONUS_DUR)) * 100, 0, 100);
+          if (refs.elName) refs.elName.textContent = compact ? '0-DAY 1.3x' : 'ZERO-DAY // 1.3x DMG';
+          refs.elVal.textContent = `${zd.bonusTimer.toFixed(1)}s`;
+          refs.fill.style.width = `${bPct}%`;
+        } else {
+          if (refs.elName) refs.elName.textContent = 'ZERO-DAY';
           refs.elVal.textContent = '0.0s';
           refs.fill.style.width = '0%';
         }
@@ -1248,6 +1811,7 @@ export function openModal(game, which, returnTo) {
     game.overlayArchive.classList.remove('hidden');
   } else if (which === 'LEADERBOARD') {
     game.lbViewMode = game.hardMode ? 'HARD' : 'NORMAL';
+    game.lbExpandedEntryId = null;
     setLeaderboardExpanded(game, false);
     renderLeaderboard(game);
     game.overlayLeaderboard.classList.remove('hidden');
@@ -1261,6 +1825,7 @@ export function openModal(game, which, returnTo) {
 
 export function closeModal(game) {
   setLeaderboardClearStep(game, 0);
+  game.lbExpandedEntryId = null;
   setLeaderboardExpanded(game, false);
   hideAllOverlays(game);
   if (game.modalReturnTo === 'SANDBOX') {
@@ -1272,13 +1837,15 @@ export function closeModal(game) {
 }
 
 export function showGameOverOverlay(game) {
-  const acc = game.shotsFired > 0 ? ((game.shotsHit / game.shotsFired) * 100).toFixed(1) : '0.0';
+  const shots = Math.max(0, game.shotsFired || 0);
+  const hits = Math.min(shots, Math.max(0, game.shotsHit || 0));
+  const acc = shots > 0 ? clamp((hits / shots) * 100, 0, 100).toFixed(1) : '0.0';
   document.getElementById('go-score').textContent = String(game.score).padStart(6, '0');
   document.getElementById('go-high').textContent = String(game.highScore).padStart(6, '0');
   document.getElementById('go-sector').textContent = `${game.hardMode ? 'H' : ''}${String(game.sector).padStart(2, '0')}`;
   document.getElementById('go-acc').textContent = `${acc}%`;
-  document.getElementById('go-shots').textContent = String(game.shotsFired);
-  document.getElementById('go-hits').textContent = String(game.shotsHit);
+  document.getElementById('go-shots').textContent = String(shots);
+  document.getElementById('go-hits').textContent = String(hits);
   document.getElementById('go-rescues').textContent = String(game.dualRescues);
   document.getElementById('go-record-badge').classList.toggle('hidden', !game.newRecord);
   if (game.goModeBadge) game.goModeBadge.classList.toggle('hidden', !game.hardMode);
@@ -1305,14 +1872,35 @@ function submitRoundScore(game) {
   if (game.roundScoreSaved || game.score <= 0) return;
   const mode = game.hardMode ? 'HARD' : 'NORMAL';
   const rawTag = game.goCallsignInput ? game.goCallsignInput.value : 'PILOT';
-  const acc = game.shotsFired > 0 ? `${((game.shotsHit / game.shotsFired) * 100).toFixed(1)}%` : '0.0%';
+  const shots = Math.max(0, game.shotsFired || 0);
+  const hits = Math.min(shots, Math.max(0, game.shotsHit || 0));
+  const acc = shots > 0 ? `${clamp((hits / shots) * 100, 0, 100).toFixed(1)}%` : '0.0%';
+
+  const secTimes = Array.isArray(game.sectorClearTimes) ? game.sectorClearTimes : [];
+  const chTimes = Array.isArray(game.challengeClearTimes) ? game.challengeClearTimes : [];
+  const avgSectorTime = secTimes.length > 0
+    ? Number((secTimes.reduce((s, v) => s + v, 0) / secTimes.length).toFixed(1))
+    : null;
+  const avgChallengeTime = chTimes.length > 0
+    ? Number((chTimes.reduce((s, v) => s + v, 0) / chTimes.length).toFixed(1))
+    : null;
 
   const result = saveLeaderboardEntry({
     tag: rawTag,
     score: game.score,
     sector: game.sector,
     accuracy: acc,
-    mode
+    mode,
+    stats: {
+      avgSectorTime,
+      sectorsCleared: secTimes.length,
+      avgChallengeTime,
+      challengesCleared: chTimes.length,
+      powerupUsage: game.powerupUsage ? { ...game.powerupUsage } : {},
+      livesGained: game.livesGained || 0,
+      livesLost: game.livesLost || 0,
+      version: GAME_VERSION
+    }
   });
 
   game.roundScoreSaved = true;
@@ -1441,12 +2029,14 @@ export function bindEvents(game) {
   if (game.btnLbTabNormal) {
     game.btnLbTabNormal.addEventListener('click', () => {
       game.lbViewMode = 'NORMAL';
+      game.lbExpandedEntryId = null;
       renderLeaderboard(game);
     });
   }
   if (game.btnLbTabHard) {
     game.btnLbTabHard.addEventListener('click', () => {
       game.lbViewMode = 'HARD';
+      game.lbExpandedEntryId = null;
       renderLeaderboard(game);
     });
   }
@@ -1655,6 +2245,11 @@ export function bindEvents(game) {
         game.dragActive = true;
       }
       return;
+    }
+
+    // Zero-Day Payload: tapping anywhere on the canvas (on touch or desktop) can also trigger the 4s charge when READY!
+    if (game.zeroDayState && game.zeroDayState.phase === 'READY' && game.zeroDayState.tapGrace <= 0) {
+      game.zeroDayTapQueued = true;
     }
 
     // In Desktop Mode, left-click on canvas fires; in Touch UI mode, touch/drag anywhere in bottom 2/5ths!

@@ -19,12 +19,13 @@ const SATURN_AUREX_MONO_HULL = ['#0C0E12', '#2C3038', '#686E7A', '#9EA5B2', '#E4
 const SATURN_AUREX_WHITE_THRUST = ['#5E6470', '#9EA5B2', '#D4D9E2', '#F0F3F8', '#FFFFFF'];
 
 const POWERUP_GLOW_RGB = {
-  CYAN:   { rim: [0, 246, 255],   sheen: [0, 218, 255],   glow: [0, 246, 255] },
-  RED:    { rim: [255, 76, 108],  sheen: [255, 36, 74],   glow: [255, 30, 66] },
-  PURPLE: { rim: [228, 148, 255], sheen: [192, 74, 255],  glow: [196, 77, 255] },
-  YELLOW: { rim: [255, 236, 86],  sheen: [255, 206, 38],  glow: [255, 224, 52] },
-  CLONE:  { rim: [176, 136, 255], sheen: [108, 92, 255],  glow: [138, 61, 255] },
-  PLASMA: { rim: [204, 255, 0],   sheen: [45, 255, 122],  glow: [120, 74, 255] }
+  CYAN:    { rim: [0, 246, 255],   sheen: [0, 218, 255],   glow: [0, 246, 255] },
+  RED:     { rim: [255, 76, 108],  sheen: [255, 36, 74],   glow: [255, 30, 66] },
+  PURPLE:  { rim: [228, 148, 255], sheen: [192, 74, 255],  glow: [196, 77, 255] },
+  YELLOW:  { rim: [255, 236, 86],  sheen: [255, 206, 38],  glow: [255, 224, 52] },
+  CLONE:   { rim: [176, 136, 255], sheen: [108, 92, 255],  glow: [138, 61, 255] },
+  PLASMA:  { rim: [204, 255, 0],   sheen: [45, 255, 122],  glow: [120, 74, 255] },
+  PAYLOAD: { rim: [255, 59, 154],  sheen: [38, 240, 200],  glow: [255, 42, 133] }
 };
 
 // Reusable 96x96 offscreen scratch buffers (handles 32px, 48px & 64px future fighters with zero GC!)
@@ -103,6 +104,26 @@ function buildPowerupFill(ctx, activeTypes, scroll, channel, purpleOvercharge, t
     for (let s = 0; s <= stops; s++) {
       const pos = s / stops;
       g.addColorStop(pos, sampleSmoothPowerupRgb(activeTypes, pos * 0.92 + scroll, channel, 1));
+    }
+    return g;
+  }
+  if (activeTypes.length === 1 && activeTypes[0] === 'PAYLOAD') {
+    // Palette A flowing Glitch Magenta <-> Violet <-> Signal Teal gradient even solo!
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    const stops = [[255, 59, 154], [190, 92, 255], [38, 240, 200]];
+    const n = stops.length;
+    for (let s = 0; s <= 6; s++) {
+      const pos = s / 6;
+      const wrapped = (((pos * 0.9 + scroll) % 1) + 1) % 1;
+      const scaled = wrapped * n;
+      const i0 = Math.floor(scaled) % n;
+      const i1 = (i0 + 1) % n;
+      const u = (1 - Math.cos((scaled - Math.floor(scaled)) * Math.PI)) * 0.5;
+      const c0 = stops[i0], c1 = stops[i1];
+      g.addColorStop(
+        pos,
+        `rgb(${Math.round(c0[0] + (c1[0] - c0[0]) * u)}, ${Math.round(c0[1] + (c1[1] - c0[1]) * u)}, ${Math.round(c0[2] + (c1[2] - c0[2]) * u)})`
+      );
     }
     return g;
   }

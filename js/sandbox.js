@@ -7,10 +7,12 @@ import { clamp } from './utils.js';
 import {
   clearActivePowerup,
   collectCapsule,
+  getPausedPowerups,
   hasPowerup,
   queueReadyPowerup,
   removePowerupSlot,
   resetPlasmaRingState,
+  resetZeroDayState,
   spawnCapsule
 } from './powerups.js';
 import {
@@ -33,15 +35,19 @@ import { getAurexSkinMeta, getEnemySkinMeta } from './skins.js';
 export const SANDBOX_ENEMIES = [
   { id: 'DRONE', label: 'DRONE', cls: 'sbx-c-cyan' },
   { id: 'INTERCEPTOR', label: 'INTERCEPTOR', cls: 'sbx-c-gold' },
+  { id: 'BOTNET', label: 'BOTNET', cls: 'sbx-c-payload' },
   { id: 'V1_ENFORCER', label: 'V1 ENFORCER', cls: 'sbx-c-amber' },
   { id: 'CENTOID', label: 'CENTOID', cls: 'sbx-c-green' },
   { id: 'FLUX_ENFORCER', label: 'ELITE FLUX', cls: 'sbx-c-cyan' },
   { id: 'NULL_ENFORCER', label: 'ELITE NULL', cls: 'sbx-c-red' },
+  { id: 'POLYMORPH', label: 'POLYMORPH', cls: 'sbx-c-payload' },
   { id: 'ALPHA_CENTOID', label: 'SUPER CENTOID', cls: 'sbx-c-pink' },
   { id: 'PULSAR', label: 'PULSAR', cls: 'sbx-c-yellow' },
   { id: 'MASTER_FLUX_ENFORCER', label: 'MASTER FLUX', cls: 'sbx-c-cyan' },
   { id: 'MASTER_NULL_ENFORCER', label: 'MASTER NULL', cls: 'sbx-c-red' },
-  { id: 'CENTOPHAGE', label: 'CENTOPHAGE', cls: 'sbx-c-acid' }
+  { id: 'CENTOPHAGE', label: 'CENTOPHAGE', cls: 'sbx-c-acid' },
+  { id: 'MIRAI_LEGION_OFFENSE', label: 'MIRAI OFFENSE', cls: 'sbx-c-mirai-off' },
+  { id: 'MIRAI_LEGION_DEFENSE', label: 'MIRAI DEFENSE', cls: 'sbx-c-mirai-def' }
 ];
 
 export const SANDBOX_CAPSULES = [
@@ -50,7 +56,8 @@ export const SANDBOX_CAPSULES = [
   { id: 'PURPLE', label: 'ARC WAVE', cls: 'sbx-c-purple' },
   { id: 'YELLOW', label: 'LIGHTNING', cls: 'sbx-c-yellow' },
   { id: 'CLONE', label: 'CLONES', cls: 'sbx-c-clone' },
-  { id: 'PLASMA', label: 'PLASMA', cls: 'sbx-c-plasma' }
+  { id: 'PLASMA', label: 'PLASMA', cls: 'sbx-c-plasma' },
+  { id: 'PAYLOAD', label: 'ZERO-DAY', cls: 'sbx-c-payload' }
 ];
 
 // Extensible registry of Field Buffs / Debuffs for Sandbox toggling
@@ -124,14 +131,21 @@ export function clearSandboxArena(game, keepCapsules = false) {
   game.enemyBuffWaves = [];
   game.lightningBolts = [];
   game.deathCrossLightnings = [];
+  game.electroCannonShots = [];
+  game.electroAoeBlasts = [];
   game.plasmaRings = [];
+  game.zeroDayBolts = [];
+  game.virusBullets = [];
   resetPlasmaRingState(game);
+  resetZeroDayState(game);
   if (hasPowerup(game, 'PLASMA')) removePowerupSlot(game, 'PLASMA', true);
+  if (hasPowerup(game, 'PAYLOAD')) removePowerupSlot(game, 'PAYLOAD', true);
   game.waveQueue = [];
   game.midWaveSpawns = [];
   game.waveSpawnTimer = 0;
   game.sandboxDrag = null;
   if (game.centoidChains) game.centoidChains.clear();
+  if (game.miraiLegions) game.miraiLegions.clear();
   if (!keepCapsules) {
     game.capsules = [];
     game.pendingCapsuleDrops = [];
@@ -449,12 +463,15 @@ export function syncSandboxPowerupTray(game) {
     btnRuler.classList.toggle('is-on', !!game.sandboxShowRuler);
   }
 
+  const pausedSet = new Set(getPausedPowerups(game).map(p => p.type));
   document.querySelectorAll('.sbx-pwr-chip').forEach((btn) => {
     const type = btn.dataset.pwr;
     const isOn = hasPowerup(game, type);
+    const isPaused = pausedSet.has(type);
     btn.classList.toggle('is-active', isOn);
+    btn.classList.toggle('is-paused-slot', isPaused);
     const mark = btn.querySelector('.sbx-pwr-mark');
-    if (mark) mark.textContent = isOn ? '✓' : '+';
+    if (mark) mark.textContent = isOn ? '✓' : (isPaused ? '⏸' : '+');
   });
 }
 
@@ -724,7 +741,7 @@ function populateSandboxDom(game) {
       selChallenge.appendChild(og);
     };
     addChallengeGroup(
-      'NEW SPECIALIST CHALLENGES (4)',
+      `NEW SPECIALIST CHALLENGES (${newModes.length})`,
       newModes.map(m => ({ value: `EXTRA:${m.id}`, label: m.title }))
     );
     addChallengeGroup(

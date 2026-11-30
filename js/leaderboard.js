@@ -44,6 +44,31 @@ export function setSavedCallsign(tag) {
   return clean;
 }
 
+function normalizeRunStats(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const cleanNum = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+  const cleanInt = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
+  const usage = {};
+  if (raw.powerupUsage && typeof raw.powerupUsage === 'object') {
+    for (const [k, v] of Object.entries(raw.powerupUsage)) {
+      const count = cleanInt(v);
+      if (k && count > 0) usage[String(k).toUpperCase()] = count;
+    }
+  }
+  const avgSec = cleanNum(raw.avgSectorTime);
+  const avgCh = cleanNum(raw.avgChallengeTime);
+  return {
+    avgSectorTime: avgSec !== null ? Number(avgSec.toFixed(1)) : null,
+    sectorsCleared: cleanInt(raw.sectorsCleared),
+    avgChallengeTime: avgCh !== null ? Number(avgCh.toFixed(1)) : null,
+    challengesCleared: cleanInt(raw.challengesCleared),
+    powerupUsage: usage,
+    livesGained: cleanInt(raw.livesGained),
+    livesLost: cleanInt(raw.livesLost),
+    version: raw.version ? String(raw.version).trim().slice(0, 32) : ''
+  };
+}
+
 function loadAllEntries() {
   try {
     const raw = readLS(STORAGE_KEYS.leaderboard, '[]');
@@ -53,7 +78,8 @@ function loadAllEntries() {
       .filter(item => item && typeof item.score === 'number' && Number.isFinite(item.score))
       .map(item => ({
         ...item,
-        mode: item.mode === 'HARD' ? 'HARD' : 'NORMAL'
+        mode: item.mode === 'HARD' ? 'HARD' : 'NORMAL',
+        stats: normalizeRunStats(item.stats)
       }));
   } catch {
     return [];
@@ -93,7 +119,7 @@ export function hasAnyLeaderboardEntries() {
   return loadAllEntries().length > 0;
 }
 
-export function saveLeaderboardEntry({ tag, score, sector, accuracy, mode = 'NORMAL' }) {
+export function saveLeaderboardEntry({ tag, score, sector, accuracy, mode = 'NORMAL', stats = null }) {
   const cleanTag = setSavedCallsign(tag);
   const targetMode = mode === 'HARD' ? 'HARD' : 'NORMAL';
   const all = loadAllEntries();
@@ -104,6 +130,7 @@ export function saveLeaderboardEntry({ tag, score, sector, accuracy, mode = 'NOR
     score: Math.max(0, Math.floor(score || 0)),
     sector: Math.max(1, Math.floor(sector || 1)),
     accuracy: String(accuracy || '0.0%'),
+    stats: normalizeRunStats(stats),
     ts: Date.now()
   };
 

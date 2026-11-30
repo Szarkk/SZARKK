@@ -11,7 +11,7 @@
    ========================================================================= */
 
 import { COLORS } from './config.js';
-import { clamp } from './utils.js';
+import { clamp, lerp } from './utils.js';
 import { drawPixelCapsule } from './sprites.js';
 import { getUnlockedCapsuleTypes, queueReadyPowerup } from './powerups.js';
 
@@ -85,6 +85,16 @@ export const CAPSULE_PRISM_STYLES = {
     bg: '#151232',
     pip: '#ccff00',
     halo: 'rgba(52, 255, 122, 0.56)'
+  },
+  PAYLOAD: {
+    cls: 'pwr-payload',
+    main: '#ff3b9a',
+    top: '#26f0c8',
+    sides: '#ff3b9a',
+    bot: '#7a114b',
+    bg: '#1c0718',
+    pip: '#26f0c8',
+    halo: 'rgba(255, 59, 154, 0.58)'
   }
 };
 
@@ -121,20 +131,12 @@ function getPrismBezel(time) {
   };
 }
 
-// 4x4 Retro Ordered Bayer Dither Matrix (0..15)
-const BAYER4 = [
-  [ 0,  8,  2, 10],
-  [12,  4, 14,  6],
-  [ 3, 11,  1,  9],
-  [15,  7, 13,  5]
-];
-
-// Deterministic spectral pixel motes for Bayer Pixel Dissolve
-const BAYER_MOTES = Array.from({ length: 28 }, (_, i) => ({
-  ang: (i / 28) * Math.PI * 2 + (i % 3) * 0.2,
-  dist: 10 + ((i * 7) % 20),
+// Deterministic dual-arm helical energy orbs for Orbital Vortex Collapse
+const VORTEX_ORBS = Array.from({ length: 18 }, (_, i) => ({
+  arm: i % 2,
+  offset: i / 18,
   colorIdx: i % PRISM_SPECTRUM.length,
-  delay: (i % 7) * 0.04
+  size: i % 3 === 0 ? 3 : 2
 }));
 
 // Reusable offscreen sprite buffers (avoids per-frame DOM allocations)
@@ -232,8 +234,8 @@ function getCapsuleSpriteBuffer(type) {
 
 // Shared timing beat sheet so ALL prism animations (current & future) last the exact same time:
 // 0.00s -> 0.48s: Luminous Light Prism showcase (gives eyes time to lock onto the gauge bar)
-// 0.48s -> 1.44s: Full 0.96s glitch / dissolve / roulette transformation
-// 1.44s -> 1.85s: 0.41s lock-in flash + revealed capsule hold right before Round 1 title card
+// 0.48s -> 1.44s: Full 0.96s glitch / vortex / roulette transformation
+// 1.44s -> 1.85s: 0.41s lock-in pop, impact flash & revealed capsule hold right before Round 1 title card
 export const PRISM_TIMING = {
   introEnd: 0.48,
   revealEnd: 1.44,
@@ -264,14 +266,17 @@ export const PRISM_ANIMATIONS = [
 
       let bezel = getPrismBezel(now);
       let flash = 0;
+      let scale = 1;
 
       if (t >= introEnd && t < revealEnd) {
         const g = (t - introEnd) / transDur;
         const flip = Math.sin(now * 58 + pr.seed) > (0.35 - g * 0.7);
         bezel = flip ? { ...capStyle, barTop: capStyle.main } : getPrismBezel(now * 3);
       } else if (t >= revealEnd) {
+        const k = clamp((t - revealEnd) / 0.24, 0, 1);
+        scale = t < revealEnd + 0.24 ? (1 + Math.sin(k * Math.PI) * 0.048) : 1;
         bezel = { ...capStyle, barTop: capStyle.main };
-        if (t < revealEnd + 0.24) flash = (1 - (t - revealEnd) / 0.24) * 0.88;
+        if (t < revealEnd + 0.24) flash = (1 - k) * 0.92;
       }
 
       if (t < introEnd) {
@@ -306,7 +311,38 @@ export const PRISM_ANIMATIONS = [
         }
         ctx.globalAlpha = 1;
       } else {
-        ctx.drawImage(cBuf, 0, 0, SPRITE_W * 2, SPRITE_H * 2, sx, sy, SPRITE_W, SPRITE_H);
+        // Impact lock-in: snappy capsule pop settle + outward pixel sparks & horizontal CRT lock burst!
+        const popU = clamp((t - revealEnd) / 0.12, 0, 1);
+        const popScale = lerp(0.84, 1.0, 1 - Math.pow(1 - popU, 3));
+        const dw = Math.round(SPRITE_W * popScale);
+        const dh = Math.round(SPRITE_H * popScale);
+        ctx.drawImage(cBuf, 0, 0, SPRITE_W * 2, SPRITE_H * 2, Math.round(cx - dw * 0.5), Math.round(cy - dh * 0.5), dw, dh);
+
+        if (t < revealEnd + 0.36) {
+          const sp = (t - revealEnd) / 0.36;
+          const spread = sp * 22;
+
+          // Expanding horizontal scanline snap bars racing out left/right
+          const barHalf = 18 + sp * (W * 0.44);
+          ctx.fillStyle = sp < 0.35 ? '#ffffff' : capStyle.top;
+          ctx.globalAlpha = (1 - sp) * 0.85;
+          ctx.fillRect(Math.round(cx - barHalf), Math.round(cy - 1), 10, 2);
+          ctx.fillRect(Math.round(cx + barHalf - 10), Math.round(cy - 1), 10, 2);
+
+          // 6 crisp outward pixel sparks flying off corners on impact
+          ctx.globalAlpha = 1 - sp;
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2 + 0.4;
+            ctx.fillStyle = i % 2 === 0 ? '#ffffff' : capStyle.top;
+            ctx.fillRect(
+              Math.round(cx + Math.cos(a) * (16 + spread * 2.2)),
+              Math.round(cy + Math.sin(a) * (8 + spread * 0.65)),
+              2,
+              2
+            );
+          }
+          ctx.globalAlpha = 1;
+        }
       }
 
       if (flash > 0.01) {
@@ -314,12 +350,12 @@ export const PRISM_ANIMATIONS = [
         ctx.fillRect(0, 0, W, H);
       }
 
-      return { bezel, scale: 1 };
+      return { bezel, scale };
     }
   },
   {
-    id: 'BAYER',
-    label: 'Bayer Pixel Dissolve',
+    id: 'VORTEX',
+    label: 'Orbital Vortex Collapse',
     duration: PRISM_TIMING.duration,
     midSfxAt: PRISM_TIMING.introEnd,
     lockAt: PRISM_TIMING.revealEnd,
@@ -328,7 +364,7 @@ export const PRISM_ANIMATIONS = [
       const { introEnd, revealEnd } = PRISM_TIMING;
       const transDur = revealEnd - introEnd; // 0.96s
       const capStyle = getCapsulePrismStyle(pr.targetType);
-      const pBuf = getPrismSpriteBuffer(now, 1);
+      const pBuf = getPrismSpriteBuffer(now * 1.4, 1);
       const cBuf = getCapsuleSpriteBuffer(pr.targetType);
       const cx = W * 0.5;
       const cy = H * 0.5;
@@ -337,58 +373,129 @@ export const PRISM_ANIMATIONS = [
 
       let bezel = getPrismBezel(now);
       let flash = 0;
+      let scale = 1;
 
       if (t >= introEnd && t < revealEnd) {
-        const d = (t - introEnd) / transDur;
-        bezel = d > 0.52 ? { ...capStyle, barTop: capStyle.main } : getPrismBezel(now * 2);
+        const u = (t - introEnd) / transDur;
+        if (u > 0.65) {
+          const blend = (u - 0.65) / 0.35;
+          bezel = blend > 0.5 ? { ...capStyle, barTop: capStyle.main } : getPrismBezel(now * 4);
+        } else {
+          bezel = getPrismBezel(now * (1.5 + u * 4));
+        }
       } else if (t >= revealEnd) {
+        const k = clamp((t - revealEnd) / 0.24, 0, 1);
+        scale = t < revealEnd + 0.24 ? (1 + Math.sin(k * Math.PI) * 0.05) : 1;
         bezel = { ...capStyle, barTop: capStyle.main };
-        if (t < revealEnd + 0.22) flash = (1 - (t - revealEnd) / 0.22) * 0.65;
+        if (t < revealEnd + 0.24) flash = (1 - k) * 0.94;
       }
 
       if (t < introEnd) {
-        const p = Math.sin((t / introEnd) * Math.PI);
-        ctx.fillStyle = spectralColor(now * 6);
-        ctx.globalAlpha = 0.35 + p * 0.45;
-        ctx.fillRect(Math.round(cx - 42), Math.round(cy - 1), 14, 2);
-        ctx.fillRect(Math.round(cx + 28), Math.round(cy - 1), 14, 2);
-        ctx.globalAlpha = 1;
+        const p = t / introEnd;
+        // Orbiting pixel glints waking up around the glowing Light Prism
+        for (let i = 0; i < 4; i++) {
+          const a = now * 5.5 + i * Math.PI * 0.5;
+          const ox = Math.round(cx + Math.cos(a) * (24 + (1 - p) * 18));
+          const oy = Math.round(cy + Math.sin(a) * 9);
+          ctx.fillStyle = i % 2 === 0 ? '#ffffff' : spectralColor(now * 7 + i);
+          ctx.fillRect(ox - 1, oy - 1, 2, 2);
+        }
         ctx.drawImage(pBuf, 0, 0, SPRITE_W * 2, SPRITE_H * 2, sx, sy, SPRITE_W, SPRITE_H);
       } else if (t < revealEnd) {
-        const d = (t - introEnd) / transDur;
-        const cell = 2;
-        for (let py = 0; py < SPRITE_H; py += cell) {
-          const by4 = (py / cell) & 3;
-          for (let px = 0; px < SPRITE_W; px += cell) {
-            const bx4 = (px / cell) & 3;
-            const thresh = (BAYER4[by4][bx4] + 0.5) / 16;
-            const src = d < thresh ? pBuf : cBuf;
-            ctx.drawImage(src, px * 2, py * 2, cell * 2, cell * 2, sx + px, sy + py, cell, cell);
-          }
-        }
+        const u = (t - introEnd) / transDur; // 0 -> 1
 
-        const arc = Math.sin(d * Math.PI);
-        for (const m of BAYER_MOTES) {
-          const md = clamp((d - m.delay) / (1 - m.delay), 0, 1);
-          if (md <= 0 || md >= 1) continue;
-          const r = Math.sin(md * Math.PI) * m.dist * 1.1;
-          const a = m.ang + md * 1.8;
-          const mx = Math.round(cx + Math.cos(a) * r * 1.45);
-          const my = Math.round(cy + Math.sin(a) * r * 0.65);
-          ctx.fillStyle = md > 0.62 ? capStyle.main : PRISM_SPECTRUM[m.colorIdx];
-          ctx.globalAlpha = 0.85 * arc;
-          ctx.fillRect(mx - 1, my - 1, 2, 2);
+        // Dual helical energy streams spiraling inward from left/right button ends -> center
+        const maxRx = Math.max(26, W * 0.46);
+        const maxRy = Math.max(8, H * 0.38);
+        for (const orb of VORTEX_ORBS) {
+          const prog = (u * 1.45 + orb.offset) % 1;
+          const radiusX = lerp(maxRx, 2, Math.pow(prog, 1.35));
+          const radiusY = lerp(maxRy, 1, Math.pow(prog, 1.35));
+          const ang = (orb.arm * Math.PI) + prog * Math.PI * 5.2 + u * 8.0;
+          const ox = Math.round(cx + Math.cos(ang) * radiusX);
+          const oy = Math.round(cy + Math.sin(ang) * radiusY);
+          const col = (u > 0.55 && orb.arm === 1)
+            ? capStyle.main
+            : (prog > 0.8 ? '#ffffff' : PRISM_SPECTRUM[orb.colorIdx]);
+          ctx.fillStyle = col;
+          ctx.globalAlpha = clamp(prog * 1.4, 0.25, 1);
+          ctx.fillRect(ox - 1, oy - 1, orb.size, orb.size);
         }
         ctx.globalAlpha = 1;
+
+        // Accelerating 3D horizontal arcade coin-flip spin -> shrinking singularity star
+        if (u < 0.82) {
+          const spinU = u / 0.82;
+          const angle = Math.pow(spinU, 1.85) * Math.PI * 7;
+          const cosA = Math.cos(angle);
+          const absCos = Math.max(0.08, Math.abs(cosA));
+          const showCap = spinU > 0.42 && (cosA < 0 || spinU > 0.72);
+          const src = showCap ? cBuf : pBuf;
+          const shrink = spinU > 0.65 ? lerp(1, 0.42, (spinU - 0.65) / 0.17) : 1;
+          const drawW = Math.max(4, Math.round(SPRITE_W * absCos * shrink));
+          const drawH = Math.max(10, Math.round(SPRITE_H * shrink));
+          ctx.drawImage(
+            src,
+            0, 0, SPRITE_W * 2, SPRITE_H * 2,
+            Math.round(cx - drawW * 0.5),
+            Math.round(cy - drawH * 0.5),
+            drawW,
+            drawH
+          );
+
+          if (absCos < 0.22) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(Math.round(cx - 1), Math.round(cy - 12 * shrink), 2, Math.round(24 * shrink));
+          }
+        } else {
+          // Final singularity star compression right before supernova reveal
+          const comp = (u - 0.82) / 0.18;
+          const starR = lerp(13, 3, comp);
+          const flareHalf = lerp(Math.min(54, W * 0.34), 6, comp);
+          ctx.fillStyle = capStyle.top;
+          ctx.fillRect(Math.round(cx - flareHalf), Math.round(cy - 1), Math.round(flareHalf * 2), 2);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(Math.round(cx - starR), Math.round(cy - 2), Math.round(starR * 2), 4);
+          ctx.fillRect(Math.round(cx - 2), Math.round(cy - starR), 4, Math.round(starR * 2));
+        }
       } else {
-        ctx.drawImage(cBuf, 0, 0, SPRITE_W * 2, SPRITE_H * 2, sx, sy, SPRITE_W, SPRITE_H);
-        if (t < revealEnd + 0.36) {
-          const sp = (t - revealEnd) / 0.36;
-          const shineX = Math.round(sp * W);
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-          ctx.fillRect(shineX - 6, 0, 6, H);
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-          ctx.fillRect(shineX - 12, 0, 18, H);
+        // Supernova reveal: capsule bursts open + expanding pixel diamond shockwave + 8 sparks
+        const popU = clamp((t - revealEnd) / 0.14, 0, 1);
+        const popScale = lerp(0.55, 1.0, 1 - Math.pow(1 - popU, 3));
+        const dw = Math.round(SPRITE_W * popScale);
+        const dh = Math.round(SPRITE_H * popScale);
+        ctx.drawImage(
+          cBuf,
+          0, 0, SPRITE_W * 2, SPRITE_H * 2,
+          Math.round(cx - dw * 0.5),
+          Math.round(cy - dh * 0.5),
+          dw,
+          dh
+        );
+
+        if (t < revealEnd + 0.38) {
+          const sp = (t - revealEnd) / 0.38;
+          const rx = 10 + sp * Math.min(76, W * 0.44);
+          const ry = 6 + sp * Math.min(18, H * 0.48);
+          ctx.strokeStyle = sp < 0.35 ? '#ffffff' : capStyle.main;
+          ctx.globalAlpha = (1 - sp) * 0.95;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - ry);
+          ctx.lineTo(cx + rx, cy);
+          ctx.lineTo(cx, cy + ry);
+          ctx.lineTo(cx - rx, cy);
+          ctx.closePath();
+          ctx.stroke();
+
+          for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * Math.PI * 2 + 0.25;
+            const px = Math.round(cx + Math.cos(a) * (14 + sp * Math.min(66, W * 0.38)));
+            const py = Math.round(cy + Math.sin(a) * (6 + sp * Math.min(14, H * 0.42)));
+            ctx.fillStyle = i % 2 === 0 ? '#ffffff' : capStyle.top;
+            ctx.fillRect(px - 1, py - 1, 2, 2);
+          }
+          ctx.globalAlpha = 1;
         }
       }
 
@@ -397,7 +504,7 @@ export const PRISM_ANIMATIONS = [
         ctx.fillRect(0, 0, W, H);
       }
 
-      return { bezel, scale: 1 };
+      return { bezel, scale };
     }
   },
   {
@@ -566,7 +673,9 @@ export function updatePrismReveal(game, dt, onComplete) {
 
   if (!pr.midSoundPlayed && pr.elapsed >= pr.midSfxAt) {
     pr.midSoundPlayed = true;
-    if (pr.animId !== 'ROULETTE' && game.synth && game.synth.playPrismGlitch) {
+    if (pr.animId === 'VORTEX' && game.synth && game.synth.playPrismVortex) {
+      game.synth.playPrismVortex();
+    } else if (pr.animId !== 'ROULETTE' && game.synth && game.synth.playPrismGlitch) {
       game.synth.playPrismGlitch();
     }
   }

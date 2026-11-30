@@ -4,16 +4,23 @@
 
 import {
   ALPHA_CENTOID_START_SECTOR,
+  BOTNET_HP,
+  BOTNET_POST_ENTRY_MAX_DELAY,
+  BOTNET_POST_ENTRY_MIN_DELAY,
+  BOTNET_START_SECTOR,
   CAPSULE_BOUNDS,
   CENTOID_START_SECTOR,
   CENTOPHAGE_START_SECTOR,
   CHAIN_LIGHTNING_DISABLE_DUR,
   CHAIN_LIGHTNING_REPEL_DIST,
+  CHALLENGE_BOTNET_BLITZ_MAX,
+  CHALLENGE_BOTNET_BLITZ_MIN,
   CHALLENGE_CENTOID_TIME_LIMIT,
   CHALLENGE_ELITE_START,
   CHALLENGE_EXTRA_ROUND_START,
   CHALLENGE_INTERVAL,
   CHALLENGE_MASTER_START,
+  CHALLENGE_MIRAI_SWAP_CHANCE,
   COLORS,
   ELITE_ABDUCTION_CHANCE,
   ELITE_ENFORCER_HP,
@@ -29,8 +36,15 @@ import {
   HARD_MODE_MAX_UNLOCK_SECTOR,
   LOGICAL_H,
   LOGICAL_W,
+  MASTER_DIVE_VOLLEY_CAP,
   MASTER_ENFORCER_HP,
   MASTER_START_SECTOR,
+  MIRAI_LEGION_START_SECTOR,
+  MIRAI_PALETTES,
+  POLYMORPH_HP,
+  POLYMORPH_SPAWN_INFECT_MAX_DELAY,
+  POLYMORPH_SPAWN_INFECT_MIN_DELAY,
+  POLYMORPH_START_SECTOR,
   PULSAR_FIRE_INTERVAL,
   PULSAR_HP,
   PULSAR_START_SECTOR,
@@ -41,7 +55,8 @@ import {
   TRACTOR_POST_CHALLENGE_CHANCE,
   V1_BUFF_AOE_RADIUS,
   V1_ENFORCER_HP,
-  V1_SYNERGY_RADIUS
+  V1_SYNERGY_RADIUS,
+  ZERO_DAY_BONUS_DMG_MULT
 } from './config.js';
 import { clamp, evalCubic, lerp } from './utils.js';
 import {
@@ -51,7 +66,7 @@ import {
   rollEnemyCapsuleDrop,
   spawnCapsule
 } from './powerups.js';
-import { isPlasmaShieldActive, isPlayerShootingLightning } from './player.js';
+import { isLightningShieldActive, isPlasmaShieldActive } from './player.js';
 import {
   handleEnforcerDestroyed,
   spawnEnforcerWing,
@@ -69,6 +84,14 @@ import {
   updateCentoids,
   updatePulsarAttacks
 } from './special_enemies.js';
+import {
+  handleMiraiEnemyDestroyed,
+  isEnemyInfected,
+  releaseSoloPolymorphBotnets,
+  spawnMiraiLegion,
+  startBotnetBlitz,
+  updateMiraiSystem
+} from './mirai.js';
 
 export const BASE_FORMATION_STYLES = ['PHALANX', 'CHEVRON', 'TWIN_FLANKS', 'DIAMOND', 'ARCH'];
 export const CENTOID_FORMATIONS = [
@@ -105,6 +128,7 @@ export const EXTRA_ROUND_MODES = [
   { id: 'PHALANX_ASSAULT', title: 'IRON PHALANX ASSAULT', color: COLORS.nullRed, minEffChallenge: 2 },
   { id: 'TESLA_SURGE_TRIAL', title: 'TESLA SURGE TRIAL [PULSARS]', color: COLORS.yellow, minEffChallenge: 3 },
   { id: 'SERPENT_STAMPEDE', title: 'SERPENT STAMPEDE [CENTOIDS]', color: COLORS.centoidGreen, minEffChallenge: 3 },
+  { id: 'MIRAI_LEGION_SIEGE', title: 'MIRAI LEGION SIEGE [BOTNETS]', color: COLORS.miraiOffViolet, minEffChallenge: 3 },
   { id: 'PREDATOR_FEEDING_FRENZY', title: 'PREDATOR FRENZY [CENTOPHAGE]', color: COLORS.centophageAcid, minEffChallenge: 4 },
   { id: 'APEX_NEXUS_GAUNTLET', title: 'APEX NEXUS GAUNTLET [ALL]', color: COLORS.centophageViolet, minEffChallenge: 4 }
 ];
@@ -168,13 +192,22 @@ function rollFloatingCapsuleForWave(game, effSec, waveNum) {
   }
 }
 
-function scheduleMidWaveSpawns(game, effSec, style) {
+function scheduleMidWaveSpawns(game, effSec, style, fullFormation = false) {
   game.midWaveSpawns = [];
   if (game.sandboxMode && !game.sandboxTrainingRound) return;
 
   const secForUnlocks = game.hardMode ? Math.max(effSec, HARD_MODE_MAX_UNLOCK_SECTOR) : effSec;
   const isCentoidForm = CENTOID_FORMATIONS.includes(style);
   const isPulsarForm = PULSAR_FORMATIONS.includes(style);
+
+  // Master-Tier Mirai Legion (Sec 05+ / Hard Mode H01+): spawns as its own mini-formation entity!
+  // (Solo Botnets & Solo Polymorphs now appear organically in normal waves & full formations as regular swap-ins!)
+  if (secForUnlocks >= MIRAI_LEGION_START_SECTOR && Math.random() < (fullFormation ? 0.24 : 0.16)) {
+    game.midWaveSpawns.push({
+      timer: 3.4 + Math.random() * 1.8,
+      type: Math.random() < 0.5 ? 'MIRAI_LEGION_OFFENSE' : 'MIRAI_LEGION_DEFENSE'
+    });
+  }
 
   // 1) Normal Centoid (Sec 04+): mostly mid-wave in waves WITHOUT Centoid formations (roll 3x at 20% -> 0-3)
   if (!isCentoidForm && secForUnlocks >= CENTOID_START_SECTOR) {
@@ -259,8 +292,9 @@ export function prepareStandardWave(game, waveNum) {
   game.waveEliteAbductionQueued = Math.random() < ELITE_ABDUCTION_CHANCE;
   game.waveEliteAbductionUsed = false;
 
-  // Schedule mid-wave Centoid / Alpha Centoid / Pulsar spontaneous reinforcements
-  scheduleMidWaveSpawns(game, effSec, game.formationStyle);
+  // Schedule mid-wave Centoid / Alpha Centoid / Pulsar / Botnet / Polymorph / Mirai Legion spawns
+  const fullFormation = !!game.hardMode || waveNum >= STANDARD_WAVES_PER_SECTOR;
+  scheduleMidWaveSpawns(game, effSec, game.formationStyle, fullFormation);
 
   buildStandardWaveQueue(game, effSec, waveNum);
 }
@@ -283,12 +317,17 @@ export function beginSector(game, num) {
   game.enforcerWings = [];
   game.threadTrails = [];
   if (game.centoidChains) game.centoidChains.clear();
+  if (game.miraiLegions) game.miraiLegions.clear();
+  game.zeroDayBolts = [];
+  game.virusBullets = [];
   game.electroBalls = [];
   game.pulsarSparks = [];
   game.midWaveSpawns = [];
   // NOTE: game.capsules & game.pendingCapsuleDrops intentionally PERSIST across sector transitions!
   game.activeBeamBoss = null;
   game.sectorTractorCount = 0;
+  game.masterDiveVolleyBudget = MASTER_DIVE_VOLLEY_CAP;
+  game.currentSectorTime = 0;
   game.tractorTimer = TRACTOR_INITIAL_DELAY + Math.random() * 4.0;
   game.redLaserActive = false;
   game.redLaserPulseTimer = 0;
@@ -355,6 +394,9 @@ export function beginChallengeStage(game, challengeNum) {
   game.enforcerWings = [];
   game.threadTrails = [];
   if (game.centoidChains) game.centoidChains.clear();
+  if (game.miraiLegions) game.miraiLegions.clear();
+  game.zeroDayBolts = [];
+  game.virusBullets = [];
   game.electroBalls = [];
   game.pulsarSparks = [];
   game.midWaveSpawns = [];
@@ -383,6 +425,8 @@ export function beginChallengeStage(game, challengeNum) {
   game.challengeRewardedRoots = new Set();
   game.challengeInExtra = false;
   game.challengeSubRound = 0;
+  game.masterDiveVolleyBudget = MASTER_DIVE_VOLLEY_CAP;
+  game.currentChallengeTime = 0;
   game.challengeExtraRounds = effChallenge >= 4
     ? 3
     : (effChallenge >= CHALLENGE_EXTRA_ROUND_START ? 2 : 0);
@@ -962,7 +1006,33 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
   game.waveSpawnTimer = 0;
 }
 
+function applyChallengeMiraiSwaps(items, effSec, hardMode = false) {
+  const secForUnlocks = hardMode ? Math.max(effSec, HARD_MODE_MAX_UNLOCK_SECTOR) : effSec;
+  const canBotnet = secForUnlocks >= BOTNET_START_SECTOR;
+  const canPolymorph = secForUnlocks >= POLYMORPH_START_SECTOR;
+  if (!canBotnet && !canPolymorph) return;
+
+  for (const it of items) {
+    if (!it || it.isCentoidSpawn || it.challengeGuard || isMasterEnemyType(it.type)) continue;
+    if (it.type === 'BOTNET' || it.type === 'POLYMORPH') continue;
+
+    if (canBotnet && (it.type === 'DRONE' || it.type === 'INTERCEPTOR')) {
+      if (Math.random() < CHALLENGE_MIRAI_SWAP_CHANCE) {
+        it.type = 'BOTNET';
+      }
+    } else if (
+      canPolymorph &&
+      (it.type === 'V1_ENFORCER' || it.type === 'FLUX_ENFORCER' || it.type === 'NULL_ENFORCER' || it.type === 'PULSAR')
+    ) {
+      if (Math.random() < CHALLENGE_MIRAI_SWAP_CHANCE) {
+        it.type = 'POLYMORPH';
+      }
+    }
+  }
+}
+
 export function buildChallengeWaveQueue(game, challengeNum) {
+  // Classic 5-stream Challenge roster (solo Botnets & solo Polymorphs swap in at 2% chance!)
   const types = ['DRONE', 'INTERCEPTOR', 'V1_ENFORCER', 'INTERCEPTOR', 'DRONE'];
   game.challengeTotal = 40;
 
@@ -1058,6 +1128,12 @@ export function buildChallengeWaveQueue(game, challengeNum) {
     }
     game.waveQueue.sort((a, b) => a.delay - b.delay);
   }
+
+  // 2% swap-in chance for solo Botnets & solo Polymorphs across both Normal & Hard Challenges!
+  const effSec = game.getEffectiveSector ? game.getEffectiveSector() : Math.max(game.sector, challengeNum * CHALLENGE_INTERVAL);
+  applyChallengeMiraiSwaps(game.waveQueue, effSec, !!game.hardMode);
+  game.challengeBotnetBlitzTimer = CHALLENGE_BOTNET_BLITZ_MIN +
+    Math.random() * (CHALLENGE_BOTNET_BLITZ_MAX - CHALLENGE_BOTNET_BLITZ_MIN);
 
   game.challengeRegTotal = game.waveQueue.length;
   game.challengeTotal = game.waveQueue.length;
@@ -1346,6 +1422,40 @@ export function startChallengeExtraRound(game, effChallengeNum, subRound, forced
         });
       });
     }
+  } else if (mode.id === 'MIRAI_LEGION_SIEGE') {
+    // Specialist Challenge: Mirai Legion (Offense or Defense) + orbiting Drones & Botnets!
+    const arch = subRound % 2 === 0 ? 'DEFENSE' : 'OFFENSE';
+    items.push({
+      delay: 0.45,
+      type: arch === 'DEFENSE' ? 'MIRAI_LEGION_DEFENSE' : 'MIRAI_LEGION_OFFENSE',
+      homeX: LOGICAL_W * 0.5,
+      homeY: 148,
+      challenge: true
+    });
+    const escorts = ['BOTNET', 'DRONE', 'BOTNET', 'DRONE', 'DRONE', 'DRONE'];
+    escorts.forEach((type, i) => {
+      const side = i % 2 === 0 ? -1 : 1;
+      items.push({
+        delay: 0.2 + i * 0.22,
+        type,
+        homeX: side < 0 ? 78 : LOGICAL_W - 78,
+        homeY: 112 + (i % 3) * 44,
+        startX: side < 0 ? -32 : LOGICAL_W + 32,
+        startY: 76 + i * 26,
+        challenge: true,
+        challengeExtra: true,
+        extraPattern: 'TWIN_PINCER',
+        extraData: {
+          clock: 0,
+          side,
+          holdX: side < 0 ? 76 + (i % 2) * 28 : LOGICAL_W - 76 - (i % 2) * 28,
+          holdY: 114 + (i % 3) * 44,
+          holdDur: 3.6 + i * 0.2,
+          shotTimer: 1.5,
+          scissorAngle: side < 0 ? Math.PI * 0.34 : Math.PI * 0.66
+        }
+      });
+    });
   } else if (mode.id === 'PREDATOR_FEEDING_FRENZY') {
     // Challenge 7: Master Centophage prowling an arena packed with orbiting prey + Pulsar!
     items.push(
@@ -1447,6 +1557,12 @@ export function startChallengeExtraRound(game, effChallengeNum, subRound, forced
     });
   }
 
+  // 2% swap-in chance for solo Botnets & solo Polymorphs in Challenge Extra Rounds (both Normal & Hard)!
+  const effSecExtra = game.getEffectiveSector ? game.getEffectiveSector() : Math.max(game.sector, effChallengeNum * CHALLENGE_INTERVAL);
+  applyChallengeMiraiSwaps(items, effSecExtra, !!game.hardMode);
+  game.challengeBotnetBlitzTimer = CHALLENGE_BOTNET_BLITZ_MIN +
+    Math.random() * (CHALLENGE_BOTNET_BLITZ_MAX - CHALLENGE_BOTNET_BLITZ_MIN);
+
   items.sort((a, b) => a.delay - b.delay);
   game.challengeTotal += items.length;
   game.challengeExtraTotal = (game.challengeExtraTotal || 0) + items.length;
@@ -1482,6 +1598,27 @@ function getRediveHold(type) {
 }
 
 export function spawnEnemyFromItem(game, item) {
+  if (item.type === 'MIRAI_LEGION_OFFENSE' || item.type === 'MIRAI_LEGION_DEFENSE') {
+    const arch = item.type === 'MIRAI_LEGION_DEFENSE' ? 'DEFENSE' : 'OFFENSE';
+    const leg = spawnMiraiLegion(
+      game,
+      arch,
+      item.homeX !== undefined ? item.homeX : LOGICAL_W * 0.5,
+      item.homeY !== undefined ? item.homeY : 152,
+      { instant: !!item.instant, challenge: !!item.challenge }
+    );
+    if (item.challenge && leg && leg.botnetIds) {
+      // Include the Legion's Botnets in challengeTotal so percentages stay accurate!
+      game.challengeTotal += leg.botnetIds.length;
+      if (game.challengeInExtra) {
+        game.challengeExtraTotal = (game.challengeExtraTotal || 0) + leg.botnetIds.length;
+      } else {
+        game.challengeRegTotal = (game.challengeRegTotal || 0) + leg.botnetIds.length;
+      }
+    }
+    return;
+  }
+
   if (item.isCentoidSpawn || item.type === 'CENTOID' || item.type === 'ALPHA_CENTOID' || item.type === 'CENTOPHAGE') {
     spawnCentoidChain(
       game,
@@ -1495,51 +1632,65 @@ export function spawnEnemyFromItem(game, item) {
 
   const isEnforcer = item.type.endsWith('_ENFORCER');
   const isPulsar = item.type === 'PULSAR';
+  const isBotnet = item.type === 'BOTNET';
+  const isPolymorph = item.type === 'POLYMORPH';
   const isMaster = item.type === 'MASTER_FLUX_ENFORCER' || item.type === 'MASTER_NULL_ENFORCER';
-  const isElite = isMaster || item.type === 'FLUX_ENFORCER' || item.type === 'NULL_ENFORCER' || isPulsar;
+  const isElite = isMaster || item.type === 'FLUX_ENFORCER' || item.type === 'NULL_ENFORCER' || isPulsar || isPolymorph;
   const isChallengeElite = !!item.challengeElite;
   const isChallengeExtra = !!item.challengeExtra;
   const isChallengeGuard = !!item.challengeGuard;
 
-  // Master = 18 HP; Elite / Pulsar = 6 HP (12 in Ch.2+ Raiders); Advanced V1 Enforcer = 3 HP
+  // Master = 18 HP; Elite / Pulsar / Solo Polymorph = 6 HP; Botnet = 3 HP; V1 = 3 HP
   const maxHp = isMaster
     ? MASTER_ENFORCER_HP
-    : (isPulsar
-      ? PULSAR_HP
-      : (isChallengeElite
-        ? ELITE_ENFORCER_HP * 2
-        : (isChallengeGuard
-          ? (item.type === 'INTERCEPTOR' ? 2 : 1)
-          : (isChallengeExtra
-            ? (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1))
-            : (item.challenge
-              ? 1
-              : (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1)))))));
+    : (isBotnet
+      ? BOTNET_HP
+      : (isPolymorph
+        ? POLYMORPH_HP
+        : (isPulsar
+          ? PULSAR_HP
+          : (isChallengeElite
+            ? ELITE_ENFORCER_HP * 2
+            : (isChallengeGuard
+              ? (item.type === 'INTERCEPTOR' ? 2 : 1)
+              : (isChallengeExtra
+                ? (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1))
+                : (item.challenge
+                  ? 1
+                  : (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1)))))))));
 
   const ptsForm = isMaster
     ? (isChallengeElite ? 2500 : (item.type === 'MASTER_NULL_ENFORCER' ? 850 : 750))
-    : (isPulsar
-      ? 380
-      : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
-        ? (isElite ? 900 : (isEnforcer ? 350 : 200))
-        : (item.challenge ? 100 : (
-          item.type === 'NULL_ENFORCER' ? 400 :
-          item.type === 'FLUX_ENFORCER' ? 350 :
-          item.type === 'V1_ENFORCER' ? 150 :
-          item.type === 'INTERCEPTOR' ? 80 : 50
-        ))))));
+    : (isPolymorph
+      ? 420
+      : (isBotnet
+        ? 90
+        : (isPulsar
+          ? 380
+          : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
+            ? (isElite ? 900 : (isEnforcer ? 350 : 200))
+            : (item.challenge ? 100 : (
+              item.type === 'NULL_ENFORCER' ? 400 :
+              item.type === 'FLUX_ENFORCER' ? 350 :
+              item.type === 'V1_ENFORCER' ? 150 :
+              item.type === 'INTERCEPTOR' ? 80 : 50
+            ))))))));
   const ptsDive = isMaster
     ? (isChallengeElite ? 2500 : (item.type === 'MASTER_NULL_ENFORCER' ? 2000 : 1800))
-    : (isPulsar
-      ? 950
-      : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
-        ? ptsForm
-        : (item.challenge ? 100 : (
-          item.type === 'NULL_ENFORCER' ? 1000 :
-          item.type === 'FLUX_ENFORCER' ? 900 :
-          item.type === 'V1_ENFORCER' ? 400 :
-          item.type === 'INTERCEPTOR' ? 160 : 100
-        ))))));
+    : (isPolymorph
+      ? 900
+      : (isBotnet
+        ? 180
+        : (isPulsar
+          ? 950
+          : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
+            ? ptsForm
+            : (item.challenge ? 100 : (
+              item.type === 'NULL_ENFORCER' ? 1000 :
+              item.type === 'FLUX_ENFORCER' ? 900 :
+              item.type === 'V1_ENFORCER' ? 400 :
+              item.type === 'INTERCEPTOR' ? 160 : 100
+            ))))))));
 
   const startX = item.instant
     ? item.homeX
@@ -1624,14 +1775,36 @@ export function spawnEnemyFromItem(game, item) {
     guardIdx: item.guardIdx || 0,
     guardClock: 0,
     guardBroken: false,
+    masterDiveShotsFired: 0,
     v1Synergy: null,
     speedBuffed: false,
     hpBuffed: false,
+    miraiLegionId: null,
+    miraiArchetype: (isBotnet || isPolymorph) ? 'SOLO' : null,
+    selfOwnerId: null,
+    isChallengeBotnet: isBotnet && !!item.challenge,
+    challengeBlitzUsed: false,
+    challengeRejoinActive: false,
+    challengeRejoinTimer: 0,
+    blitzCooldown: isBotnet
+      ? (BOTNET_POST_ENTRY_MIN_DELAY + Math.random() * (BOTNET_POST_ENTRY_MAX_DELAY - BOTNET_POST_ENTRY_MIN_DELAY))
+      : 0,
+    blitzTrail: [],
+    magnetPulseTimer: 0,
+    infectDelayTimer: isPolymorph
+      ? (POLYMORPH_SPAWN_INFECT_MIN_DELAY + Math.random() * (POLYMORPH_SPAWN_INFECT_MAX_DELAY - POLYMORPH_SPAWN_INFECT_MIN_DELAY))
+      : 0,
+    infectedTimer: 0,
+    infectedFireCooldown: 0,
     extraPattern: item.extraPattern || null,
     extraData: item.extraData ? { ...item.extraData } : null
   });
 
   if (isChallengeElite) {
+    if (isPolymorph) {
+      game.spawnPopup(LOGICAL_W * 0.5, startY - 14, 'POLYMORPH INBOUND [6 HP]', MIRAI_PALETTES.SOLO.hexPoly, 1.35);
+      return;
+    }
     const isNullKind = item.type === 'NULL_ENFORCER' || item.type === 'MASTER_NULL_ENFORCER';
     const label = isMaster
       ? (isNullKind
@@ -1654,6 +1827,13 @@ export function spawnEnemyFromItem(game, item) {
 export function spawnDirectEnemy(game, type, x, y) {
   const cx = clamp(x, 34, LOGICAL_W - 34);
   const cy = clamp(y, 58, LOGICAL_H - 120);
+  if (type === 'MIRAI_LEGION_OFFENSE' || type === 'MIRAI_LEGION_DEFENSE') {
+    const arch = type === 'MIRAI_LEGION_DEFENSE' ? 'DEFENSE' : 'OFFENSE';
+    spawnMiraiLegion(game, arch, cx, cy, { instant: true, challenge: false });
+    const pal = arch === 'DEFENSE' ? MIRAI_PALETTES.DEFENSE : MIRAI_PALETTES.OFFENSE;
+    game.spawnDeleteBurst(cx, cy, pal.hexPoly, 14, 130);
+    return;
+  }
   if (type === 'CENTOID' || type === 'ALPHA_CENTOID' || type === 'CENTOPHAGE') {
     const dirX = cx < LOGICAL_W * 0.5 ? -1 : 1; // Trail extends inward toward arena center
     spawnCentoidChain(game, type, cx, cy, dirX);
@@ -1673,11 +1853,20 @@ export function spawnDirectEnemy(game, type, x, y) {
     challenge: false,
     challengeElite: false
   });
-  game.spawnDeleteBurst(cx, cy, COLORS.cyan, 10, 95);
+  const col = type === 'POLYMORPH'
+    ? MIRAI_PALETTES.SOLO.hexPoly
+    : (type === 'BOTNET' ? MIRAI_PALETTES.SOLO.hexBot : COLORS.cyan);
+  game.spawnDeleteBurst(cx, cy, col, 10, 95);
 }
 
 function isMasterEnemyType(type) {
-  return type === 'MASTER_FLUX_ENFORCER' || type === 'MASTER_NULL_ENFORCER' || type === 'CENTOPHAGE';
+  return (
+    type === 'MASTER_FLUX_ENFORCER' ||
+    type === 'MASTER_NULL_ENFORCER' ||
+    type === 'CENTOPHAGE' ||
+    type === 'MIRAI_LEGION_OFFENSE' ||
+    type === 'MIRAI_LEGION_DEFENSE'
+  );
 }
 
 /**
@@ -1814,6 +2003,12 @@ export function finishChallengeStage(game) {
     game.synth.playSectorStart(false);
   }
 
+  if (!game.sandboxMode && !game.sandboxChallengeTest) {
+    if (!Array.isArray(game.challengeClearTimes)) game.challengeClearTimes = [];
+    game.challengeClearTimes.push(Math.max(0.1, Number((game.currentChallengeTime || 0).toFixed(2))));
+    game.currentChallengeTime = 0;
+  }
+
   game.justFinishedChallenge = true;
   game.challengeSerpentTimer = 0;
   game.challengeSerpentMax = 0;
@@ -1824,6 +2019,15 @@ export function finishChallengeStage(game) {
 
 function assignDivePattern(game, diver, forcedPattern = null, flankOffset = 0) {
   const effSec = game.getEffectiveSector ? game.getEffectiveSector() : game.sector;
+  if (diver.isMaster) {
+    const anyOtherActiveDivingMaster = game.enemies.some(
+      o => o !== diver && o.isMaster && o.state === 'DIVING' && o.y < LOGICAL_H - 145
+    );
+    if (!anyOtherActiveDivingMaster) {
+      game.masterDiveVolleyBudget = MASTER_DIVE_VOLLEY_CAP;
+    }
+    diver.masterDiveShotsFired = 0;
+  }
   diver.state = 'DIVING';
   diver.diveT = 0;
   diver.feintSnapped = false;
@@ -1900,7 +2104,13 @@ function assignDivePattern(game, diver, forcedPattern = null, flankOffset = 0) {
 
 export function launchFormationDiver(game) {
   const effSec = game.getEffectiveSector ? game.getEffectiveSector() : game.sector;
-  const ready = game.enemies.filter(e => e.state === 'FORMATION' && (e.diveReadyTimer || 0) <= 0);
+  const ready = game.enemies.filter(
+    e => e.state === 'FORMATION' &&
+      (e.diveReadyTimer || 0) <= 0 &&
+      e.type !== 'BOTNET' &&
+      e.type !== 'POLYMORPH' &&
+      !isEnemyInfected(game, e)
+  );
   if (ready.length === 0) return;
 
   const activeDivers = game.enemies.filter(e => e.state === 'DIVING').length;
@@ -2111,6 +2321,40 @@ export function updateSectorPhase(game, dt) {
               challengeElite: false
             });
             game.spawnPopup(hx, hy - 22, 'PULSAR INBOUND!', COLORS.yellow, 1.15);
+          } else if (ms.type === 'BOTNET') {
+            const fromLeft = Math.random() < 0.5;
+            const hx = clamp(62 + Math.random() * (LOGICAL_W - 124), 56, LOGICAL_W - 56);
+            const hy = 104 + Math.random() * 116;
+            const path = buildEntryPath(fromLeft ? 'CROSS' : 'TOP_DROP', fromLeft ? 0 : 1, hx, hy);
+            spawnEnemyFromItem(game, {
+              type: 'BOTNET',
+              homeX: hx,
+              homeY: hy,
+              rowIdx: 2,
+              path,
+              pathDur: 1.05,
+              challenge: false,
+              challengeElite: false
+            });
+          } else if (ms.type === 'POLYMORPH') {
+            const fromLeft = Math.random() < 0.5;
+            const hx = clamp(96 + Math.random() * (LOGICAL_W - 192), 86, LOGICAL_W - 86);
+            const hy = 110 + Math.random() * 76;
+            const path = buildEntryPath(fromLeft ? 'CROSS' : 'TOP_DROP', fromLeft ? 0 : 1, hx, hy);
+            spawnEnemyFromItem(game, {
+              type: 'POLYMORPH',
+              homeX: hx,
+              homeY: hy,
+              rowIdx: 0,
+              path,
+              pathDur: 1.25,
+              challenge: false,
+              challengeElite: false
+            });
+            game.spawnPopup(hx, hy - 24, 'POLYMORPH INBOUND!', MIRAI_PALETTES.SOLO.hexPoly, 1.2);
+          } else if (ms.type === 'MIRAI_LEGION_OFFENSE' || ms.type === 'MIRAI_LEGION_DEFENSE') {
+            const arch = ms.type === 'MIRAI_LEGION_DEFENSE' ? 'DEFENSE' : 'OFFENSE';
+            spawnMiraiLegion(game, arch, LOGICAL_W * 0.5, 148, { instant: false, challenge: false });
           }
         }
       }
@@ -2129,6 +2373,11 @@ export function updateSectorPhase(game, dt) {
         game.sectorPhase = 'WAVE_GAP';
         game.phaseTimer = 0.75;
         return;
+      }
+      if (!game.sandboxMode && !game.sandboxTrainingRound) {
+        if (!Array.isArray(game.sectorClearTimes)) game.sectorClearTimes = [];
+        game.sectorClearTimes.push(Math.max(0.1, Number((game.currentSectorTime || 0).toFixed(2))));
+        game.currentSectorTime = 0;
       }
       game.sectorPhase = 'CLEARED';
       game.phaseTimer = 1.85;
@@ -2164,7 +2413,10 @@ export function updateSectorPhase(game, dt) {
     game.formationShotTimer -= dt;
     if (game.formationShotTimer <= 0 && game.player.alive) {
       const shooters = game.enemies.filter(
-        e => e.state === 'FORMATION' && !(e.fireDisabledTimer > 0) && (e.type === 'INTERCEPTOR' || e.isEnforcer)
+        e => e.state === 'FORMATION' &&
+          !(e.fireDisabledTimer > 0) &&
+          !isEnemyInfected(game, e) &&
+          (e.type === 'INTERCEPTOR' || e.isEnforcer)
       );
       if (shooters.length > 0) {
         let s = shooters[Math.floor(Math.random() * shooters.length)];
@@ -2199,7 +2451,7 @@ export function updateSectorPhase(game, dt) {
         // Check queued 10% per-wave Elite Enforcer abduction first (strictly non-Masters, max 1 per wave)
         const eliteBeamCandidates = (game.waveEliteAbductionQueued && !game.waveEliteAbductionUsed)
           ? game.enemies.filter(
-              e => (e.type === 'FLUX_ENFORCER' || e.type === 'NULL_ENFORCER') && e.state === 'FORMATION' && !e.hasCapturedShip
+              e => (e.type === 'FLUX_ENFORCER' || e.type === 'NULL_ENFORCER') && e.state === 'FORMATION' && !e.hasCapturedShip && !isEnemyInfected(game, e) && !(e.fireDisabledTimer > 0)
             )
           : [];
 
@@ -2211,7 +2463,7 @@ export function updateSectorPhase(game, dt) {
           game.tractorTimer = TRACTOR_INTERVAL + Math.random() * 6.0;
         } else if (game.sectorTractorCount < TRACTOR_MAX_PER_SECTOR) {
           const beamCandidates = game.enemies.filter(
-            e => e.type === 'V1_ENFORCER' && e.state === 'FORMATION' && !e.hasCapturedShip
+            e => e.type === 'V1_ENFORCER' && e.state === 'FORMATION' && !e.hasCapturedShip && !isEnemyInfected(game, e) && !(e.fireDisabledTimer > 0)
           );
           if (beamCandidates.length > 0) {
             const chosen = beamCandidates[Math.floor(Math.random() * beamCandidates.length)];
@@ -2228,7 +2480,7 @@ export function updateSectorPhase(game, dt) {
 
     // Elite & Master Enforcer Wing scheduler (strictly Enforcers — Pulsars never launch Enforcer Wings!)
     const elitesInForm = game.enemies.filter(
-      e => e.isElite && e.isEnforcer && e.state === 'FORMATION' && !(e.fireDisabledTimer > 0)
+      e => e.isElite && e.isEnforcer && e.state === 'FORMATION' && !(e.fireDisabledTimer > 0) && !isEnemyInfected(game, e)
     );
     if (elitesInForm.length > 0) {
       game.wingLaunchTimer -= dt;
@@ -2291,7 +2543,7 @@ function checkV1SynergyShift(game, e) {
   }
 }
 
-export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white, quiet = false) {
+export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white, quiet = false, opts = null) {
   const e = game.enemies[idx];
   if (!e) return;
 
@@ -2304,6 +2556,37 @@ export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white,
       game.spawnDeleteBurst(hitX, hitY, COLORS.cyan, 8, 120);
     }
     return;
+  }
+
+  // Zero-Day 11.0s Damage Bonus: 1.3x damage to infected enemies across ALL active power-ups & player shots!
+  if (
+    game.zeroDayState &&
+    game.zeroDayState.phase === 'BONUS' &&
+    game.zeroDayState.bonusTimer > 0 &&
+    isEnemyInfected(game, e) &&
+    !(opts && opts.fromVirusBullet)
+  ) {
+    dmg *= ZERO_DAY_BONUS_DMG_MULT;
+  }
+
+  // Botnets being shot out from Offense Mirai Legions can be one-shot by any player attack!
+  if (
+    e.type === 'BOTNET' &&
+    e.miraiLegionId &&
+    e.miraiArchetype === 'OFFENSE' &&
+    (e.state === 'BOTNET_LOCK' || e.state === 'BOTNET_BLITZ') &&
+    !(opts && opts.fromVirusBullet)
+  ) {
+    dmg = Math.max(dmg, e.hp);
+  }
+
+  // Shooting an individual Polymorph that holds corrupted Botnets releases & restores them back to normal!
+  if (
+    e.type === 'POLYMORPH' &&
+    !e.miraiLegionId &&
+    !(opts && opts.fromVirusBullet)
+  ) {
+    releaseSoloPolymorphBotnets(game, e, false);
   }
 
   e.hp -= dmg;
@@ -2319,7 +2602,7 @@ export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white,
   }
 }
 
-export function destroyEnemy(game, idx, scored = true) {
+export function destroyEnemy(game, idx, scored = true, opts = null) {
   const e = game.enemies[idx];
   if (!e) return;
 
@@ -2376,13 +2659,20 @@ export function destroyEnemy(game, idx, scored = true) {
     }
   }
 
+  const miraiPal = e.miraiArchetype === 'OFFENSE'
+    ? MIRAI_PALETTES.OFFENSE
+    : (e.miraiArchetype === 'DEFENSE' ? MIRAI_PALETTES.DEFENSE : MIRAI_PALETTES.SOLO);
   const col = (e.type === 'NULL_ENFORCER' || e.type === 'MASTER_NULL_ENFORCER') ? COLORS.nullRed
     : ((e.type === 'FLUX_ENFORCER' || e.type === 'MASTER_FLUX_ENFORCER') ? COLORS.cyan
       : (e.type === 'PULSAR'
         ? COLORS.yellow
-        : (e.type === 'V1_ENFORCER'
-          ? (e.v1Synergy === 'FLUX' ? COLORS.cyan : (e.v1Synergy === 'NULL' ? COLORS.nullRed : COLORS.v1Orange))
-          : (e.type === 'INTERCEPTOR' ? COLORS.gold : COLORS.cyan))));
+        : (e.type === 'POLYMORPH'
+          ? miraiPal.hexPoly
+          : (e.type === 'BOTNET'
+            ? miraiPal.hexBot
+            : (e.type === 'V1_ENFORCER'
+              ? (e.v1Synergy === 'FLUX' ? COLORS.cyan : (e.v1Synergy === 'NULL' ? COLORS.nullRed : COLORS.v1Orange))
+              : (e.type === 'INTERCEPTOR' ? COLORS.gold : COLORS.cyan))))));
 
   game.spawnDeleteBurst(e.x, e.y, col, e.isMaster ? 38 : (e.isElite ? 28 : 16), e.isMaster ? 250 : (e.isElite ? 220 : 165));
   game.synth.playDeleteBurst(e.isElite || e.isEnforcer);
@@ -2396,7 +2686,9 @@ export function destroyEnemy(game, idx, scored = true) {
   }
 
   if (scored) {
-    rollEnemyCapsuleDrop(game, e);
+    if (!(opts && opts.skipDrop)) {
+      rollEnemyCapsuleDrop(game, e, opts);
+    }
 
     if (game.sectorPhase === 'CHALLENGE' || game.sectorPhase === 'CHALLENGE_BANNER') {
       game.challengeHits++;
@@ -2414,11 +2706,16 @@ export function destroyEnemy(game, idx, scored = true) {
       const chPts = e.isMaster ? 2500 : (e.isChallengeElite ? 1500 : ((e.isChallengeExtra || e.isChallengeGuard) ? e.ptsForm : 100));
       game.addScore(chPts, e.x, e.y, (e.isChallengeElite || e.isChallengeExtra || e.isChallengeGuard) ? col : COLORS.gold);
     } else {
-      const isDiving = e.state === 'DIVING' || e.state === 'BEAMING' || e.state === 'BEAM_APPROACH';
+      const isDiving = e.state === 'DIVING' || e.state === 'BEAMING' || e.state === 'BEAM_APPROACH' || e.state === 'BOTNET_BLITZ';
       game.addScore(isDiving ? e.ptsDive : e.ptsForm, e.x, e.y, col);
     }
   }
-  game.enemies.splice(idx, 1);
+
+  // Remove target BEFORE chain-deleting Mirai Legion Botnets so array indices stay valid!
+  const rmIdx = game.enemies.indexOf(e);
+  if (rmIdx >= 0) game.enemies.splice(rmIdx, 1);
+
+  handleMiraiEnemyDestroyed(game, e, !(opts && opts.chainKilled), destroyEnemy);
 }
 
 function getFormationTarget(game, e) {
@@ -2453,8 +2750,12 @@ function updateChallengeExtraEnemy(game, e, dt) {
   const d = e.extraData;
   d.clock += dt;
   const p = game.player;
+  const infected = isEnemyInfected(game, e);
+  const canFireExtra = !infected && !(e.fireDisabledTimer > 0) && e.type !== 'BOTNET' && e.type !== 'POLYMORPH';
   const bulletSpd = Math.min(430, 275 + game.sector * 8);
   const bCol = e.type === 'NULL_ENFORCER' ? COLORS.nullRed : (e.type === 'FLUX_ENFORCER' ? COLORS.cyan : COLORS.amber);
+
+  // Botnets in Challenge Extra Rounds follow their movement path and take staggered 1-3s turns via updateMiraiSystem!
 
   if (e.extraPattern === 'DIAMOND_VORTEX') {
     const cx = LOGICAL_W * 0.5;
@@ -2480,7 +2781,7 @@ function updateChallengeExtraEnemy(game, e, dt) {
       e.x = cx + ca * diam * d.orbitRx * pulse;
       e.y = cy + sa * diam * d.orbitRy * pulse;
       d.shotTimer -= dt;
-      if (d.shotTimer <= 0 && p.alive) {
+      if (canFireExtra && d.shotTimer <= 0 && p.alive) {
         fireAimedBullet(game, e.x, e.y + 10, bulletSpd, bCol, 0, 0.25);
         d.shotTimer = 1.45;
       }
@@ -2488,7 +2789,7 @@ function updateChallengeExtraEnemy(game, e, dt) {
       e.x += d.exitVx * dt;
       e.y += d.exitVy * dt;
       d.shotTimer -= dt;
-      if (d.shotTimer <= 0 && e.y < LOGICAL_H - 170 && p.alive) {
+      if (canFireExtra && d.shotTimer <= 0 && e.y < LOGICAL_H - 170 && p.alive) {
         fireAimedBullet(game, e.x, e.y + 10, bulletSpd * 1.05, bCol);
         d.shotTimer = 1.2;
       }
@@ -2506,7 +2807,7 @@ function updateChallengeExtraEnemy(game, e, dt) {
       e.x = d.holdX + Math.sin(t * 4.2) * 14 * d.side;
       e.y = d.holdY + Math.cos(t * 3.0) * 8;
       d.shotTimer -= dt;
-      if (d.shotTimer <= 0 && p.alive) {
+      if (canFireExtra && d.shotTimer <= 0 && p.alive) {
         // Converging crossfire volley
         fireAimedBullet(game, e.x, e.y + 10, bulletSpd, bCol, -0.14 * d.side, 0.3);
         if (e.isEnforcer) {
@@ -2526,7 +2827,7 @@ function updateChallengeExtraEnemy(game, e, dt) {
     e.y += d.vy * dt;
     e.x = LOGICAL_W * 0.5 + Math.sin(d.clock * 3.3 + d.phase) * d.amp;
     d.shotTimer -= dt;
-    if (d.shotTimer <= 0 && e.y > 40 && e.y < LOGICAL_H - 165 && p.alive) {
+    if (canFireExtra && d.shotTimer <= 0 && e.y > 40 && e.y < LOGICAL_H - 165 && p.alive) {
       if (e.type === 'INTERCEPTOR') {
         fireAimedBullet(game, e.x, e.y + 10, bulletSpd, COLORS.gold, -0.18);
         fireAimedBullet(game, e.x, e.y + 10, bulletSpd, COLORS.gold, 0.18);
@@ -2682,6 +2983,14 @@ export function updateEnemies(game, dt) {
   const p = game.player;
   let beamActive = false;
 
+  // Reset shared Master Enforcer diving triple-bullet budget once no Master is actively diving above firing cutoff
+  const hasActiveDivingMaster = game.enemies.some(
+    en => en.isMaster && en.state === 'DIVING' && en.y < LOGICAL_H - 145
+  );
+  if (!hasActiveDivingMaster) {
+    game.masterDiveVolleyBudget = MASTER_DIVE_VOLLEY_CAP;
+  }
+
   // Update V1 Enforcer AOE buff shockwave rings
   for (let wi = game.enemyBuffWaves.length - 1; wi >= 0; wi--) {
     const bw = game.enemyBuffWaves[wi];
@@ -2694,9 +3003,15 @@ export function updateEnemies(game, dt) {
   // Update all living Centoid & Alpha Centoid segment chains
   updateCentoids(game, dt);
 
+  // Update Mirai Legions, Solo Polymorph drone corruption, 6s empty-grab dives, Botnet blitzes & Zero-Day virus infection!
+  updateMiraiSystem(game, dt, damageEnemy, assignDivePattern);
+
   // Snapshot-safe iteration: Death Cross Lightning inside damagePlayer() can one-shot
   // and splice multiple enemies out of game.enemies during the same frame!
   const removeEnemyRef = (target) => {
+    if (target && target.type === 'POLYMORPH' && !target.miraiLegionId) {
+      releaseSoloPolymorphBotnets(game, target, true);
+    }
     const rmIdx = game.enemies.indexOf(target);
     if (rmIdx >= 0) game.enemies.splice(rmIdx, 1);
   };
@@ -2710,8 +3025,9 @@ export function updateEnemies(game, dt) {
     const spdMult = e.speedBuffed ? 1.3 : 1.0;
 
     if (e.isCentoid) {
-      // Centoids already moved via updateCentoids — check clone & player collisions!
-      if (game.fighterClones && game.fighterClones.length > 0) {
+      // Centoids already moved via updateCentoids — check clone & player collisions (infected serpents don't hurt player!)
+      const centoidInfected = isEnemyInfected(game, e);
+      if (!centoidInfected && game.fighterClones && game.fighterClones.length > 0) {
         for (let ci = game.fighterClones.length - 1; ci >= 0; ci--) {
           const cl = game.fighterClones[ci];
           if (cl.detached && cl.invulnTimer <= 0 && Math.hypot(e.x - cl.x, e.y - cl.y) < e.hitRadius + 10) {
@@ -2720,23 +3036,25 @@ export function updateEnemies(game, dt) {
         }
       }
       if (
+        !centoidInfected &&
         p.alive &&
         !p.capturedById &&
-        p.invulnTimer <= 0 &&
         !(e.repelGrace > 0) &&
         Math.hypot(e.x - p.x, e.y - p.y) < e.hitRadius + (p.dual ? 14 : 8)
       ) {
-        if (isPlayerShootingLightning(game)) {
+        if (isLightningShieldActive(game)) {
           repelEnemyWithLightning(game, e);
-        } else {
+        } else if (p.invulnTimer <= 0 && !isPlasmaShieldActive(game)) {
           game.damagePlayer();
         }
       }
       continue;
     }
 
-    // Consecutive Enforcer Wing Surge queue — PAUSED while fire-disabled, preparing to abduct, abducting, or Sandbox Idle!
-    if (!game.sandboxIdle && !(e.fireDisabledTimer > 0) && e.wingSurgeQueue > 0 && e.state !== 'BEAM_APPROACH' && e.state !== 'BEAMING') {
+    const infected = isEnemyInfected(game, e);
+
+    // Consecutive Enforcer Wing Surge queue — PAUSED while fire-disabled, infected, preparing to abduct, abducting, or Sandbox Idle!
+    if (!game.sandboxIdle && !infected && !(e.fireDisabledTimer > 0) && e.wingSurgeQueue > 0 && e.state !== 'BEAM_APPROACH' && e.state !== 'BEAMING') {
       e.wingSurgeTimer -= dt;
       if (e.wingSurgeTimer <= 0) {
         const idx = e.wingSurgeQueue;
@@ -2756,6 +3074,7 @@ export function updateEnemies(game, dt) {
       const pos = evalCubic(e.path, clamp(e.pathT, 0, 1));
       e.x = pos.x;
       e.y = pos.y;
+      // Challenge Botnets take staggered 1-3s turns via updateMiraiSystem rather than blitzing all at once!
       if (e.pathT >= 1) {
         if (e.state === 'CHALLENGE') {
           removeEnemyRef(e);
@@ -2763,6 +3082,10 @@ export function updateEnemies(game, dt) {
         }
         e.state = 'FORMATION';
         e.diveReadyTimer = getInitialDiveHold(e.type);
+        if (e.type === 'BOTNET' && !e.miraiLegionId && !e.selfOwnerId) {
+          e.blitzCooldown = BOTNET_POST_ENTRY_MIN_DELAY +
+            Math.random() * (BOTNET_POST_ENTRY_MAX_DELAY - BOTNET_POST_ENTRY_MIN_DELAY);
+        }
       }
     } else if (e.state === 'FORMATION') {
       if (!game.sandboxIdle && e.diveReadyTimer > 0) {
@@ -2823,11 +3146,13 @@ export function updateEnemies(game, dt) {
 
       const vx = e.x - prevX;
       const vy = e.y - prevY;
-      if (Math.hypot(vx, vy) > 0.25 && !e.isEnforcer && e.type !== 'PULSAR') {
+      if (e.type === 'POLYMORPH') {
+        e.angle = 0;
+      } else if (Math.hypot(vx, vy) > 0.25 && !e.isEnforcer && e.type !== 'PULSAR') {
         e.angle = Math.atan2(vy, vx) - Math.PI * 0.5;
       }
 
-      if (e.type !== 'PULSAR' && !game.sandboxIdle && !(e.fireDisabledTimer > 0)) {
+      if (e.type !== 'PULSAR' && e.type !== 'BOTNET' && e.type !== 'POLYMORPH' && !infected && !game.sandboxIdle && !(e.fireDisabledTimer > 0)) {
         e.shotCooldown -= dt;
         if (e.shotCooldown <= 0 && e.y < LOGICAL_H - 145 && p.alive) {
           const spd = Math.min(460, 275 + effSec * 12);
@@ -2836,20 +3161,50 @@ export function updateEnemies(game, dt) {
             : ((e.type === 'FLUX_ENFORCER' || e.type === 'MASTER_FLUX_ENFORCER') ? COLORS.cyan : COLORS.amber);
 
           if (e.isMaster) {
-            // Master Enforcers fire a 3-bolt tactical fan
-            fireAimedBullet(game, e.x, e.y + 14, spd, col, -0.24, 0.25);
-            fireAimedBullet(game, e.x, e.y + 14, spd, col, 0, 0.25);
-            fireAimedBullet(game, e.x, e.y + 14, spd, col, 0.24, 0.25);
-          } else if ((e.type === 'INTERCEPTOR' || e.isEnforcer) && (effSec >= 2 || e.divePattern === 'LOOP')) {
-            // Twin aimed spread volley for higher unpredictability
-            const spread = e.isEnforcer ? 0.20 : 0.15;
-            fireAimedBullet(game, e.x, e.y + 12, spd, col, -spread, 0.25);
-            fireAimedBullet(game, e.x, e.y + 12, spd, col, spread, 0.25);
+            // Shared 3-volley cap across all concurrently diving Master Enforcers:
+            // 1 diving -> up to 3 volleys; 2 diving -> 2 + 1; 3 diving -> 1 each.
+            // Each Master keeps its own independent consecutive shotCooldown.
+            const budget = typeof game.masterDiveVolleyBudget === 'number'
+              ? game.masterDiveVolleyBudget
+              : MASTER_DIVE_VOLLEY_CAP;
+            const shotsTaken = e.masterDiveShotsFired || 0;
+            const unfiredOtherMasters = game.enemies.reduce((cnt, o) => (
+              o !== e &&
+              o.isMaster &&
+              o.state === 'DIVING' &&
+              o.y < LOGICAL_H - 145 &&
+              !(o.fireDisabledTimer > 0) &&
+              (o.masterDiveShotsFired || 0) === 0
+                ? cnt + 1
+                : cnt
+            ), 0);
+
+            if (budget <= 0) {
+              // Shared volley budget spent for this diving wave
+              e.shotCooldown = 0.25;
+            } else if (shotsTaken >= 1 && budget <= unfiredOtherMasters) {
+              // Reserve 1 volley for each other diving Master that hasn't fired yet
+              e.shotCooldown = 0.08;
+            } else {
+              fireAimedBullet(game, e.x, e.y + 14, spd, col, -0.24, 0.25);
+              fireAimedBullet(game, e.x, e.y + 14, spd, col, 0, 0.25);
+              fireAimedBullet(game, e.x, e.y + 14, spd, col, 0.24, 0.25);
+              game.masterDiveVolleyBudget = Math.max(0, budget - 1);
+              e.masterDiveShotsFired = shotsTaken + 1;
+              e.shotCooldown = Math.max(0.52, 0.92 - effSec * 0.035);
+            }
           } else {
-            fireAimedBullet(game, e.x, e.y + 12, spd, col, 0, e.divePattern === 'FEINT' ? 0.55 : 0.35);
+            if ((e.type === 'INTERCEPTOR' || e.isEnforcer) && (effSec >= 2 || e.divePattern === 'LOOP')) {
+              // Twin aimed spread volley for higher unpredictability
+              const spread = e.isEnforcer ? 0.20 : 0.15;
+              fireAimedBullet(game, e.x, e.y + 12, spd, col, -spread, 0.25);
+              fireAimedBullet(game, e.x, e.y + 12, spd, col, spread, 0.25);
+            } else {
+              fireAimedBullet(game, e.x, e.y + 12, spd, col, 0, e.divePattern === 'FEINT' ? 0.55 : 0.35);
+            }
+            const baseCd = Math.max(0.52, 0.92 - effSec * 0.035);
+            e.shotCooldown = e.type === 'V1_ENFORCER' ? baseCd * 1.55 : baseCd;
           }
-          const baseCd = Math.max(0.52, 0.92 - effSec * 0.035);
-          e.shotCooldown = e.type === 'V1_ENFORCER' ? baseCd * 1.55 : baseCd;
         }
       }
 
@@ -2897,10 +3252,12 @@ export function updateEnemies(game, dt) {
       const ease = 1 - Math.pow(1 - u, 3);
       e.x = lerp(e.bounceStartX, e.bounceEndX, ease);
       e.y = lerp(e.bounceStartY, e.bounceEndY, ease);
-      e.angle = (1 - u) * 0.45 * (e.bounceEndX >= e.bounceStartX ? 1 : -1);
+      e.angle = e.type === 'POLYMORPH'
+        ? 0
+        : (1 - u) * 0.45 * (e.bounceEndX >= e.bounceStartX ? 1 : -1);
       if (u >= 1) {
         e.angle = 0;
-        e.state = 'RETURNING';
+        e.state = e.type === 'BOTNET' ? 'BOTNET_RETURN' : 'RETURNING';
       }
     } else if (e.state === 'BEAM_APPROACH') {
       updateEnforcerBeamApproach(game, e, dt);
@@ -2908,7 +3265,8 @@ export function updateEnemies(game, dt) {
       beamActive = true;
       updateEnforcerBeaming(game, e, dt);
     } else if (e.state === 'RETURNING') {
-      const target = getFormationTarget(game, e);
+      const legion = e.miraiLegionId && game.miraiLegions ? game.miraiLegions.get(e.miraiLegionId) : null;
+      const target = legion ? { x: legion.x, y: legion.y } : getFormationTarget(game, e);
       const dx = target.x - e.x;
       const dy = target.y - e.y;
       const dist = Math.hypot(dx, dy);
@@ -2922,8 +3280,15 @@ export function updateEnemies(game, dt) {
         e.x = target.x;
         e.y = target.y;
         e.angle = 0;
-        e.state = 'FORMATION';
+        e.state = legion ? 'MIRAI_CORE' : 'FORMATION';
         e.diveReadyTimer = getRediveHold(e.type);
+        if (e.type === 'POLYMORPH') {
+          e.noGrabTimer = 0;
+        }
+        if (e.type === 'BOTNET' && !e.miraiLegionId && !e.selfOwnerId) {
+          e.blitzCooldown = BOTNET_POST_ENTRY_MIN_DELAY +
+            Math.random() * (BOTNET_POST_ENTRY_MAX_DELAY - BOTNET_POST_ENTRY_MIN_DELAY);
+        }
       } else {
         e.x += (dx / dist) * step;
         e.y += (dy / dist) * step;
@@ -2933,7 +3298,7 @@ export function updateEnemies(game, dt) {
       e.x += e.raidDir * e.raidSpeed * dt;
       e.y = e.raidLaneY + Math.sin(e.raidClock * 2.5) * 22;
 
-      if (!e.challengeTwinFired && e.x > 64 && e.x < LOGICAL_W - 64) {
+      if (e.isEnforcer && !infected && !(e.fireDisabledTimer > 0) && !e.challengeTwinFired && e.x > 64 && e.x < LOGICAL_W - 64) {
         e.challengeTwinFired = true;
         const isNullKind = e.type === 'NULL_ENFORCER' || e.type === 'MASTER_NULL_ENFORCER';
         spawnEnforcerWing(game, e, e.isMaster, 0, -1, -18);
@@ -2967,7 +3332,7 @@ export function updateEnemies(game, dt) {
         e.y += (ty - e.y) * Math.min(1, dt * 8.5);
 
         e.shotCooldown -= dt;
-        if (e.shotCooldown <= 0 && !(e.fireDisabledTimer > 0) && e.x > 24 && e.x < LOGICAL_W - 24 && p.alive) {
+        if (e.shotCooldown <= 0 && !infected && !(e.fireDisabledTimer > 0) && e.x > 24 && e.x < LOGICAL_W - 24 && p.alive) {
           const spd = Math.min(430, 275 + game.sector * 6);
           const col = boss.type === 'MASTER_NULL_ENFORCER' ? COLORS.nullRed : COLORS.cyan;
           fireAimedBullet(game, e.x, e.y + 10, spd, col, 0, 0.2);
@@ -2993,8 +3358,8 @@ export function updateEnemies(game, dt) {
 
     updateCapturedFighterTether(game, e, dt);
 
-    // Direct collision with detached Fighter Clones (3 HP each, respects i-frames)
-    if (game.fighterClones && game.fighterClones.length > 0) {
+    // Direct collision with detached Fighter Clones (3 HP each, respects i-frames; infected enemies don't harm allies/clones!)
+    if (!infected && game.fighterClones && game.fighterClones.length > 0) {
       for (let ci = game.fighterClones.length - 1; ci >= 0; ci--) {
         const cl = game.fighterClones[ci];
         if (cl.detached && cl.invulnTimer <= 0 && Math.hypot(e.x - cl.x, e.y - cl.y) < e.hitRadius + 10) {
@@ -3003,18 +3368,18 @@ export function updateEnemies(game, dt) {
       }
     }
 
-    // Direct collision with player ship
+    // Direct collision with player ship (infected enemies stop attacking the player;
+    // 2s Chain Lightning electric shock aura repels enemies with 4s fire-disable!)
     if (
+      !infected &&
       p.alive &&
       !p.capturedById &&
-      p.invulnTimer <= 0 &&
-      !isPlasmaShieldActive(game) &&
       !(e.repelGrace > 0) &&
       Math.hypot(e.x - p.x, e.y - p.y) < e.hitRadius + (p.dual ? 14 : 8)
     ) {
-      if (isPlayerShootingLightning(game)) {
+      if (isLightningShieldActive(game)) {
         repelEnemyWithLightning(game, e);
-      } else {
+      } else if (p.invulnTimer <= 0 && !isPlasmaShieldActive(game)) {
         game.damagePlayer();
       }
     }

@@ -9,17 +9,25 @@
    - Enforcer Wings (Flux Cyan & Null Crimson)
    ========================================================================= */
 
-import { COLORS, SATURN_PALETTE } from '../config.js';
+import { COLORS, MIRAI_PALETTES, SATURN_PALETTE } from '../config.js';
 
 // Neutral brushed steel / gunmetal mechanical trim ramp for 32-bit armor depth
 const STEEL = ['#0B0E16', '#2B3242', '#5A657C', '#98A4BC', '#DDE5F2'];
 // Deep indigo / violet / blazing pink ramp for Alpha Centoid
 const ALPHA_RAMP = ['#0E0829', '#251766', '#4E30B8', '#8D5CFF', '#FF5AD4'];
+// Palette A Zero-Day Infected flowing gradient stops (Glitch Magenta <-> Violet <-> Signal Teal)
+const INFECTED_STOPS = [
+  [255, 59, 154],
+  [184, 92, 255],
+  [38, 240, 200]
+];
 
 const SCRATCH_SZ = 96;
 const SCRATCH_HALF = 48;
 let _enemyCanvas = null;
 let _enemyCtx = null;
+let _infRimCanvas = null;
+let _infRimCtx = null;
 
 function ensureEnemyScratch() {
   if (_enemyCtx) return true;
@@ -29,7 +37,40 @@ function ensureEnemyScratch() {
   _enemyCanvas.height = SCRATCH_SZ;
   _enemyCtx = _enemyCanvas.getContext('2d');
   _enemyCtx.imageSmoothingEnabled = false;
+
+  _infRimCanvas = document.createElement('canvas');
+  _infRimCanvas.width = SCRATCH_SZ;
+  _infRimCanvas.height = SCRATCH_SZ;
+  _infRimCtx = _infRimCanvas.getContext('2d');
+  _infRimCtx.imageSmoothingEnabled = false;
   return true;
+}
+
+function getEnemyMiraiPalette(e) {
+  if (e && e.miraiArchetype === 'OFFENSE') return MIRAI_PALETTES.OFFENSE;
+  if (e && e.miraiArchetype === 'DEFENSE') return MIRAI_PALETTES.DEFENSE;
+  return MIRAI_PALETTES.SOLO;
+}
+
+function buildInfectedGradient(ctx, time, x0, y0, x1, y1) {
+  const scroll = -time * 0.85;
+  const g = ctx.createLinearGradient(x0, y0, x1, y1);
+  const n = INFECTED_STOPS.length;
+  for (let s = 0; s <= 6; s++) {
+    const pos = s / 6;
+    const wrapped = (((pos * 0.92 + scroll) % 1) + 1) % 1;
+    const scaled = wrapped * n;
+    const i0 = Math.floor(scaled) % n;
+    const i1 = (i0 + 1) % n;
+    const u = (1 - Math.cos((scaled - Math.floor(scaled)) * Math.PI)) * 0.5;
+    const c0 = INFECTED_STOPS[i0];
+    const c1 = INFECTED_STOPS[i1];
+    g.addColorStop(
+      pos,
+      `rgb(${Math.round(c0[0] + (c1[0] - c0[0]) * u)}, ${Math.round(c0[1] + (c1[1] - c0[1]) * u)}, ${Math.round(c0[2] + (c1[2] - c0[2]) * u)})`
+    );
+  }
+  return g;
 }
 
 function makePx(ctx, cx, cy) {
@@ -804,6 +845,175 @@ function drawPulsar32(ctx, cx, cy, e, time) {
 }
 
 /* -------------------------------------------------------------------------
+   10b. BOTNET (Sector 02+ Normal — Corrupted Drone-Sized Blitz Striker)
+        Solo = Palette A, Mirai Offense = Palette C, Mirai Defense = Palette B
+   ------------------------------------------------------------------------- */
+function drawBotnet32(ctx, cx, cy, e, time) {
+  const px = makePx(ctx, cx, cy);
+  const pal = getEnemyMiraiPalette(e);
+  const [b0, b1, b2, b3, b4] = pal.bot;
+  const [g0, g1, g2] = STEEL;
+  const locked = e.state === 'BOTNET_LOCK' || e.state === 'BOTNET_BLITZ';
+  const glitch = Math.floor(time * 14 + (e.animPhase || 0) * 5) % 7 === 0 ? 1 : 0;
+  const pulse = Math.floor(time * 10 + (e.animPhase || 0) * 3) % 2 === 0;
+
+  // Rear glitch thruster sparks (-Y)
+  const thr = Math.floor(time * 18 + (e.animPhase || 0)) % 3;
+  px(-3, -13 - thr, 2, 2 + thr, locked ? pal.botCore : b3);
+  px(1, -13 - thr, 2, 2 + thr, locked ? pal.botCore : b3);
+
+  // Crisp dark silhouette (split-armor diamond + twin forward blitz prongs)
+  px(-5, -11, 10, 3, g0);
+  px(-10, -8, 20, 4, g0);
+  px(-13, -4, 26, 7, g0);
+  px(-11, 3, 22, 5, g0);
+  px(-10, 7, 5, 6, g0);
+  px(5, 7, 5, 6, g0);
+  px(-3, 7, 6, 3, g0);
+
+  // Glitch shoulder antennae barbs
+  px(-12 - glitch, -9, 3, 2, pal.botCore);
+  px(9 + glitch, -9, 3, 2, pal.botCore);
+  px(-10, -7, 2, 2, g2);
+  px(8, -7, 2, 2, g2);
+
+  // Dark carbon corrupted chassis base
+  px(-9, -7, 18, 14, g1);
+  px(-12, -3, 24, 5, g1);
+
+  // Split left & right infected armor plates
+  px(-11, -3, 6, 5, b1);
+  px(-10, -4, 5, 4, b2);
+  px(-9, -6, 5, 3, b3);
+  px(-4, -10, 8, 3, b2);
+  px(-3, -10, 6, 2, b3);
+
+  px(5, -3, 6, 5, b1);
+  px(5, -4, 5, 4, b2);
+  px(4, -6, 5, 3, b3);
+
+  // Corrupted malware seam glow running across split hull
+  px(-11, 0, 5, 1, locked ? '#ffffff' : pal.botCore);
+  px(6, 0, 5, 1, locked ? '#ffffff' : pal.botCore);
+
+  // Twin forward blitz ramming tusks (+Y)
+  px(-9, 6, 3, 6, g2);
+  px(-8, 8, 2, 4, b3);
+  px(-7, 10, 1, 2, locked ? '#ffffff' : b4);
+  px(6, 6, 3, 6, g2);
+  px(6, 8, 2, 4, b3);
+  px(6, 10, 1, 2, locked ? '#ffffff' : b4);
+
+  // Central horizontal malware lock-on visor
+  px(-6, -3, 12, 7, g0);
+  px(-5, -2, 10, 5, b0);
+  px(-4, -1, 8, 3, locked ? '#ffffff' : pal.botCore);
+  px(-2 + (glitch ? 1 : 0), -1, 4, 2, locked ? pal.botCore : (pulse ? '#ffffff' : pal.poly[4]));
+  px(-7, -6, 2, 1, b4);
+  px(5, -6, 2, 1, b4);
+}
+
+/* -------------------------------------------------------------------------
+   10c. POLYMORPH (Sector 03+ Elite / Sector 05+ Mirai Legion Master Core)
+        Master-Enforcer-sized (~52x46px) shifting 4-shard modular prism engine
+        Solo = Palette A, Mirai Offense = Palette C, Mirai Defense = Palette B
+   ------------------------------------------------------------------------- */
+function drawPolymorph32(ctx, cx, cy, e, time) {
+  const px = makePx(ctx, cx, cy);
+  const pal = getEnemyMiraiPalette(e);
+  const [p0, p1, p2, p3, p4] = pal.poly;
+  const [b0, b1, b2] = pal.bot;
+  const [g0, g1, g2, g3, g4] = STEEL;
+
+  const magActive = (e.magnetPulseTimer || 0) > 0;
+  const openAmount = magActive
+    ? 1.0
+    : (e.miraiArchetype === 'DEFENSE'
+      ? 0.22 + 0.12 * Math.sin(time * 2.2 + (e.animPhase || 0))
+      : 0.42 + 0.34 * Math.sin(time * 2.6 + (e.animPhase || 0)));
+  const spread = Math.round(openAmount * 5);
+  const pulse = Math.floor(time * 10 + (e.animPhase || 0) * 3) % 2 === 0;
+  const pOff = Math.round(Math.sin(time * 3.5 + (e.animPhase || 0)));
+
+  // Energy conduits linking central core to the 4 floating armor wing-shards
+  const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+  for (const [sx, sy] of corners) {
+    const steps = 6 + spread;
+    for (let k = 2; k <= steps; k++) {
+      const lx = Math.round(sx * (4 + k * 1.4));
+      const ly = Math.round(sy * (3 + k * 1.1));
+      px(lx, ly, 2, 2, (k + Math.floor(time * 14)) % 3 === 0 ? '#ffffff' : pal.polyCore);
+    }
+  }
+
+  // 4 floating articulated prism wing-shards
+  for (const [sx, sy] of corners) {
+    const bx = sx * (12 + spread);
+    const by = sy * (9 + Math.round(spread * 0.7));
+    const spx = (dx, dy, w, h, col) => {
+      const rx = sx > 0 ? bx + dx : bx - dx - w;
+      const ry = sy > 0 ? by + dy : by - dy - h;
+      px(rx, ry, w, h, col);
+    };
+    spx(-4, -5, 13, 12, g0);
+    spx(4, -3, 7, 10, g0);
+    spx(-2, 5, 9, 5, g0);
+
+    spx(-3, -4, 11, 10, g1);
+    spx(-2, -3, 9, 8, p1);
+    spx(-1, -3, 7, 5, p2);
+    spx(1, -2, 5, 3, p3);
+
+    spx(5, -2, 5, 7, g2);
+    spx(6, -1, 3, 5, g4);
+
+    spx(-3, -2, 3, 4, b1);
+    spx(-3, -1, 2, 2, (magActive || pulse) ? '#ffffff' : pal.polyCore);
+
+    spx(0, 6, 5, 3, p3);
+    spx(2, 7, 3, 2, p4);
+  }
+
+  // Dorsal & ventral prism stabilizer spikes
+  const vOff = Math.round(spread * 0.3);
+  px(-4, -21 - vOff, 8, 7, g0);
+  px(-3, -20 - vOff, 6, 5, p2);
+  px(-2, -19 - vOff, 4, 4, p3);
+  px(-1, -20 - vOff, 2, 3, '#ffffff');
+
+  px(-4, 14 + vOff, 8, 7, g0);
+  px(-3, 15 + vOff, 6, 5, g2);
+  px(-2, 16 + vOff, 4, 4, pal.polyCore);
+  px(-1, 17 + vOff, 2, 2, '#ffffff');
+
+  // Central octagonal prism engine core
+  px(-10, -13, 20, 26, g0);
+  px(-13, -10, 26, 20, g0);
+  px(-12, -9, 24, 18, g1);
+  px(-9, -12, 18, 24, g1);
+
+  px(-10, -8, 20, 16, p0);
+  px(-8, -10, 16, 20, p1);
+  px(-7, -8, 14, 16, p2);
+  px(-5, -9, 10, 5, p3);
+  px(-3, -10, 6, 2, p4);
+
+  // Chrome lateral cross-braces
+  px(-11, -2, 4, 4, g3);
+  px(7, -2, 4, 4, g3);
+  px(-10, -1, 2, 2, g4);
+  px(8, -1, 2, 2, g4);
+
+  // Shifting Zero-Day eye / magnetic corruption reactor
+  px(-6, -6, 12, 12, g0);
+  px(-5, -5, 10, 10, b0);
+  px(-4, -4, 8, 8, b2);
+  px(-3, -3, 6, 6, pal.polyCore);
+  px(-2 + pOff, -2, 4, 4, p3);
+  px(-1 + pOff, -1, 2, 2, '#ffffff');
+}
+
+/* -------------------------------------------------------------------------
    11. ENFORCER WING (Deployable Flux Cyan / Null Crimson Thread Drone)
    ------------------------------------------------------------------------- */
 export function drawSaturnEnforcerWing(ctx, ew, time = 0) {
@@ -901,6 +1111,12 @@ function drawEnemyBodyDispatch(ctx, cx, cy, e, time) {
     case 'PULSAR':
       drawPulsar32(ctx, cx, cy, e, time);
       break;
+    case 'BOTNET':
+      drawBotnet32(ctx, cx, cy, e, time);
+      break;
+    case 'POLYMORPH':
+      drawPolymorph32(ctx, cx, cy, e, time);
+      break;
     default:
       drawDrone32(ctx, cx, cy, e, time);
       break;
@@ -909,30 +1125,104 @@ function drawEnemyBodyDispatch(ctx, cx, cy, e, time) {
 
 /**
  * Main entry point for drawing any built-in 32-bit pixel-art enemy.
- * Supports arbitrary rotation, preview scaling, and crisp white hit-flash!
+ * Supports arbitrary rotation, preview scaling, crisp white hit-flash,
+ * AND Zero-Day Infected Aurex-style silhouette gradient aura + subtle glitch FX!
  */
 export function drawSaturnEnemySprite(ctx, e, time = 0, overrideScale = null) {
   const flash = (e.hitFlash || 0) > 0;
+  const infected = !!e._drawInfected || (e.infectedTimer || 0) > 0;
   const rx = Math.round(e.x);
   const ry = Math.round(e.y);
   const drawScale = overrideScale !== null ? overrideScale : 1;
 
-  if (flash && ensureEnemyScratch()) {
+  if ((flash || infected) && ensureEnemyScratch()) {
     _enemyCtx.globalCompositeOperation = 'source-over';
     _enemyCtx.globalAlpha = 1;
     _enemyCtx.clearRect(0, 0, SCRATCH_SZ, SCRATCH_SZ);
     _enemyCtx.imageSmoothingEnabled = false;
     drawEnemyBodyDispatch(_enemyCtx, SCRATCH_HALF, SCRATCH_HALF, e, time);
-    _enemyCtx.globalCompositeOperation = 'source-atop';
-    _enemyCtx.fillStyle = 'rgba(255, 255, 255, 0.86)';
-    _enemyCtx.fillRect(0, 0, SCRATCH_SZ, SCRATCH_SZ);
-    _enemyCtx.globalCompositeOperation = 'source-over';
+
+    if (infected) {
+      const breath = 0.88 + Math.sin(time * 6.5 + (e.id || 0)) * 0.12;
+      // Build exact shape-hugging Palette-A gradient silhouette in _infRimCanvas (mirrors Aurex power-up compositor!)
+      _infRimCtx.globalCompositeOperation = 'source-over';
+      _infRimCtx.globalAlpha = 1;
+      _infRimCtx.clearRect(0, 0, SCRATCH_SZ, SCRATCH_SZ);
+      _infRimCtx.imageSmoothingEnabled = false;
+      _infRimCtx.drawImage(_enemyCanvas, 0, 0);
+      _infRimCtx.globalCompositeOperation = 'source-in';
+      _infRimCtx.fillStyle = buildInfectedGradient(_infRimCtx, time, 18, 18, 78, 78);
+      _infRimCtx.fillRect(0, 0, SCRATCH_SZ, SCRATCH_SZ);
+      _infRimCtx.globalCompositeOperation = 'source-over';
+
+      // Smooth translucent gradient wash over ship pixels
+      _enemyCtx.globalCompositeOperation = 'source-atop';
+      _enemyCtx.globalAlpha = 0.34 * breath;
+      _enemyCtx.fillStyle = buildInfectedGradient(_enemyCtx, time, 18, 18, 78, 78);
+      _enemyCtx.fillRect(0, 0, SCRATCH_SZ, SCRATCH_SZ);
+      _enemyCtx.globalCompositeOperation = 'source-over';
+      _enemyCtx.globalAlpha = 1;
+    }
+
+    if (flash) {
+      _enemyCtx.globalCompositeOperation = 'source-atop';
+      _enemyCtx.fillStyle = 'rgba(255, 255, 255, 0.84)';
+      _enemyCtx.fillRect(0, 0, SCRATCH_SZ, SCRATCH_SZ);
+      _enemyCtx.globalCompositeOperation = 'source-over';
+    }
 
     ctx.save();
     ctx.translate(rx, ry);
     if (e.angle) ctx.rotate(e.angle);
     if (drawScale !== 1) ctx.scale(drawScale, drawScale);
-    ctx.drawImage(_enemyCanvas, -SCRATCH_HALF, -SCRATCH_HALF);
+
+    if (infected) {
+      const breath = 0.88 + Math.sin(time * 6.5 + (e.id || 0)) * 0.12;
+      // 1) Soft blurred Palette-A gradient silhouette bloom behind enemy
+      ctx.save();
+      ctx.filter = 'blur(4px)';
+      ctx.globalAlpha = 0.82 * breath;
+      ctx.drawImage(_infRimCanvas, -SCRATCH_HALF, -SCRATCH_HALF);
+      ctx.filter = 'none';
+      // 2) Crisp 1px shape-hugging gradient rim outline
+      ctx.globalAlpha = 0.78 * breath;
+      ctx.drawImage(_infRimCanvas, -SCRATCH_HALF - 1, -SCRATCH_HALF);
+      ctx.drawImage(_infRimCanvas, -SCRATCH_HALF + 1, -SCRATCH_HALF);
+      ctx.drawImage(_infRimCanvas, -SCRATCH_HALF, -SCRATCH_HALF - 1);
+      ctx.drawImage(_infRimCanvas, -SCRATCH_HALF, -SCRATCH_HALF + 1);
+      ctx.restore();
+    }
+
+    // 3) Draw enemy body with subtle periodic horizontal pixel-slice glitch when infected!
+    const glitchTick = Math.floor(time * 16 + (e.id || 0) * 3.7);
+    const doSlice = infected && (glitchTick % 5 === 0 || glitchTick % 13 === 0);
+    if (doSlice) {
+      const sliceY = 26 + ((glitchTick * 17) % 40);
+      const sliceH = 4 + (glitchTick % 4);
+      const shiftX = (glitchTick % 2 === 0 ? 1 : -1) * (2 + (glitchTick % 2));
+      ctx.drawImage(_enemyCanvas, 0, 0, SCRATCH_SZ, sliceY, -SCRATCH_HALF, -SCRATCH_HALF, SCRATCH_SZ, sliceY);
+      ctx.drawImage(_enemyCanvas, 0, sliceY, SCRATCH_SZ, sliceH, -SCRATCH_HALF + shiftX, -SCRATCH_HALF + sliceY, SCRATCH_SZ, sliceH);
+      const restY = sliceY + sliceH;
+      ctx.drawImage(_enemyCanvas, 0, restY, SCRATCH_SZ, SCRATCH_SZ - restY, -SCRATCH_HALF, -SCRATCH_HALF + restY, SCRATCH_SZ, SCRATCH_SZ - restY);
+      // Subtle glitch scanline pixels
+      ctx.fillStyle = glitchTick % 2 === 0 ? COLORS.payloadTeal : COLORS.payloadMagenta;
+      ctx.fillRect(-SCRATCH_HALF + 28 + shiftX * 2, -SCRATCH_HALF + sliceY, 10, 1);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-SCRATCH_HALF + 44 - shiftX * 2, -SCRATCH_HALF + sliceY + 2, 4, 1);
+    } else {
+      ctx.drawImage(_enemyCanvas, -SCRATCH_HALF, -SCRATCH_HALF);
+    }
+
+    // Tiny intermittent corrupted micro-pixels flickering on infected silhouette
+    if (infected && glitchTick % 3 === 0) {
+      const r = Math.min(24, (e.hitRadius || 16) + 2);
+      const gx = ((glitchTick * 29) % (r * 2)) - r;
+      const gy = ((glitchTick * 43) % (r * 2)) - r;
+      ctx.fillStyle = glitchTick % 2 === 0 ? COLORS.payloadMagenta : COLORS.payloadTeal;
+      ctx.fillRect(gx, gy, 3, 1);
+      ctx.fillRect(-gx - 2, -gy, 2, 2);
+    }
+
     ctx.restore();
     return;
   }

@@ -2,7 +2,7 @@
    SHARED NEON WIREFRAME, BACKGROUND & PIXEL CAPSULE DRAWING PRIMITIVES
    ========================================================================= */
 
-import { COLORS, LOGICAL_W, LOGICAL_H } from './config.js';
+import { COLORS, LOGICAL_W, LOGICAL_H, MIRAI_PALETTES } from './config.js';
 import { clamp } from './utils.js';
 import { getAurexSkinMeta, getEnemySkinMeta } from './skins.js';
 import { spriteLoader } from './sprite_loader.js';
@@ -230,7 +230,8 @@ const POWERUP_RGB = {
   PURPLE: { stroke: [224, 146, 255], fill: [148, 42, 225], glow: [196, 77, 255] },
   YELLOW: { stroke: [255, 232, 68], fill: [232, 166, 18], glow: [255, 224, 52] },
   CLONE: { stroke: [162, 128, 255], fill: [56, 78, 230], glow: [138, 61, 255] },
-  PLASMA: { stroke: [204, 255, 0], fill: [78, 48, 184], glow: [45, 255, 122] }
+  PLASMA: { stroke: [204, 255, 0], fill: [78, 48, 184], glow: [45, 255, 122] },
+  PAYLOAD: { stroke: [255, 59, 154], fill: [38, 240, 200], glow: [255, 42, 133] }
 };
 
 function sampleRgbWave(types, phase, channel, alpha = 1) {
@@ -372,6 +373,20 @@ export function drawAlphaTestAurexFighter(
     coreStroke = '#ecffff';
     wingtipLeft = COLORS.cyan;
     wingtipRight = COLORS.cyan;
+  } else if (singleType === 'PLASMA') {
+    hullStroke = COLORS.centophageAcid;
+    hullFill = 'rgba(78, 48, 184, 0.82)';
+    glowCol = '#2dff7a';
+    coreStroke = '#f2ffaa';
+    wingtipLeft = COLORS.centophageAcid;
+    wingtipRight = COLORS.centophageViolet;
+  } else if (singleType === 'PAYLOAD') {
+    hullStroke = COLORS.payloadMagenta;
+    hullFill = 'rgba(38, 240, 200, 0.42)';
+    glowCol = COLORS.payloadMagenta;
+    coreStroke = '#ffffff';
+    wingtipLeft = COLORS.payloadMagenta;
+    wingtipRight = COLORS.payloadTeal;
   }
 
   // Pulsing Purple Aura (intensified blinding electric violet during Cannon Overcharge!)
@@ -564,15 +579,22 @@ export function drawFighterClone(ctx, cl, time = 0, skinId = 'alpha_test') {
 }
 
 export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySkinId = 'alpha_test') {
-  const isMaster = e.type === 'MASTER_FLUX_ENFORCER' || e.type === 'MASTER_NULL_ENFORCER';
+  const isMasterEnforcer = e.type === 'MASTER_FLUX_ENFORCER' || e.type === 'MASTER_NULL_ENFORCER';
+  const isPolymorph = e.type === 'POLYMORPH';
+  const isMiraiMaster = isPolymorph && !!e.miraiLegionId;
+  const isMaster = isMasterEnforcer || isMiraiMaster;
   const isPulsar = e.type === 'PULSAR';
-  const isElite = isMaster || e.type === 'FLUX_ENFORCER' || e.type === 'NULL_ENFORCER' || isPulsar;
+  const isElite = isMaster || e.type === 'FLUX_ENFORCER' || e.type === 'NULL_ENFORCER' || isPulsar || isPolymorph;
   const scale = overrideScale !== null
     ? overrideScale
-    : (isMaster ? 1.45 : (isPulsar ? 1.25 : (isElite ? 1.3 : 1.0)));
+    : (isPolymorph ? 1.0 : (isMasterEnforcer ? 1.45 : (isPulsar ? 1.25 : (isElite ? 1.3 : 1.0))));
   const flash = (e.hitFlash || 0) > 0;
+  const infected = !!e._drawInfected || (e.infectedTimer || 0) > 0;
   const damaged = e.hp < e.maxHp;
   const skinMeta = getEnemySkinMeta(enemySkinId);
+  const miraiPal = e.miraiArchetype === 'OFFENSE'
+    ? MIRAI_PALETTES.OFFENSE
+    : (e.miraiArchetype === 'DEFENSE' ? MIRAI_PALETTES.DEFENSE : MIRAI_PALETTES.SOLO);
 
   // Shared upright overlays (V1 buff indicators + mini HP bar) drawn cleanly over any enemy skin
   const drawEnemyOverlays = () => {
@@ -619,11 +641,15 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
           ? COLORS.cyan
           : (e.type === 'PULSAR'
             ? COLORS.yellow
-            : (e.type === 'CENTOPHAGE'
-              ? COLORS.centophageAcid
-              : (e.type === 'ALPHA_CENTOID'
-                ? COLORS.alphaPink
-                : (e.type === 'CENTOID' ? COLORS.centoidGreen : COLORS.gold)))));
+            : (e.type === 'POLYMORPH'
+              ? miraiPal.hexPoly
+              : (e.type === 'BOTNET'
+                ? miraiPal.hexBot
+                : (e.type === 'CENTOPHAGE'
+                  ? COLORS.centophageAcid
+                  : (e.type === 'ALPHA_CENTOID'
+                    ? COLORS.alphaPink
+                    : (e.type === 'CENTOID' ? COLORS.centoidGreen : COLORS.gold)))))));
       ctx.fillRect(bx, by, Math.round(bw * ratio), 3);
       ctx.restore();
     }
@@ -664,8 +690,8 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
   if (e.angle) ctx.rotate(e.angle);
   ctx.scale(scale, scale);
 
-  // Radiant pulsing Master-level glowing aura (respective to Cyan Flux or Crimson Null color)
-  if (isMaster) {
+  // Radiant pulsing Master-level glowing aura (strictly for Master Flux / Null Enforcers; Mirai Legion has no outline aura!)
+  if (isMasterEnforcer) {
     const isMasterNull = e.type === 'MASTER_NULL_ENFORCER';
     const pulse = 0.88 + Math.sin(time * 7.5) * 0.12;
     const auraR = 29 * pulse;
@@ -1237,6 +1263,98 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
     ctx.lineTo(5, 19 - jig2);
     ctx.lineTo(14, 19);
     ctx.stroke();
+  } else if (e.type === 'BOTNET') {
+    const col = flash ? '#ffffff' : miraiPal.hexBot;
+    const coreCol = (e.state === 'BOTNET_LOCK' || e.state === 'BOTNET_BLITZ') ? '#ffffff' : miraiPal.botCore;
+    ctx.strokeStyle = col;
+    ctx.fillStyle = 'rgba(7, 22, 26, 0.92)';
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -11);
+    ctx.lineTo(12, -2);
+    ctx.lineTo(8, 12);
+    ctx.lineTo(3, 5);
+    ctx.lineTo(0, 8);
+    ctx.lineTo(-3, 5);
+    ctx.lineTo(-8, 12);
+    ctx.lineTo(-12, -2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = coreCol;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-5, 0); ctx.lineTo(5, 0);
+    ctx.moveTo(-9, -6); ctx.lineTo(-13, -10);
+    ctx.moveTo(9, -6); ctx.lineTo(13, -10);
+    ctx.stroke();
+  } else if (e.type === 'POLYMORPH') {
+    const col = flash ? '#ffffff' : miraiPal.hexPoly;
+    const coreCol = flash ? '#ffffff' : miraiPal.polyCore;
+    const magOpen = (e.magnetPulseTimer || 0) > 0 ? 5 : (2 + Math.sin(time * 2.5 + (e.animPhase || 0)) * 2);
+    ctx.strokeStyle = col;
+    ctx.fillStyle = 'rgba(18, 8, 26, 0.92)';
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 14;
+    ctx.lineWidth = 1.8;
+    // Central octagonal prism core
+    ctx.beginPath();
+    ctx.moveTo(0, -14); ctx.lineTo(12, 0); ctx.lineTo(0, 14); ctx.lineTo(-12, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // 4 floating modular wing-shards
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const ox = sx * (12 + magOpen);
+      const oy = sy * (10 + magOpen * 0.7);
+      ctx.strokeStyle = coreCol;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(sx * 6, sy * 5);
+      ctx.lineTo(ox, oy);
+      ctx.stroke();
+
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy - sy * 8);
+      ctx.lineTo(ox + sx * 10, oy);
+      ctx.lineTo(ox + sx * 4, oy + sy * 9);
+      ctx.lineTo(ox - sx * 4, oy + sy * 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.strokeStyle = coreCol;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Zero-Day Infected Legacy Gradient Aura + Subtle Glitch Slices
+  if (infected) {
+    const gPhase = ((time * 0.9) % 1 + 1) % 1;
+    const r = Math.max(15, (e.hitRadius || 16) / Math.max(0.5, scale) + 3);
+    const infGrad = ctx.createLinearGradient(-r, -r, r, r);
+    infGrad.addColorStop(0, gPhase < 0.5 ? COLORS.payloadMagenta : COLORS.payloadTeal);
+    infGrad.addColorStop(0.5, '#b85cff');
+    infGrad.addColorStop(1, gPhase < 0.5 ? COLORS.payloadTeal : COLORS.payloadMagenta);
+    ctx.strokeStyle = infGrad;
+    ctx.shadowColor = COLORS.payloadMagenta;
+    ctx.shadowBlur = 14;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+    const gt = Math.floor(time * 16 + (e.id || 0) * 3.1);
+    if (gt % 4 === 0) {
+      const gy = ((gt * 13) % Math.round(r * 1.4)) - r * 0.7;
+      ctx.fillStyle = gt % 2 === 0 ? COLORS.payloadTeal : COLORS.payloadMagenta;
+      ctx.fillRect(-r * 0.8, gy, r * 1.6, 1.6);
+    }
   }
   ctx.restore();
 
@@ -1284,9 +1402,13 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
         ? COLORS.cyan
         : (e.type === 'PULSAR'
           ? COLORS.yellow
-          : (e.type === 'ALPHA_CENTOID'
-            ? COLORS.alphaPink
-            : (e.type === 'CENTOID' ? COLORS.centoidGreen : COLORS.gold))));
+          : (e.type === 'POLYMORPH'
+            ? miraiPal.hexPoly
+            : (e.type === 'BOTNET'
+              ? miraiPal.hexBot
+              : (e.type === 'ALPHA_CENTOID'
+                ? COLORS.alphaPink
+                : (e.type === 'CENTOID' ? COLORS.centoidGreen : COLORS.gold))))));
     ctx.fillRect(bx, by, Math.round(bw * ratio), 3);
     ctx.restore();
   }
@@ -1339,6 +1461,7 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
   const isYellow = type === 'YELLOW';
   const isClone = type === 'CLONE';
   const isPlasma = type === 'PLASMA';
+  const isPayload = type === 'PAYLOAD';
   const mainCol = isCyan
     ? COLORS.cyan
     : (isPurple
@@ -1347,7 +1470,9 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
         ? COLORS.yellow
         : (isPlasma
           ? COLORS.centophageAcid
-          : (isClone ? COLORS.cloneBlue : COLORS.nullRed))));
+          : (isPayload
+            ? COLORS.payloadMagenta
+            : (isClone ? COLORS.cloneBlue : COLORS.nullRed)))));
   const glowCol = isCyan
     ? '#9efcff'
     : (isPurple
@@ -1356,7 +1481,9 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
         ? COLORS.yellowOrange
         : (isPlasma
           ? COLORS.centophageViolet
-          : (isClone ? COLORS.clonePurple : '#ff8ca0'))));
+          : (isPayload
+            ? COLORS.payloadTeal
+            : (isClone ? COLORS.clonePurple : '#ff8ca0')))));
   const fillCol = isCyan
     ? '#041d2e'
     : (isPurple
@@ -1365,7 +1492,9 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
         ? '#291b02'
         : (isPlasma
           ? '#160b34'
-          : (isClone ? '#0b0c2e' : '#26040b'))));
+          : (isPayload
+            ? '#1d071b'
+            : (isClone ? '#0b0c2e' : '#26040b')))));
   const px = crisp ? Math.max(1, Math.round(scale)) : (2.6 * scale);
   const half = 4.5 * px;
   const pulse = 0.8 + Math.sin(time * 7) * 0.2;
@@ -1454,6 +1583,18 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
     ctx.fillRect(px * 1.5, px * 1.5, px, px);
     ctx.fillStyle = COLORS.centophagePurple;
     ctx.fillRect(-px * 0.5, -px * 0.5, px, px);
+  } else if (isPayload) {
+    // Zero-Day Payload Glyph (Palette A: Glitch Magenta diamond core + Signal Teal virus prongs + white glitch bar!)
+    ctx.fillStyle = COLORS.payloadTeal;
+    ctx.fillRect(-px * 2.5, -px * 2.5, px, px);
+    ctx.fillRect(px * 1.5, -px * 2.5, px, px);
+    ctx.fillRect(-px * 2.5, px * 1.5, px, px);
+    ctx.fillRect(px * 1.5, px * 1.5, px, px);
+    ctx.fillRect(-px * 0.5, -px * 2.5, px, px * 5);
+    ctx.fillStyle = COLORS.payloadMagenta;
+    ctx.fillRect(-px * 1.5, -px * 1.5, px * 3, px * 3);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-px * 1.5, -px * 0.5, px * 3, px);
   } else {
     // Continuous Vertical Laser Beam Pixel Icon
     if (crisp) {

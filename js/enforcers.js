@@ -127,6 +127,7 @@ export function updateEnforcerBeaming(game, e, dt) {
       game.activeLaserBeams = [];
       if (!game.sandboxMode) {
         game.lives--;
+        game.livesLost = (game.livesLost || 0) + 1;
       }
       game.updateHUD();
       game.updateStatusPills();

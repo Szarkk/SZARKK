@@ -8,6 +8,7 @@ import {
   HARD_MODE_SECTOR_OFFSET,
   LOGICAL_H,
   LOGICAL_W,
+  MASTER_DIVE_VOLLEY_CAP,
   STANDARD_WAVES_PER_SECTOR,
   STORAGE_KEYS,
   TRACTOR_INITIAL_DELAY
@@ -18,6 +19,7 @@ import {
   createArcWaveState,
   createPlasmaRingState,
   createPowerupState,
+  createZeroDayState,
   getPowerupDisplayName,
   pickRandomCapsuleType,
   queueReadyPowerup,
@@ -182,12 +184,23 @@ export class SzarkkGame {
     this.shotsFired = 0;
     this.shotsHit = 0;
     this.dualRescues = 0;
+    this.sectorClearTimes = [];
+    this.currentSectorTime = 0;
+    this.challengeClearTimes = [];
+    this.currentChallengeTime = 0;
+    this.powerupUsage = {};
+    this.livesGained = 0;
+    this.livesLost = 0;
+    this.masterDiveVolleyBudget = MASTER_DIVE_VOLLEY_CAP;
     this.newRecord = false;
     this.gameOverTimer = 0;
     this.enemyIdSeq = 1;
     this.threadIdSeq = 1;
     this.centoidIdSeq = 1;
     this.centoidChains = new Map();
+    this.miraiLegionIdSeq = 1;
+    this.miraiLegions = new Map();
+    this.zeroDayTapQueued = false;
     this.midWaveSpawns = [];
     this.waveQueue = [];
     this.waveSpawnTimer = 0;
@@ -260,6 +273,7 @@ export class SzarkkGame {
     this.prismReveal = null; // Hard Mode Round 1 Light Prism -> Capsule opener
     this.arcWaveState = createArcWaveState();
     this.plasmaRingState = createPlasmaRingState();
+    this.zeroDayState = createZeroDayState();
 
     this.capsules = [];
     this.pendingCapsuleDrops = [];
@@ -276,8 +290,12 @@ export class SzarkkGame {
     this.homingMissiles = [];
     this.arcWaves = [];
     this.plasmaRings = [];
+    this.zeroDayBolts = [];
+    this.virusBullets = [];
     this.cannonShots = [];
     this.aoeBlasts = [];
+    this.electroCannonShots = [];
+    this.electroAoeBlasts = [];
     this.lightningBolts = [];
     this.deathCrossLightnings = [];
     this.fighterClones = [];
@@ -427,6 +445,9 @@ export class SzarkkGame {
     const prevLives = this.lives;
     const hasDual = !!(this.player && this.player.dual);
     this.lives = Math.min(5, this.lives + 1);
+    if (!this.sandboxMode && this.lives > prevLives) {
+      this.livesGained = (this.livesGained || 0) + (this.lives - prevLives);
+    }
     this.nextExtraLife += 35000;
 
     // Reserve READY power-up trigger:
@@ -586,6 +607,20 @@ export class SzarkkGame {
     if (this.hitStop > 0) {
       this.hitStop -= dt;
       return;
+    }
+    // Track active combat clear timers for Leaderboard full round records (pauses automatically when PAUSED or on banners)
+    if (!this.sandboxMode) {
+      if (!this.isChallengeStage) {
+        if (
+          this.sectorPhase === 'ENTRY' ||
+          this.sectorPhase === 'COMBAT' ||
+          this.sectorPhase === 'WAVE_GAP'
+        ) {
+          this.currentSectorTime = (this.currentSectorTime || 0) + dt;
+        }
+      } else if (this.sectorPhase === 'CHALLENGE') {
+        this.currentChallengeTime = (this.currentChallengeTime || 0) + dt;
+      }
     }
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt);
     if (this.touchHintState === 'FADING') {

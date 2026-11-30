@@ -23,6 +23,9 @@ import {
   LOGICAL_H,
   LOGICAL_W,
   MASTER_STREAK_REWARD_COUNT,
+  MAX_ACTIVE_POWERUPS,
+  MIRAI_BOTNET_DROP_CHANCE,
+  MIRAI_POLY_PAYLOAD_DROP,
   PLASMA_AIM_TIMEOUT,
   PLASMA_BORDER_DUR,
   PLASMA_POWERUP_START_SECTOR,
@@ -31,7 +34,9 @@ import {
   PULSAR_DROP_CHANCE,
   PURPLE_POWERUP_START_SECTOR,
   RED_POWERUP_START_SECTOR,
-  YELLOW_POWERUP_START_SECTOR
+  YELLOW_POWERUP_START_SECTOR,
+  ZERO_DAY_BONUS_DUR,
+  ZERO_DAY_CHARGE_DUR
 } from './config.js';
 import { clamp } from './utils.js';
 
@@ -43,10 +48,37 @@ export function createPowerupState() {
       PURPLE: 0,
       YELLOW: 0,
       CLONE: 0,
-      PLASMA: 0
+      PLASMA: 0,
+      PAYLOAD: 0
     },
-    order: [] // Active distinct power-up types in collection order
+    order: [],  // Active distinct power-up types (max 6) in collection order
+    paused: []  // Shifted-out standby power-ups ({ type, energy, snapshot }) waiting for a free 6th slot
   };
+}
+
+export function createZeroDayState() {
+  return {
+    phase: 'IDLE', // IDLE | READY | CHARGING | FIRED | BONUS
+    chargeTimer: 0,
+    chargeMax: ZERO_DAY_CHARGE_DUR,
+    bonusTimer: 0,
+    bonusMax: ZERO_DAY_BONUS_DUR,
+    tapGrace: 0
+  };
+}
+
+export function resetZeroDayState(game) {
+  if (!game.zeroDayState) {
+    game.zeroDayState = createZeroDayState();
+    return;
+  }
+  const zd = game.zeroDayState;
+  zd.phase = 'IDLE';
+  zd.chargeTimer = 0;
+  zd.chargeMax = ZERO_DAY_CHARGE_DUR;
+  zd.bonusTimer = 0;
+  zd.bonusMax = ZERO_DAY_BONUS_DUR;
+  zd.tapGrace = 0;
 }
 
 export function createPlasmaRingState() {
@@ -117,11 +149,106 @@ export function hasPowerup(game, type) {
 export function getActivePowerups(game) {
   const awPhase = game.arcWaveState.phase;
   const ps = game.plasmaRingState;
+  const zd = game.zeroDayState;
   return game.powerup.order.filter((type) => {
     if (type === 'PURPLE' && (awPhase === 'CANNON_READY' || awPhase === 'CANNON_CHARGING')) return true;
     if (type === 'PLASMA' && ps && (ps.phase === 'AIMING' || ps.phase === 'FIRING' || ps.borderActive)) return true;
+    if (type === 'PAYLOAD' && zd && (zd.phase === 'READY' || zd.phase === 'CHARGING' || zd.phase === 'FIRED' || (zd.phase === 'BONUS' && zd.bonusTimer > 0))) return true;
     return (game.powerup.slots[type] || 0) > 0;
   });
+}
+
+export function getPausedPowerups(game) {
+  return (game && game.powerup && Array.isArray(game.powerup.paused)) ? game.powerup.paused : [];
+}
+
+function pausePowerupSlot(game, type) {
+  const energy = game.powerup.slots[type] || 0;
+  let snapshot = null;
+
+  if (type === 'PURPLE' && game.arcWaveState) {
+    snapshot = { ...game.arcWaveState };
+    resetArcWaveState(game);
+  } else if (type === 'PLASMA' && game.plasmaRingState) {
+    snapshot = { ...game.plasmaRingState };
+    resetPlasmaRingState(game);
+  } else if (type === 'CLONE') {
+    snapshot = {
+      cloneTimer: game.cloneTimer || 0,
+      clones: (game.fighterClones || []).map(cl => ({ ...cl }))
+    };
+    game.fighterClones = [];
+    game.cloneTimer = 0;
+  } else if (type === 'RED') {
+    game.redLaserActive = false;
+    game.redLaserPulseTimer = 0;
+    game.activeLaserBeams = [];
+  } else if (type === 'YELLOW' && game.player) {
+    snapshot = { lightningCannonCharge: game.player.lightningCannonCharge || 0 };
+    game.player.lightningBurstLeft = 0;
+    game.player.lightningBurstTimer = 0;
+    game.player.lightningBurstExclude = null;
+    game.player.lightningCannonCharge = 0;
+  } else if (type === 'PAYLOAD' && game.zeroDayState) {
+    snapshot = { ...game.zeroDayState };
+    resetZeroDayState(game);
+  }
+
+  game.powerup.slots[type] = 0;
+  game.powerup.order = game.powerup.order.filter(t => t !== type);
+  if (!Array.isArray(game.powerup.paused)) game.powerup.paused = [];
+  game.powerup.paused = game.powerup.paused.filter(p => p.type !== type);
+  game.powerup.paused.push({ type, energy, snapshot });
+
+  if (game.player) {
+    game.spawnPopup(
+      game.player.x,
+      game.player.y - 50,
+      `${getPowerupDisplayName(type, true)} PAUSED`,
+      COLORS.gold,
+      1.15
+    );
+  }
+}
+
+function resumeNextPausedPowerup(game) {
+  if (!game || !game.powerup || !Array.isArray(game.powerup.paused) || game.powerup.paused.length === 0) return;
+  while (getActivePowerups(game).length < MAX_ACTIVE_POWERUPS && game.powerup.paused.length > 0) {
+    const entry = game.powerup.paused.shift();
+    if (!entry || !entry.type) continue;
+    const { type, energy, snapshot } = entry;
+    if (game.powerup.order.includes(type)) continue;
+
+    game.powerup.order.push(type);
+    game.powerup.slots[type] = energy;
+
+    if (type === 'PURPLE' && snapshot && game.arcWaveState) {
+      Object.assign(game.arcWaveState, snapshot);
+    } else if (type === 'PLASMA' && snapshot && game.plasmaRingState) {
+      Object.assign(game.plasmaRingState, snapshot);
+    } else if (type === 'CLONE' && snapshot) {
+      game.cloneTimer = snapshot.cloneTimer || 0;
+      game.fighterClones = (snapshot.clones || []).map(cl => ({
+        ...cl,
+        x: clamp(cl.x, 20, LOGICAL_W - 20),
+        y: clamp(cl.y, 360, LOGICAL_H - 18)
+      }));
+    } else if (type === 'YELLOW' && snapshot && game.player) {
+      game.player.lightningCannonCharge = snapshot.lightningCannonCharge || 0;
+    } else if (type === 'PAYLOAD' && snapshot && game.zeroDayState) {
+      Object.assign(game.zeroDayState, snapshot);
+    }
+
+    if (game.player) {
+      game.spawnPopup(
+        game.player.x,
+        game.player.y - 46,
+        `${getPowerupDisplayName(type, true)} RESUMED!`,
+        capsuleColorForType(type),
+        1.2
+      );
+    }
+  }
 }
 
 export function clearActivePowerup(game) {
@@ -131,12 +258,17 @@ export function clearActivePowerup(game) {
   game.powerup.slots.YELLOW = 0;
   game.powerup.slots.CLONE = 0;
   game.powerup.slots.PLASMA = 0;
+  game.powerup.slots.PAYLOAD = 0;
   game.powerup.order = [];
+  game.powerup.paused = [];
   game.readyPowerups = [];
   resetArcWaveState(game);
   game.arcWaveState.auraFade = 0;
   resetPlasmaRingState(game);
+  resetZeroDayState(game);
   game.plasmaRings = [];
+  game.zeroDayBolts = [];
+  game.virusBullets = [];
   game.redLaserActive = false;
   game.redLaserPulseTimer = 0;
   game.activeLaserBeams = [];
@@ -146,12 +278,17 @@ export function clearActivePowerup(game) {
     game.player.lightningBurstLeft = 0;
     game.player.lightningBurstTimer = 0;
     game.player.lightningBurstExclude = null;
+    game.player.lightningShieldTimer = 0;
+    game.player.lightningCannonCharge = 0;
   }
 }
 
 export function removePowerupSlot(game, type, silent = false) {
   game.powerup.slots[type] = 0;
   game.powerup.order = game.powerup.order.filter(t => t !== type);
+  if (Array.isArray(game.powerup.paused)) {
+    game.powerup.paused = game.powerup.paused.filter(p => p.type !== type);
+  }
 
   if (type === 'RED') {
     game.redLaserActive = false;
@@ -161,14 +298,20 @@ export function removePowerupSlot(game, type, silent = false) {
     resetArcWaveState(game);
   } else if (type === 'PLASMA') {
     resetPlasmaRingState(game);
+  } else if (type === 'PAYLOAD') {
+    resetZeroDayState(game);
   } else if (type === 'YELLOW' && game.player) {
     game.player.lightningBurstLeft = 0;
     game.player.lightningBurstTimer = 0;
     game.player.lightningBurstExclude = null;
+    game.player.lightningCannonCharge = 0;
   } else if (type === 'CLONE') {
     game.fighterClones = [];
     game.cloneTimer = 0;
   }
+
+  // If the 6th slot just opened up, automatically bring back the oldest paused power-up!
+  resumeNextPausedPowerup(game);
 
   if (!silent) {
     const remaining = getActivePowerups(game);
@@ -183,7 +326,9 @@ export function removePowerupSlot(game, type, silent = false) {
             ? 'LIGHTNING EMPTY'
             : (type === 'PLASMA'
               ? 'PLASMA BORDER DOWN'
-              : (type === 'CLONE' ? 'CLONES EXPIRED' : 'ARC WAVE EMPTY'))));
+              : (type === 'PAYLOAD'
+                ? 'ZERO-DAY ENDED'
+                : (type === 'CLONE' ? 'CLONES EXPIRED' : 'ARC WAVE EMPTY')))));
       const col = type === 'CYAN'
         ? COLORS.cyan
         : (type === 'RED'
@@ -192,7 +337,9 @@ export function removePowerupSlot(game, type, silent = false) {
             ? COLORS.yellow
             : (type === 'PLASMA'
               ? COLORS.centophageAcid
-              : (type === 'CLONE' ? COLORS.clonePurple : COLORS.purpleBright))));
+              : (type === 'PAYLOAD'
+                ? COLORS.payloadMagenta
+                : (type === 'CLONE' ? COLORS.clonePurple : COLORS.purpleBright)))));
       game.spawnPopup(game.player.x, game.player.y - 28, label, col, 0.95);
     }
   }
@@ -232,7 +379,7 @@ export function pickRandomCapsuleType(effSec, waveNum = 4, hardMode = false, inC
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
-export function rollEnemyCapsuleDrop(game, enemy) {
+export function rollEnemyCapsuleDrop(game, enemy, opts = null) {
   const effSec = game.getEffectiveSector ? game.getEffectiveSector() : game.sector;
 
   // Hard Mode Round 1 (H01) opener ONLY: after the very first Master kill in Sector 1,
@@ -288,14 +435,30 @@ export function rollEnemyCapsuleDrop(game, enemy) {
   }
 
   const unlocked = getUnlockedCapsuleTypes(effSec, game.sectorWave || 1, game.hardMode, game.isChallengeStage);
-  if (unlocked.length === 0 && enemy.type !== 'CENTOPHAGE') return;
+  const isMiraiLegionPoly = enemy.type === 'POLYMORPH' && !!enemy.miraiLegionId;
+  const isMiraiLegionBotnet = enemy.type === 'BOTNET' && !!enemy.miraiLegionId;
+  if (unlocked.length === 0 && enemy.type !== 'CENTOPHAGE' && !isMiraiLegionPoly && !isMiraiLegionBotnet) return;
 
   const allowCyan = unlocked.includes('CYAN');
   const allowRed = unlocked.includes('RED');
   const allowPurple = unlocked.includes('PURPLE');
   const drops = [];
 
-  if (enemy.type === 'PULSAR') {
+  if (isMiraiLegionPoly) {
+    // Mirai Legion Polymorph ONLY: drops Payload Capsule at typical Master rate (25%)!
+    if (Math.random() < MIRAI_POLY_PAYLOAD_DROP) drops.push('PAYLOAD');
+  } else if (isMiraiLegionBotnet) {
+    // Mirai Legion Botnets ONLY (when directly shot down, NOT chain-deleted by Polymorph death):
+    // Individual 3% drop roll for every standard capsule type!
+    if (!(opts && opts.chainKilled) && !enemy._chainKilledByPoly) {
+      const botDropPool = unlocked.length > 0 ? unlocked : ['CYAN', 'RED', 'PURPLE'];
+      for (const capType of botDropPool) {
+        if (Math.random() < MIRAI_BOTNET_DROP_CHANCE) {
+          drops.push(capType);
+        }
+      }
+    }
+  } else if (enemy.type === 'PULSAR') {
     // Pulsar: 10% chance to drop Chain Lightning ONLY (never drops other capsules!)
     if (Math.random() < PULSAR_DROP_CHANCE) drops.push('YELLOW');
   } else if (enemy.type === 'ALPHA_CENTOID') {
@@ -328,6 +491,10 @@ export function rollEnemyCapsuleDrop(game, enemy) {
     if (allowRed && r < 0.10) drops.push('RED');
     else if (allowCyan && r < 0.12) drops.push('CYAN');
     else if (allowPurple && r < 0.14) drops.push('PURPLE');
+  } else if (enemy.type === 'POLYMORPH') {
+    // Solo Polymorph (Elite): standard Elite chance, never Payload Capsule
+    const picked = pickRandomCapsuleType(effSec, game.sectorWave || 1, game.hardMode, game.isChallengeStage);
+    if (picked && Math.random() < 0.10) drops.push(picked);
   } else if (enemy.type === 'V1_ENFORCER' || enemy.type === 'CENTOID') {
     // Advanced Tier (V1 Enforcer / Centoid): 1% total drop chance
     if (Math.random() < 0.01) {
@@ -360,6 +527,7 @@ function capsuleColorForType(type) {
   if (type === 'YELLOW') return COLORS.yellow;
   if (type === 'CLONE') return COLORS.clonePurple;
   if (type === 'PLASMA') return COLORS.centophageAcid;
+  if (type === 'PAYLOAD') return COLORS.payloadMagenta;
   return COLORS.nullRed;
 }
 
@@ -432,7 +600,9 @@ export function spawnCapsule(game, x, y, type, mode = 'DROP', glowReward = null)
           ? 'LIGHTNING CAPSULE — SHOOT!'
           : (type === 'PLASMA'
             ? 'PLASMA CAPSULE — SHOOT!'
-            : (type === 'CLONE' ? 'CLONE CAPSULE — SHOOT!' : 'LASER CAPSULE — SHOOT!'))));
+            : (type === 'PAYLOAD'
+              ? 'PAYLOAD CAPSULE — SHOOT!'
+              : (type === 'CLONE' ? 'CLONE CAPSULE — SHOOT!' : 'LASER CAPSULE — SHOOT!')))));
     game.spawnPopup(LOGICAL_W * 0.5, startY - 26, driftLabel, col, 1.35);
   } else if (mode === 'SANDBOX_PLACE') {
     const px = clamp(x, 28, LOGICAL_W - 28);
@@ -508,9 +678,28 @@ export function destroyAndCollectCapsule(game, capIdx) {
 }
 
 export function collectCapsule(game, cap) {
+  if (!game.sandboxMode && cap && cap.type) {
+    if (!game.powerupUsage || typeof game.powerupUsage !== 'object') {
+      game.powerupUsage = {};
+    }
+    game.powerupUsage[cap.type] = (game.powerupUsage[cap.type] || 0) + 1;
+  }
+  // If this power-up was sitting in paused standby, remove the old paused entry before activating fresh!
+  if (Array.isArray(game.powerup.paused)) {
+    game.powerup.paused = game.powerup.paused.filter(p => p.type !== cap.type);
+  }
+
   const activeBefore = getActivePowerups(game);
   const alreadyHasSame = activeBefore.includes(cap.type);
   const isStacking = !alreadyHasSame && activeBefore.length > 0;
+
+  // Power-Up Max 6 Active: shift oldest active power-up into paused standby!
+  if (!alreadyHasSame && activeBefore.length >= MAX_ACTIVE_POWERUPS) {
+    const oldest = activeBefore[0];
+    if (oldest) {
+      pausePowerupSlot(game, oldest);
+    }
+  }
 
   game.synth.playPowerupPickup(cap.type);
   const col = capsuleColorForType(cap.type);
@@ -578,6 +767,22 @@ export function collectCapsule(game, cap) {
     game.freshFirePress = false;
     game.tapFireBuffer = 0;
     game.spawnPopup(game.player.x, game.player.y - 36, 'PLASMA RINGS! AIM & FIRE (3)', COLORS.centophageAcid, 1.55);
+  } else if (cap.type === 'PAYLOAD') {
+    if (!game.zeroDayState) game.zeroDayState = createZeroDayState();
+    const zd = game.zeroDayState;
+    zd.phase = 'READY';
+    zd.chargeTimer = ZERO_DAY_CHARGE_DUR;
+    zd.chargeMax = ZERO_DAY_CHARGE_DUR;
+    zd.bonusTimer = 0;
+    zd.bonusMax = ZERO_DAY_BONUS_DUR;
+    zd.tapGrace = 0.24;
+    game.freshFirePress = false;
+    game.tapFireBuffer = 0;
+    game.zeroDayTapQueued = false;
+    const label = alreadyHasSame
+      ? 'ZERO-DAY REARMED! TAP FIRE!'
+      : 'ZERO-DAY READY! TAP TO CHARGE';
+    game.spawnPopup(game.player.x, game.player.y - 36, label, COLORS.payloadMagenta, 1.5);
   } else {
     const label = alreadyHasSame
       ? 'LASER RECHARGED 100%'
@@ -595,6 +800,7 @@ export function getPowerupDisplayName(type, compact = false) {
   if (type === 'YELLOW') return compact ? 'LIGHTNING' : 'CHAIN LIGHTNING';
   if (type === 'CLONE') return compact ? 'CLONES' : 'FIGHTER CLONES';
   if (type === 'PLASMA') return compact ? 'PLASMA' : 'PLASMA RINGS';
+  if (type === 'PAYLOAD') return compact ? 'ZERO-DAY' : 'ZERO-DAY PAYLOAD';
   return 'POWER-UP';
 }
 
@@ -635,23 +841,20 @@ export function activateReadyPowerup(game, typeOrId = null) {
 }
 
 export function updatePowerupTimers(game, dt) {
+  const inPauseWindow =
+    game.sectorPhase === 'PRISM_INTRO' ||
+    game.sectorPhase === 'BANNER' ||
+    game.sectorPhase === 'CHALLENGE_BANNER' ||
+    game.sectorPhase === 'CHALLENGE_REWARD' ||
+    game.sectorPhase === 'CLEARED' ||
+    game.sectorPhase === 'WAVE_GAP';
+
   // Conserved weapons (Cyan/Red/Purple/Yellow) never passively decay;
   // Fighter Clones run a 20.0s timer that PAUSES between sectors, waves, and challenge banners!
   if (hasPowerup(game, 'CLONE')) {
-    const inPauseWindow =
-      game.sectorPhase === 'PRISM_INTRO' ||
-      game.sectorPhase === 'BANNER' ||
-      game.sectorPhase === 'CHALLENGE_BANNER' ||
-      game.sectorPhase === 'CHALLENGE_REWARD' ||
-      game.sectorPhase === 'CLEARED' ||
-      game.sectorPhase === 'WAVE_GAP';
-
     if (!game.fighterClones || game.fighterClones.length === 0) {
       removePowerupSlot(game, 'CLONE', false);
-      return;
-    }
-
-    if (!inPauseWindow) {
+    } else if (!inPauseWindow) {
       game.cloneTimer = Math.max(0, (game.cloneTimer || 0) - dt);
       game.powerup.slots.CLONE = (game.cloneTimer / CLONE_DURATION) * POWERUP_MAX_ENERGY;
       if (game.cloneTimer <= 0.001) {
@@ -659,6 +862,18 @@ export function updatePowerupTimers(game, dt) {
           game.spawnPowerupFx(cl.x, cl.y, COLORS.clonePurple, 'CAPSULE_SPAWN');
         }
         removePowerupSlot(game, 'CLONE', false);
+      }
+    }
+  }
+
+  // Zero-Day 11.0s Damage Bonus countdown (pauses during banners/wave gaps just like Clones!)
+  const zd = game.zeroDayState;
+  if (zd && zd.phase === 'BONUS') {
+    if (!inPauseWindow) {
+      zd.bonusTimer = Math.max(0, zd.bonusTimer - dt);
+      game.powerup.slots.PAYLOAD = (zd.bonusTimer / Math.max(0.1, zd.bonusMax || ZERO_DAY_BONUS_DUR)) * POWERUP_MAX_ENERGY;
+      if (zd.bonusTimer <= 0.001) {
+        removePowerupSlot(game, 'PAYLOAD', false);
       }
     }
   }

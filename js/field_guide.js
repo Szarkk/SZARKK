@@ -22,10 +22,16 @@ import {
   HARD_MODE_MAX_UNLOCK_SECTOR,
   HARD_MODE_SECTOR_OFFSET,
   MASTER_STREAK_REWARD_COUNT,
+  MAX_ACTIVE_POWERUPS,
   NULL_FIELD_DMG_MULT,
   NULL_THREAD_HITS,
   STANDARD_WAVES_PER_SECTOR,
-  TRACTOR_POST_CHALLENGE_CHANCE
+  TRACTOR_POST_CHALLENGE_CHANCE,
+  ZERO_DAY_BONUS_DMG_MULT,
+  ZERO_DAY_BONUS_DUR,
+  ZERO_DAY_CHARGE_DUR,
+  ZERO_DAY_MAX_INFECTED,
+  ZERO_DAY_VIRUS_DUR
 } from './config.js';
 import { EXTRA_ROUND_MODES } from './enemies.js';
 
@@ -89,12 +95,22 @@ export const FIELD_GUIDE_ENTRIES = [
   // =========================================================================
   {
     section: 'rules',
-    name: 'CAPSULE STACKING & REFILLS',
-    tag: 'POWER-UP RULE',
+    name: 'CAPSULE STACKING & MAX 6 CAP',
+    tag: `MAX ${MAX_ACTIVE_POWERUPS} ACTIVE`,
     accent: 'emerald',
     lines: [
-      'Shoot floating or dropped capsules to activate them—different power-ups stack at the same time.',
-      'Shooting a capsule you already have active refills its gauge back to 100%.'
+      `Shoot floating or dropped capsules to stack up to ${MAX_ACTIVE_POWERUPS} different power-ups at once (duplicate pickups refill to 100%).`,
+      `Picking up a 7th different power-up shifts the oldest active one into paused standby—it automatically resumes as soon as an active slot frees up.`
+    ]
+  },
+  {
+    section: 'rules',
+    name: 'ZERO-DAY PAYLOAD & INFECTION',
+    tag: `${ZERO_DAY_BONUS_DMG_MULT}x ALL PWR (${ZERO_DAY_BONUS_DUR}s)`,
+    accent: 'purple',
+    lines: [
+      `Active Zero-Day Payload wraps your ship in a glitch-gradient aura at all times. Tap Fire to charge for ${ZERO_DAY_CHARGE_DUR}s (cannot shoot while charging), then auto-fire—if it misses, the shot is wasted.`,
+      `On hit, the target is infected for ${ZERO_DAY_VIRUS_DUR}s (max ${ZERO_DAY_MAX_INFECTED} infected; no enemy can be re-infected once infected; spreads to equal/lower tiers via half-speed/half-damage shots, Centoid heads only) and grants ${ZERO_DAY_BONUS_DMG_MULT}x damage for ${ZERO_DAY_BONUS_DUR}s across ALL active power-ups.`
     ]
   },
   {
@@ -104,7 +120,7 @@ export const FIELD_GUIDE_ENTRIES = [
     accent: 'cyan',
     lines: [
       `Homing Missiles shatter crimson Null Threads (${NULL_THREAD_HITS}-hit walls) in 1 hit and deal 1.3x to Null Enforcers.`,
-      `Continuous Laser deals 1.3x to Flux Enforcers and 2x vs Normal ships, but Flux Threads slow shots ${FLUX_THREAD_BULLET_SLOW}x.`
+      `Continuous Laser deals 1.3x to Flux Enforcers and 2x vs Normal ships—Flux Threads slow shots ${FLUX_THREAD_BULLET_SLOW}x without dissolving refracted Red Laser bolts, while Null Threads and Mirai Legion Botnets block piercing.`
     ]
   },
   {
@@ -235,7 +251,7 @@ export const FIELD_GUIDE_ENTRIES = [
     tag: 'FREE STARTER CAPSULE',
     accent: 'cyan',
     lines: [
-      'Every Hard Mode run opens with a Light Prism button that glitches or dissolves into 1 free random unlocked capsule right before H01 begins.',
+      'Every Hard Mode run opens with a Light Prism button that glitches or collapses into 1 free random unlocked capsule right before H01 begins.',
       'Triggers on demand whenever you want (tap the capsule button or press E).'
     ]
   },
