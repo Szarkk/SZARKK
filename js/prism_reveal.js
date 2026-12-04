@@ -95,6 +95,16 @@ export const CAPSULE_PRISM_STYLES = {
     bg: '#1c0718',
     pip: '#26f0c8',
     halo: 'rgba(255, 59, 154, 0.58)'
+  },
+  BEACON: {
+    cls: 'pwr-beacon',
+    main: '#00ffaa',
+    top: '#e0fff5',
+    sides: '#00ffaa',
+    bot: '#0a9c72',
+    bg: '#04241c',
+    pip: '#b8ffe8',
+    halo: 'rgba(0, 255, 170, 0.58)'
   }
 };
 
@@ -610,39 +620,67 @@ export function getPrismAnimationById(id) {
   return PRISM_ANIMATIONS.find(a => a.id === id) || PRISM_ANIMATIONS[0];
 }
 
+export const HARD_MODE_PRISM_COUNT = 3;
+
+function shuffleAnims(list) {
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
 /**
  * Starts the Hard Mode Round 1 Light Prism opening sequence right before the
- * Round 1 title card appears, dynamically drawing from all unlocked capsules.
+ * Round 1 title card appears, spawning 3 Light Prism buttons that transform
+ * into 3 random unlocked capsules!
  */
 export function startHardModePrismIntro(game, forcedAnimId = null) {
   const effSec = game.getEffectiveSector ? game.getEffectiveSector() : 1;
   const pool = getUnlockedCapsuleTypes(effSec, 1, true, false);
   if (pool.length === 0) return false;
 
-  const targetType = pool[Math.floor(Math.random() * pool.length)];
-  const anim = forcedAnimId
-    ? getPrismAnimationById(forcedAnimId)
-    : pickRandomPrismAnimation(game._lastPrismAnimId || null);
-  game._lastPrismAnimId = anim.id;
+  const animOrder = forcedAnimId
+    ? Array.from({ length: HARD_MODE_PRISM_COUNT }, () => getPrismAnimationById(forcedAnimId))
+    : shuffleAnims(PRISM_ANIMATIONS);
+
+  const slots = [];
+  for (let i = 0; i < HARD_MODE_PRISM_COUNT; i++) {
+    const anim = animOrder[i % animOrder.length] || PRISM_ANIMATIONS[0];
+    const targetType = pool[Math.floor(Math.random() * pool.length)];
+    slots.push({
+      slotIdx: i,
+      animId: anim.id,
+      targetType,
+      seed: Math.random() * 100 + i * 31.7,
+      lastRouletteStep: -1,
+      _currentRouletteStep: -1
+    });
+  }
+  game._lastPrismAnimId = slots[0].animId;
 
   game.sector = 1;
   game.isChallengeStage = false;
   game.sectorPhase = 'PRISM_INTRO';
-  game.phaseTimer = anim.duration;
+  game.phaseTimer = PRISM_TIMING.duration;
   game.bannerTitle = '';
   game.bannerSub = '';
   game.bannerNote = '';
 
   game.prismReveal = {
     active: true,
-    animId: anim.id,
-    duration: anim.duration,
-    midSfxAt: anim.midSfxAt,
-    lockAt: anim.lockAt,
+    animId: slots[0].animId,
+    targetType: slots[0].targetType,
+    slots,
+    duration: PRISM_TIMING.duration,
+    midSfxAt: PRISM_TIMING.introEnd,
+    lockAt: PRISM_TIMING.revealEnd,
     elapsed: 0,
-    targetType,
     pool,
-    seed: Math.random() * 100,
+    seed: slots[0].seed,
     midSoundPlayed: false,
     lockedSoundPlayed: false,
     lastRouletteStep: -1,
@@ -657,53 +695,64 @@ export function startHardModePrismIntro(game, forcedAnimId = null) {
 
 /**
  * Advances the active Light Prism reveal and hands off seamlessly to the live
- * Ready capsule button + Hard Mode Sector 1 title card once locked in.
+ * Ready capsule buttons + Hard Mode Sector 1 title card once locked in.
  */
 export function updatePrismReveal(game, dt, onComplete) {
   const pr = game.prismReveal;
   if (!pr || !pr.active) return false;
 
-  // Always show frame 0 (t=0) cleanly before ticking so the opening prism never skips on a lag spike
+  // Always show frame 0 (t=0) cleanly before ticking so the opening prisms never skip on a lag spike
   if (!pr.started) {
     pr.started = true;
     return false;
   }
 
   pr.elapsed += Math.min(dt, 0.033);
+  const slots = Array.isArray(pr.slots) && pr.slots.length > 0 ? pr.slots : [pr];
 
   if (!pr.midSoundPlayed && pr.elapsed >= pr.midSfxAt) {
     pr.midSoundPlayed = true;
-    if (pr.animId === 'VORTEX' && game.synth && game.synth.playPrismVortex) {
+    const hasVortex = slots.some(s => s.animId === 'VORTEX');
+    const hasGlitch = slots.some(s => s.animId === 'GLITCH');
+    if (hasVortex && game.synth && game.synth.playPrismVortex) {
       game.synth.playPrismVortex();
-    } else if (pr.animId !== 'ROULETTE' && game.synth && game.synth.playPrismGlitch) {
+    }
+    if (hasGlitch && game.synth && game.synth.playPrismGlitch) {
       game.synth.playPrismGlitch();
     }
   }
 
-  if (
-    pr.animId === 'ROULETTE' &&
-    pr._currentRouletteStep !== pr.lastRouletteStep &&
-    pr._currentRouletteStep >= 0
-  ) {
-    pr.lastRouletteStep = pr._currentRouletteStep;
-    if (game.synth && game.synth.playPrismTick) {
-      game.synth.playPrismTick(pr._currentRouletteStep);
+  // Play crisp roulette tick whenever any ROULETTE slot advances a step
+  let ticked = false;
+  for (const slot of slots) {
+    if (
+      slot.animId === 'ROULETTE' &&
+      slot._currentRouletteStep !== slot.lastRouletteStep &&
+      slot._currentRouletteStep >= 0
+    ) {
+      slot.lastRouletteStep = slot._currentRouletteStep;
+      if (!ticked && game.synth && game.synth.playPrismTick) {
+        game.synth.playPrismTick(slot._currentRouletteStep);
+        ticked = true;
+      }
     }
   }
 
   if (!pr.lockedSoundPlayed && pr.elapsed >= pr.lockAt) {
     pr.lockedSoundPlayed = true;
     if (game.synth && game.synth.playPrismReveal) {
-      game.synth.playPrismReveal(pr.targetType);
+      game.synth.playPrismReveal(slots[0].targetType);
     }
   }
 
   if (pr.elapsed >= pr.duration) {
-    const revealedType = pr.targetType;
+    const revealedTypes = slots.map(s => s.targetType);
     game.prismReveal = null;
-    queueReadyPowerup(game, revealedType);
+    for (const type of revealedTypes) {
+      queueReadyPowerup(game, type);
+    }
     game._pwrGaugeKey = '';
-    if (typeof onComplete === 'function') onComplete(revealedType);
+    if (typeof onComplete === 'function') onComplete(revealedTypes);
     return true;
   }
 
@@ -711,41 +760,68 @@ export function updatePrismReveal(game, dt, onComplete) {
 }
 
 /**
- * Renders the live Light Prism -> Capsule transition directly inside the
- * gauge bar's centered prism button canvas & updates its pixel bezel colors.
+ * Renders the live Light Prism -> Capsule transitions directly inside all
+ * gauge bar prism button canvases & updates their individual pixel bezel colors.
  */
-export function renderPrismRevealFrame(game, btnEl, canvasEl, barEl) {
+export function renderPrismRevealFrame(game, btnOrBundle, canvasEl = null, barEl = null) {
   const pr = game.prismReveal;
-  if (!pr || !pr.active || !btnEl || !canvasEl) return;
+  if (!pr || !pr.active || !btnOrBundle) return;
 
-  const rect = btnEl.getBoundingClientRect();
-  const cssW = Math.max(64, Math.round(rect.width || 160));
-  const cssH = Math.max(28, Math.round(rect.height || 32));
-  const targetW = cssW * 2;
-  const targetH = cssH * 2;
-  if (canvasEl.width !== targetW || canvasEl.height !== targetH) {
-    canvasEl.width = targetW;
-    canvasEl.height = targetH;
+  const isBundle = Array.isArray(btnOrBundle.items);
+  const items = isBundle
+    ? btnOrBundle.items
+    : [{ btn: btnOrBundle, canvas: canvasEl, slotIdx: 0 }];
+  const bar = isBundle ? btnOrBundle.bar : barEl;
+  const slots = Array.isArray(pr.slots) && pr.slots.length > 0 ? pr.slots : [pr];
+
+  let barTopCol = null;
+  for (const item of items) {
+    const slot = slots[item.slotIdx] || slots[0];
+    const btn = item.btn;
+    const cv = item.canvas;
+    if (!slot || !btn || !cv) continue;
+
+    const rect = btn.getBoundingClientRect();
+    const cssW = Math.max(56, Math.round(rect.width || 110));
+    const cssH = Math.max(28, Math.round(rect.height || 32));
+    const targetW = cssW * 2;
+    const targetH = cssH * 2;
+    if (cv.width !== targetW || cv.height !== targetH) {
+      cv.width = targetW;
+      cv.height = targetH;
+    }
+
+    const ctx = cv.getContext('2d');
+    if (!ctx) continue;
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    const slotState = {
+      elapsed: pr.elapsed,
+      pool: pr.pool,
+      animId: slot.animId,
+      targetType: slot.targetType,
+      seed: slot.seed,
+      _currentRouletteStep: slot._currentRouletteStep
+    };
+    const anim = getPrismAnimationById(slot.animId);
+    const res = anim.render(ctx, cssW, cssH, slotState, game.clock || 0);
+    slot._currentRouletteStep = slotState._currentRouletteStep;
+
+    if (res && res.bezel) {
+      const b = res.bezel;
+      btn.style.setProperty('--px-top', b.top);
+      btn.style.setProperty('--px-sides', b.sides);
+      btn.style.setProperty('--px-bot', b.bot);
+      btn.style.setProperty('--px-bg', b.bg);
+      btn.style.setProperty('--px-pip', b.pip);
+      btn.style.setProperty('--px-halo', b.halo);
+      btn.style.transform = res.scale && res.scale !== 1 ? `scale(${res.scale.toFixed(3)})` : '';
+      if (!barTopCol && b.barTop) barTopCol = b.barTop;
+    }
   }
 
-  const ctx = canvasEl.getContext('2d');
-  if (!ctx) return;
-  ctx.setTransform(2, 0, 0, 2, 0, 0);
-  ctx.clearRect(0, 0, cssW, cssH);
-
-  const anim = getPrismAnimationById(pr.animId);
-  const res = anim.render(ctx, cssW, cssH, pr, game.clock || 0);
-  if (res && res.bezel) {
-    const b = res.bezel;
-    btnEl.style.setProperty('--px-top', b.top);
-    btnEl.style.setProperty('--px-sides', b.sides);
-    btnEl.style.setProperty('--px-bot', b.bot);
-    btnEl.style.setProperty('--px-bg', b.bg);
-    btnEl.style.setProperty('--px-pip', b.pip);
-    btnEl.style.setProperty('--px-halo', b.halo);
-    btnEl.style.transform = res.scale && res.scale !== 1 ? `scale(${res.scale.toFixed(3)})` : '';
-    if (barEl && b.barTop) {
-      barEl.style.borderTopColor = b.barTop;
-    }
+  if (bar && barTopCol) {
+    bar.style.borderTopColor = barTopCol;
   }
 }

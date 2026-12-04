@@ -31,6 +31,7 @@ import {
 import { clamp } from './utils.js';
 import { rollEnemyCapsuleDrop } from './powerups.js';
 import { handleEnforcerDestroyed } from './enforcers.js';
+import { isEnemyInfected, triggerInfectedDeathGlitchExplosion } from './mirai.js';
 
 function getCentoidSpec(variant) {
   if (variant === 'CENTOPHAGE') {
@@ -241,11 +242,13 @@ export function spawnCentoidChain(game, variantOrIsAlpha = 'CENTOID', startX = n
 /**
  * Handles Centoid / Super Centoid / Centophage headshot instant-delete AND body-hit splitting (max 2 living per original).
  */
-export function handleCentoidSegmentDestroyed(game, e, idx, scored = true) {
+export function handleCentoidSegmentDestroyed(game, e, idx, scored = true, opts = null) {
   const chainId = e.centoidChainId;
   const rootId = e.centoidRootId;
   const chain = game.centoidChains.get(chainId);
   const spec = getCentoidSpec(e.type);
+  const wasInfected = isEnemyInfected(game, e);
+  const killedByUser = scored && !(opts && opts.fromVirusBullet);
   const col = e.type === 'CENTOPHAGE'
     ? COLORS.centophageAcid
     : (e.type === 'ALPHA_CENTOID' ? COLORS.alphaPink : COLORS.centoidGreen);
@@ -270,6 +273,9 @@ export function handleCentoidSegmentDestroyed(game, e, idx, scored = true) {
       }
     }
     game.centoidChains.delete(chainId);
+    if (wasInfected && killedByUser) {
+      triggerInfectedDeathGlitchExplosion(game, e.x, e.y);
+    }
     const popCol = e.type === 'CENTOPHAGE'
       ? COLORS.centophageAcid
       : (e.type === 'ALPHA_CENTOID' ? COLORS.alphaPink : COLORS.centoidGold);
@@ -321,6 +327,9 @@ export function handleCentoidSegmentDestroyed(game, e, idx, scored = true) {
 
   if (sameChain.length === 0) {
     game.centoidChains.delete(chainId);
+    if (wasInfected && killedByUser) {
+      triggerInfectedDeathGlitchExplosion(game, e.x, e.y);
+    }
     const anyLeftForRoot = game.enemies.some(o => o.isCentoid && o.centoidRootId === rootId);
     if (scored && !anyLeftForRoot) {
       rollEnemyCapsuleDrop(game, e);
@@ -620,7 +629,8 @@ export function updateCentoids(game, dt) {
 
     if (idleMode) continue;
 
-    const spdMult = head.speedBuffed ? 1.3 : 1.0;
+    const infectedSlow = isEnemyInfected(game, head) ? 0.5 : 1.0;
+    const spdMult = (head.speedBuffed ? 1.3 : 1.0) * infectedSlow;
     const step = chain.speed * spdMult * dt;
     let hx = head.x;
     let hy = head.y;
@@ -816,7 +826,8 @@ export function updateCentoids(game, dt) {
  * Updates Pulsar 3.0s leaf-falling electro ball firing (both in formation & diving!).
  */
 export function updatePulsarAttacks(game, e, dt) {
-  if (e.type !== 'PULSAR' || game.sandboxIdle || (e.fireDisabledTimer || 0) > 0 || (e.infectedTimer || 0) > 0) return;
+  const isPulsarLike = e.type === 'PULSAR' || (e.type === 'METAMORPH' && e.absorbedType === 'PULSAR');
+  if (!isPulsarLike || game.sandboxIdle || (e.fireDisabledTimer || 0) > 0 || (e.infectedTimer || 0) > 0) return;
   if (e.state !== 'FORMATION' && e.state !== 'DIVING') return;
   e.pulsarTimer = (e.pulsarTimer !== undefined ? e.pulsarTimer : PULSAR_FIRE_INTERVAL * (0.5 + Math.random() * 0.5)) - dt;
   if (e.pulsarTimer <= 0 && game.player.alive) {

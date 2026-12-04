@@ -15,6 +15,7 @@ import {
   MIRAI_PALETTES,
   PLAYER_DEFAULT_Y,
   PLAYER_MIN_Y,
+  PRISM_SHIELD_HP,
   TOUCH_HINT_DURATION,
   TRACTOR_BEAM_Y,
   ZERO_DAY_CHARGE_DUR
@@ -24,8 +25,10 @@ import { getActivePowerups } from './powerups.js';
 import { renderSpriteEffects } from './animator.js';
 import { getAurexSkinMeta, getEnemySkinMeta } from './skins.js';
 import {
+  drawBeaconShieldAura,
   drawDeathCrossLightning,
   drawEnemyFireDisabledSparks,
+  drawGlitchBlast,
   drawLightningShield,
   drawPixelAoeBlast,
   drawPixelArcWave,
@@ -49,9 +52,11 @@ import {
   drawPlasmaAimGuide,
   drawPlasmaArenaBorder,
   drawPlasmaShieldBubble,
+  drawPulseBeaconFx,
   renderPixelExplosions,
   renderPowerupPickupFx
 } from './renderers/saturn_fx.js';
+import { drawPrismShieldDissolve } from './renderers/saturn_pixel_sprites.js';
 import {
   drawAurexFighter,
   drawBackground,
@@ -580,7 +585,9 @@ export function renderFrame(game) {
             ? COLORS.centophageAcid
             : (cap.type === 'PAYLOAD'
               ? COLORS.payloadMagenta
-              : (cap.type === 'CLONE' ? COLORS.clonePurple : COLORS.nullRed)))));
+              : (cap.type === 'BEACON'
+                ? COLORS.beaconEmerald
+                : (cap.type === 'CLONE' ? COLORS.clonePurple : COLORS.nullRed))))));
     const r = 17 + Math.sin(game.clock * 6) * 2;
     const arm = 5;
     ctx.save();
@@ -607,11 +614,14 @@ export function renderFrame(game) {
     }
   }
 
-  // 4) Captured Fighter (spins while being tractor-lifted; matches active Aurex skin!)
-  if (game.capturedFighter) {
+  // 4) Captured Fighter(s) (spins while being tractor-lifted; matches active Aurex skin!)
+  const capList = (game.capturedFighters && game.capturedFighters.length > 0)
+    ? game.capturedFighters
+    : (game.capturedFighter ? [game.capturedFighter] : []);
+  for (const cf of capList) {
     ctx.save();
-    ctx.translate(Math.round(game.capturedFighter.x), Math.round(game.capturedFighter.y));
-    if (game.capturedFighter.spin) ctx.rotate(game.capturedFighter.spin);
+    ctx.translate(Math.round(cf.x), Math.round(cf.y));
+    if (cf.spin) ctx.rotate(cf.spin);
     drawAurexFighter(
       ctx,
       0,
@@ -741,6 +751,36 @@ export function renderFrame(game) {
       }
     }
   }
+
+  // 5c2) Metamorph Brief Lock-On Targeting Sightline & Diamond Reticle (0.28s before firing 690 px/s seeker lance!)
+  for (const e of game.enemies) {
+    if (e.type !== 'METAMORPH' || (e.metamorphLockTelegraph || 0) <= 0) continue;
+    const prog = 1 - clamp(e.metamorphLockTelegraph / 0.28, 0, 1);
+    const lx = e.metamorphLockX ?? (game.player ? game.player.x : LOGICAL_W * 0.5);
+    const ly = e.metamorphLockY ?? (game.player ? game.player.y : LOGICAL_H - 60);
+    const col = e.absorbedColor || COLORS.metamorphGold;
+    ctx.save();
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = 0.38 + prog * 0.52;
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(e.x, e.y + 14);
+    ctx.lineTo(lx, ly);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const r = Math.max(8, 22 - prog * 13);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(lx, ly - r); ctx.lineTo(lx + r, ly); ctx.lineTo(lx, ly + r); ctx.lineTo(lx - r, ly);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 5d) Pulse Beacon Aiming Rail, Sweeping/Anchored Orb & Expanding Pulse Rings
+  drawPulseBeaconFx(ctx, game, isPixelPlayerFx);
 
   // Draw Centoid heads in a second pass so weak-point heads always sit cleanly on top of body segments
   const enemyAnimTime = (game.sandboxMode && game.sandboxPauseAnim) ? 0 : game.clock;
@@ -1085,6 +1125,27 @@ export function renderFrame(game) {
     } else if ((game.player.plasmaShieldTimer || 0) > 0) {
       const fadeRatio = clamp(game.player.plasmaShieldTimer / 0.5, 0, 1);
       drawPlasmaShieldBubble(ctx, game.player, game.clock, isPixelPlayerFx, fadeRatio);
+    }
+
+    // Pulse Beacon 1..3 HP Segmented Emerald-White Tactical Shield Aura!
+    if ((game.player.beaconShield || 0) > 0) {
+      drawBeaconShieldAura(ctx, game.player, game.clock, isPixelPlayerFx);
+    }
+
+    // Pulse Beacon on-field prompts when READY or AIMING!
+    const bs = game.pulseBeaconState;
+    if (bs && (bs.phase === 'READY' || bs.phase === 'AIMING')) {
+      const ix = game.player.x;
+      const iy = Math.min(LOGICAL_H - 8, game.player.y + ((zd && zd.phase === 'READY') ? 40 : 28));
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = `700 7.6px ${FONT_ARCADE_UI}`;
+      ctx.fillStyle = COLORS.beaconEmerald;
+      ctx.shadowColor = COLORS.beaconEmerald;
+      ctx.shadowBlur = 8;
+      ctx.globalAlpha = 0.76 + Math.sin(game.clock * 10) * 0.24;
+      ctx.fillText(bs.phase === 'AIMING' ? 'FIRE // PLACE BEACON' : 'TAP FIRE // BEACON', ix, iy);
+      ctx.restore();
     }
   }
 
@@ -1436,13 +1497,45 @@ export function renderFrame(game) {
     }
   }
 
-  // 11) Regular White, Refracted Red Laser Bolts, Ricocheted Bolts, Clone Dark-Purple Bolts & Purple Player Bullets (bound to Ship Skin!)
+  // 10g) Fractured Non-Circular Glitch Explosions (Zero-Day AoE, Infected Death AoE & 4-Stage Prism Silhouette Dissolve!)
+  if (game.glitchBlasts && game.glitchBlasts.length > 0) {
+    const activeAurexSkin = getAurexSkinMeta(game.aurexSkin);
+    for (const gb of game.glitchBlasts) {
+      if (gb.variant === 'PRISM_DISSOLVE') {
+        drawPrismShieldDissolve(ctx, gb, game.clock, activeAurexSkin);
+      } else {
+        drawGlitchBlast(ctx, gb, game.clock);
+      }
+    }
+  }
+
+  // 11) Regular White, Zero-Day Glitch, Refracted Red Laser Bolts, Ricocheted Bolts, Clone Dark-Purple Bolts & Purple Player Bullets (bound to Ship Skin!)
   for (const b of game.playerBullets) {
     if (isPixelPlayerFx) {
       drawPixelPlayerBullet(ctx, b, game.clock);
       continue;
     }
     ctx.save();
+    if (b.zeroDayBullet) {
+      const flip = Math.floor(game.clock * 28 + b.x) % 2 === 0;
+      const jit = ((Math.floor(game.clock * 36 + b.y * 0.25) % 3) - 1) * 1.5;
+      ctx.strokeStyle = flip ? COLORS.payloadMagenta : COLORS.payloadTeal;
+      ctx.shadowColor = COLORS.payloadMagenta;
+      ctx.shadowBlur = 14;
+      ctx.lineWidth = 3.6;
+      ctx.beginPath();
+      ctx.moveTo(b.x + jit, b.y - 8);
+      ctx.lineTo(b.x - jit, b.y + 8);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(b.x, b.y - 6);
+      ctx.lineTo(b.x, b.y + 6);
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
     if (b.ricochet) {
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = COLORS.yellow;
@@ -1667,6 +1760,38 @@ export function renderFrame(game) {
       continue;
     }
     ctx.save();
+    if (eb.metamorphLock) {
+      // Alpha Vector Metamorph Lock-On Seeker Lance (Palette A Obsidian Aurora)
+      if (eb.trail && eb.trail.length > 1) {
+        ctx.strokeStyle = COLORS.metamorphAuroraBlue;
+        ctx.globalAlpha = 0.52;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(eb.trail[0].x, eb.trail[0].y);
+        for (let k = 1; k < eb.trail.length; k++) ctx.lineTo(eb.trail[k].x, eb.trail[k].y);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      const ang = Math.atan2(eb.vy || 1, eb.vx || 0) - Math.PI * 0.5;
+      ctx.translate(eb.x, eb.y);
+      ctx.rotate(ang);
+      ctx.fillStyle = '#05060b';
+      ctx.strokeStyle = 'rgba(218, 232, 248, 0.85)';
+      ctx.shadowColor = COLORS.metamorphAuroraBlue;
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(0, 11); ctx.lineTo(5, -3); ctx.lineTo(0, -8); ctx.lineTo(-5, -3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = COLORS.metamorphAuroraCyan;
+      ctx.fillRect(-1.5, -4, 3, 10);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-0.7, -3, 1.4, 9);
+      ctx.restore();
+      continue;
+    }
     ctx.fillStyle = eb.color;
     ctx.shadowColor = eb.color;
     ctx.shadowBlur = 8;

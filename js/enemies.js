@@ -10,6 +10,7 @@ import {
   BOTNET_START_SECTOR,
   CAPSULE_BOUNDS,
   CENTOID_START_SECTOR,
+  CENTOPHAGE_SPEED_MULT,
   CENTOPHAGE_START_SECTOR,
   CHAIN_LIGHTNING_DISABLE_DUR,
   CHAIN_LIGHTNING_REPEL_DIST,
@@ -36,11 +37,24 @@ import {
   HARD_MODE_MAX_UNLOCK_SECTOR,
   LOGICAL_H,
   LOGICAL_W,
+  MASTER_ABDUCTION_CHANCE,
   MASTER_DIVE_VOLLEY_CAP,
   MASTER_ENFORCER_HP,
   MASTER_START_SECTOR,
+  METAMORPH_ABSORB_HP,
+  METAMORPH_ADAPT_HP,
+  METAMORPH_BULLET_SPEED,
+  METAMORPH_FIRE_INTERVAL,
+  METAMORPH_HP,
+  METAMORPH_REGEN_INTERVAL,
+  METAMORPH_REGEN_TOTAL,
+  METAMORPH_RESIST_MULT,
+  METAMORPH_START_SECTOR,
   MIRAI_LEGION_START_SECTOR,
   MIRAI_PALETTES,
+  PLAYER_MAX_Y,
+  POLYMORPH_BOTNET_FIRE_INTERVAL,
+  POLYMORPH_FORMATION_INFECT_DELAY,
   POLYMORPH_HP,
   POLYMORPH_SPAWN_INFECT_MAX_DELAY,
   POLYMORPH_SPAWN_INFECT_MIN_DELAY,
@@ -61,6 +75,7 @@ import {
 import { clamp, evalCubic, lerp } from './utils.js';
 import {
   getActivePowerups,
+  getPowerupDisplayName,
   getUnlockedCapsuleTypes,
   pickRandomCapsuleType,
   rollEnemyCapsuleDrop,
@@ -90,6 +105,7 @@ import {
   releaseSoloPolymorphBotnets,
   spawnMiraiLegion,
   startBotnetBlitz,
+  triggerInfectedDeathGlitchExplosion,
   updateMiraiSystem
 } from './mirai.js';
 
@@ -118,7 +134,22 @@ export const FORMATION_STYLES = [
   ...PULSAR_FORMATIONS,
   ...CENTOPHAGE_FORMATIONS
 ];
-export const ENTRY_PATTERNS = ['CROSS', 'SPIRAL', 'TOP_DROP', 'PINCER'];
+export const ENTRY_PATTERNS = [
+  'CROSS',
+  'SPIRAL',
+  'TOP_DROP',
+  'PINCER',
+  'GALAGA_TWIN_LOOP',
+  'DOUBLE_HELIX_FIG8',
+  'FOUR_CORNER_PINWHEEL',
+  'SCISSOR_WATERFALL'
+];
+const CHOREO_ENTRY_PATTERNS = new Set([
+  'GALAGA_TWIN_LOOP',
+  'DOUBLE_HELIX_FIG8',
+  'FOUR_CORNER_PINWHEEL',
+  'SCISSOR_WATERFALL'
+]);
 export const SWAY_MODES = ['SWAY', 'FIGURE8', 'COUNTER_ROW', 'ACCORDION'];
 
 export const EXTRA_ROUND_MODES = [
@@ -209,6 +240,14 @@ function scheduleMidWaveSpawns(game, effSec, style, fullFormation = false) {
     });
   }
 
+  // Master-Tier Metamorph (Sec 09+ / Hard Mode H01+): adaptive 36 HP core!
+  if (secForUnlocks >= METAMORPH_START_SECTOR && Math.random() < (fullFormation ? 0.28 : 0.18)) {
+    game.midWaveSpawns.push({
+      timer: 3.8 + Math.random() * 2.0,
+      type: 'METAMORPH'
+    });
+  }
+
   // 1) Normal Centoid (Sec 04+): mostly mid-wave in waves WITHOUT Centoid formations (roll 3x at 20% -> 0-3)
   if (!isCentoidForm && secForUnlocks >= CENTOID_START_SECTOR) {
     let spawned = 0;
@@ -292,6 +331,13 @@ export function prepareStandardWave(game, waveNum) {
   game.waveEliteAbductionQueued = Math.random() < ELITE_ABDUCTION_CHANCE;
   game.waveEliteAbductionUsed = false;
 
+  // Present Master Enforcers roll a 10% chance per wave for 1 Master to abduct
+  // (defers until after user respawns & invincibility blinking stops if another Enforcer abducts!)
+  game.waveMasterAbductionQueued = Math.random() < MASTER_ABDUCTION_CHANCE;
+  game.waveMasterAbductionUsed = false;
+  game.masterAbductionWaitRespawn = false;
+  game.masterAbductionSawDeath = false;
+
   // Schedule mid-wave Centoid / Alpha Centoid / Pulsar / Botnet / Polymorph / Mirai Legion spawns
   const fullFormation = !!game.hardMode || waveNum >= STANDARD_WAVES_PER_SECTOR;
   scheduleMidWaveSpawns(game, effSec, game.formationStyle, fullFormation);
@@ -371,9 +417,11 @@ export function beginSector(game, num) {
                 ? 'PULSARS, SUPER CENTOIDS & NEW CAPSULES ONLINE'
                 : (effSec === CENTOPHAGE_START_SECTOR
                   ? 'WARNING: CENTOPHAGES & PLASMA RINGS ONLINE'
-                  : (effSec > MASTER_START_SECTOR
-                    ? `MASTER FLEET // ${fmtLabel}`
-                    : `FLEET FORMATION: ${fmtLabel}`))))))));
+                  : (effSec === METAMORPH_START_SECTOR
+                    ? 'WARNING: METAMORPHS & PULSE BEACONS ONLINE'
+                    : (effSec > MASTER_START_SECTOR
+                      ? `MASTER FLEET // ${fmtLabel}`
+                      : `FLEET FORMATION: ${fmtLabel}`)))))))));
   game.bannerColor = (game.hardMode || effSec >= MASTER_START_SECTOR)
     ? COLORS.nullRed
     : (effSec === ELITE_NULL_START_SECTOR ? COLORS.nullRed : (effSec === 4 ? COLORS.purple : COLORS.cyan));
@@ -562,6 +610,395 @@ function shapeSlotPosition(style, x, y, rowIdx, colIdx, rowLen) {
     return { x, y: y + absN * absN * 34 - 10 };
   }
   return { x, y };
+}
+
+function appendEntryCubic(out, p0, p1, p2, p3, steps = 16) {
+  const curve = [p0, p1, p2, p3];
+  for (let i = out.length ? 1 : 0; i <= steps; i++) {
+    out.push(evalCubic(curve, i / steps));
+  }
+}
+
+function appendEntryArc(out, cx, cy, rx, ry, a0, a1, steps = 28) {
+  for (let i = out.length ? 1 : 0; i <= steps; i++) {
+    const a = a0 + (a1 - a0) * (i / steps);
+    out.push({ x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry });
+  }
+}
+
+// Constant arc-length resampling -> smooth, uniform classic Galaga arcade speed along loops & spirals
+function resampleEntryUniform(raw, n = 72) {
+  if (!raw || raw.length < 2) return raw;
+  const dists = [0];
+  let total = 0;
+  for (let i = 1; i < raw.length; i++) {
+    total += Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y);
+    dists.push(total);
+  }
+  if (total < 1) return raw;
+  const res = [];
+  let j = 0;
+  for (let k = 0; k <= n; k++) {
+    const target = (k / n) * total;
+    while (j < dists.length - 2 && dists[j + 1] < target) j++;
+    const segLen = Math.max(0.0001, dists[j + 1] - dists[j]);
+    const frac = (target - dists[j]) / segLen;
+    res.push({
+      x: raw[j].x + (raw[j + 1].x - raw[j].x) * frac,
+      y: raw[j].y + (raw[j + 1].y - raw[j].y) * frac
+    });
+  }
+  return res;
+}
+
+function sampleEntryPath(pts, t) {
+  const u = clamp(t, 0, 1);
+  const f = u * (pts.length - 1);
+  const i = Math.min(pts.length - 2, Math.floor(f));
+  const frac = f - i;
+  const a = pts[i];
+  const b = pts[i + 1];
+  const x = a.x + (b.x - a.x) * frac;
+  const y = a.y + (b.y - a.y) * frac;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const angle = Math.atan2(dy, dx) - Math.PI * 0.5;
+  return { x, y, angle };
+}
+
+function smoothPeelToHome(raw, hx, hy) {
+  const last = raw[raw.length - 1];
+  const prev = raw[Math.max(0, raw.length - 2)];
+  const dx = last.x - prev.x;
+  const dy = last.y - prev.y;
+  const len = Math.max(1, Math.hypot(dx, dy));
+  const tx = dx / len;
+  const ty = dy / len;
+  const dist = Math.hypot(hx - last.x, hy - last.y);
+  const handle = Math.min(95, dist * 0.42);
+  appendEntryCubic(
+    raw,
+    last,
+    { x: last.x + tx * handle, y: last.y + ty * handle },
+    { x: hx, y: hy + 48 },
+    { x: hx, y: hy },
+    16
+  );
+  return resampleEntryUniform(raw, 72);
+}
+
+function buildChoreoEntryQueue(entryPattern, regularSlots, entryDur) {
+  const cx = LOGICAL_W * 0.5;
+  const speedScale = clamp(entryDur / 1.4, 0.80, 1.05);
+  const queue = [];
+
+  const pushEntry = (slot, delay, dur, pts) => {
+    queue.push({
+      delay,
+      type: slot.type,
+      homeX: slot.homeX,
+      homeY: slot.homeY,
+      rowIdx: slot.rowIdx,
+      path: null,
+      entryPoints: pts,
+      pathDur: Math.max(1.05, dur * speedScale),
+      challenge: false,
+      challengeElite: false
+    });
+  };
+
+  if (entryPattern === 'GALAGA_TWIN_LOOP') {
+    // 1. Classic Galaga Twin-Loop: Twin top-center split + Bottom-Left 360° loop + Bottom-Right 360° loop + Top twin cross-arcs
+    const makeTopSplit = (side) => {
+      const raw = [];
+      appendEntryCubic(
+        raw,
+        { x: cx + side * 20, y: -28 },
+        { x: cx + side * 24, y: 210 },
+        { x: cx + side * 180, y: 390 },
+        { x: cx + side * 195, y: 255 },
+        24
+      );
+      return raw;
+    };
+    const makeCornerLoop = (side) => {
+      const raw = [];
+      const lcx = side < 0 ? 185 : 295;
+      const lcy = 345;
+      const r = 74;
+      const startX = side < 0 ? -28 : LOGICAL_W + 28;
+      appendEntryCubic(
+        raw,
+        { x: startX, y: 455 },
+        { x: side < 0 ? 75 : LOGICAL_W - 75, y: 445 },
+        { x: lcx - side * 10, y: lcy + r + 10 },
+        { x: lcx, y: lcy + r },
+        14
+      );
+      if (side < 0) {
+        appendEntryArc(raw, lcx, lcy, r, r, Math.PI * 0.5, Math.PI * 0.5 - Math.PI * 2.15, 34);
+      } else {
+        appendEntryArc(raw, lcx, lcy, r, r, Math.PI * 0.5, Math.PI * 0.5 + Math.PI * 2.15, 34);
+      }
+      return raw;
+    };
+    const makeTopArc = (side) => {
+      const raw = [];
+      appendEntryCubic(
+        raw,
+        { x: side < 0 ? -24 : LOGICAL_W + 24, y: 65 },
+        { x: cx - side * 90, y: 240 },
+        { x: cx - side * 145, y: 375 },
+        { x: cx + side * 40, y: 310 },
+        22
+      );
+      return raw;
+    };
+
+    const sq1L = [];
+    const sq1R = [];
+    const rest = [];
+    for (const s of regularSlots) {
+      if (s.rowIdx === 0 || s.type.endsWith('_ENFORCER') || s.type === 'PULSAR' || s.type === 'POLYMORPH' || s.type === 'METAMORPH') {
+        if (s.homeX < cx) sq1L.push(s);
+        else sq1R.push(s);
+      } else {
+        rest.push(s);
+      }
+    }
+    // Pull 1 inner interceptor per side into the opening twin-split if top row is sparse
+    rest.sort((a, b) => Math.abs(a.homeX - cx) - Math.abs(b.homeX - cx) || a.homeY - b.homeY);
+    while (sq1L.length < 3 && rest.some(s => s.homeX < cx)) {
+      const idx = rest.findIndex(s => s.homeX < cx);
+      if (idx < 0) break;
+      sq1L.push(rest.splice(idx, 1)[0]);
+    }
+    while (sq1R.length < 3 && rest.some(s => s.homeX >= cx)) {
+      const idx = rest.findIndex(s => s.homeX >= cx);
+      if (idx < 0) break;
+      sq1R.push(rest.splice(idx, 1)[0]);
+    }
+
+    // Reserve up to 4 center-front ships for the finale twin upper cross-arcs
+    rest.sort((a, b) => b.homeY - a.homeY || Math.abs(a.homeX - cx) - Math.abs(b.homeX - cx));
+    const sq4L = [];
+    const sq4R = [];
+    const loopPool = [];
+    for (const s of rest) {
+      if (Math.abs(s.homeX - cx) <= 105 && s.homeX < cx && sq4L.length < 2) {
+        sq4L.push(s);
+      } else if (Math.abs(s.homeX - cx) <= 105 && s.homeX >= cx && sq4R.length < 2) {
+        sq4R.push(s);
+      } else {
+        loopPool.push(s);
+      }
+    }
+    const sq2 = loopPool.filter(s => s.homeX < cx).sort((a, b) => a.homeY - b.homeY || a.homeX - b.homeX);
+    const sq3 = loopPool.filter(s => s.homeX >= cx).sort((a, b) => a.homeY - b.homeY || b.homeX - a.homeX);
+
+    const step1 = Math.min(0.14, 0.72 / Math.max(1, Math.max(sq1L.length, sq1R.length)));
+    const step2 = Math.min(0.13, 1.05 / Math.max(1, sq2.length));
+    const step3 = Math.min(0.13, 1.05 / Math.max(1, sq3.length));
+    sq1L.forEach((s, i) => pushEntry(s, 0.08 + i * step1, 1.85, smoothPeelToHome(makeTopSplit(-1), s.homeX, s.homeY)));
+    sq1R.forEach((s, i) => pushEntry(s, 0.08 + i * step1, 1.85, smoothPeelToHome(makeTopSplit(1), s.homeX, s.homeY)));
+    sq2.forEach((s, i) => pushEntry(s, 0.92 + i * step2, 2.15, smoothPeelToHome(makeCornerLoop(-1), s.homeX, s.homeY)));
+    sq3.forEach((s, i) => pushEntry(s, 1.65 + i * step3, 2.15, smoothPeelToHome(makeCornerLoop(1), s.homeX, s.homeY)));
+    sq4L.forEach((s, i) => pushEntry(s, 2.38 + i * 0.14, 1.70, smoothPeelToHome(makeTopArc(-1), s.homeX, s.homeY)));
+    sq4R.forEach((s, i) => pushEntry(s, 2.38 + i * 0.14, 1.70, smoothPeelToHome(makeTopArc(1), s.homeX, s.homeY)));
+    return queue;
+  }
+
+  if (entryPattern === 'DOUBLE_HELIX_FIG8') {
+    // 2. Double-Helix Figure-8: Twin mirrored ∞ Lissajous infinity ribbons + Center Enforcer corkscrew
+    const makeFig8 = (side) => {
+      const raw = [];
+      const cy = 325;
+      const rx = 188;
+      const ry = 92;
+      const entryX = side < 0 ? -28 : LOGICAL_W + 28;
+      appendEntryCubic(
+        raw,
+        { x: entryX, y: 95 },
+        { x: side < 0 ? 75 : LOGICAL_W - 75, y: 175 },
+        { x: cx + side * rx * 0.72, y: cy - ry * 1.05 },
+        { x: cx + side * rx * 0.5, y: cy - ry * 0.85 },
+        14
+      );
+      const steps = 54;
+      const u0 = Math.PI * 0.17;
+      const u1 = u0 + Math.PI * 1.92;
+      for (let k = 1; k <= steps; k++) {
+        const u = u0 + (u1 - u0) * (k / steps);
+        raw.push({
+          x: cx + side * rx * Math.sin(u),
+          y: cy - ry * Math.sin(2 * u)
+        });
+      }
+      return raw;
+    };
+    const makeSpineHelix = (side) => {
+      const raw = [];
+      for (let k = 0; k <= 34; k++) {
+        const p = k / 34;
+        raw.push({
+          x: cx + side * Math.sin(p * Math.PI * 3.0) * (35 + p * 85),
+          y: -24 + p * 340
+        });
+      }
+      return raw;
+    };
+
+    const topL = [];
+    const topR = [];
+    const bodyL = [];
+    const bodyR = [];
+    for (const s of regularSlots) {
+      if (s.rowIdx === 0 || s.type.endsWith('_ENFORCER')) {
+        if (s.homeX < cx) topL.push(s);
+        else topR.push(s);
+      } else {
+        if (s.homeX < cx) bodyL.push(s);
+        else bodyR.push(s);
+      }
+    }
+    bodyL.sort((a, b) => a.homeY - b.homeY || a.homeX - b.homeX);
+    bodyR.sort((a, b) => a.homeY - b.homeY || b.homeX - a.homeX);
+    const bodyStep = Math.min(0.15, 1.55 / Math.max(1, Math.max(bodyL.length, bodyR.length)));
+    bodyL.forEach((s, i) => pushEntry(s, 0.08 + i * bodyStep, 2.50, smoothPeelToHome(makeFig8(-1), s.homeX, s.homeY)));
+    bodyR.forEach((s, i) => pushEntry(s, 0.08 + i * bodyStep, 2.50, smoothPeelToHome(makeFig8(1), s.homeX, s.homeY)));
+    topL.forEach((s, i) => pushEntry(s, 1.35 + i * 0.16, 1.90, smoothPeelToHome(makeSpineHelix(-1), s.homeX, s.homeY)));
+    topR.forEach((s, i) => pushEntry(s, 1.35 + i * 0.16, 1.90, smoothPeelToHome(makeSpineHelix(1), s.homeX, s.homeY)));
+    return queue;
+  }
+
+  if (entryPattern === 'FOUR_CORNER_PINWHEEL') {
+    // 3. Four-Corner Pinwheel Vortex: 4 symmetric offscreen corner arms (rotated +31.5° CW & lifted
+    //    well clear of the fighter spawn / dodge zone) -> shared orbital ring -> centrifugal peel-off
+    const cy = 252;
+    const rx = 118;
+    const ry = 88;
+    const cwTurn = 0.55; // Rotates intake arms clockwise so all 4 enter cleanly from the 4 corners, far above player spawn!
+    const armAngles = [
+      -Math.PI * 0.75 + cwTurn,
+      -Math.PI * 0.25 + cwTurn,
+      Math.PI * 0.25 + cwTurn,
+      Math.PI * 0.75 + cwTurn
+    ];
+    const makeArmPath = (armIdx, hx, hy) => {
+      const a0 = armAngles[armIdx];
+      const raw = [];
+      const startRX = 390;
+      const startRY = 285;
+      const enterSteps = 18;
+      for (let k = 0; k <= enterSteps; k++) {
+        const u = k / enterSteps;
+        const rX = startRX + (rx - startRX) * (1 - Math.pow(1 - u, 2));
+        const rY = startRY + (ry - startRY) * (1 - Math.pow(1 - u, 2));
+        const ang = a0 - cwTurn + u * cwTurn;
+        raw.push({ x: cx + Math.cos(ang) * rX, y: cy + Math.sin(ang) * rY });
+      }
+      const targetAng = Math.atan2(hy - cy, hx - cx);
+      let sweep = targetAng - a0;
+      while (sweep < Math.PI * 1.15) sweep += Math.PI * 2;
+      if (sweep > Math.PI * 2.15) sweep -= Math.PI * 0.5;
+      appendEntryArc(raw, cx, cy, rx, ry, a0, a0 + sweep, 44);
+      return raw;
+    };
+
+    const arms = [[], [], [], []];
+    regularSlots.forEach((s, idx) => arms[idx % 4].push(s));
+    const maxArm = Math.max(1, ...arms.map(a => a.length));
+    const armStep = Math.min(0.20, 1.45 / maxArm);
+    arms.forEach((group, armIdx) => {
+      group.forEach((s, i) => {
+        pushEntry(s, 0.10 + i * armStep, 2.30, smoothPeelToHome(makeArmPath(armIdx, s.homeX, s.homeY), s.homeX, s.homeY));
+      });
+    });
+    return queue;
+  }
+
+  // 4. SCISSOR_WATERFALL: 4-column straight vertical waterfall drop -> 90° outward wall snap + low-altitude twin X-scissor sweep
+  const makeWaterfall = (colX, side) => {
+    const raw = [];
+    for (let k = 0; k <= 14; k++) {
+      raw.push({ x: colX, y: -26 + (346 * k) / 14 });
+    }
+    const wallX = side < 0 ? 44 : LOGICAL_W - 44;
+    appendEntryCubic(
+      raw,
+      { x: colX, y: 320 },
+      { x: colX, y: 365 },
+      { x: wallX, y: 365 },
+      { x: wallX, y: 300 },
+      14
+    );
+    appendEntryCubic(
+      raw,
+      { x: wallX, y: 300 },
+      { x: wallX, y: 185 },
+      { x: wallX, y: 125 },
+      { x: wallX + (side < 0 ? 35 : -35), y: 95 },
+      12
+    );
+    return raw;
+  };
+  const makeScissor = (side) => {
+    const raw = [];
+    const sx = side < 0 ? -28 : LOGICAL_W + 28;
+    const farX = side < 0 ? LOGICAL_W - 46 : 46;
+    appendEntryCubic(
+      raw,
+      { x: sx, y: 458 },
+      { x: cx, y: 410 },
+      { x: farX, y: 365 },
+      { x: farX, y: 265 },
+      24
+    );
+    appendEntryCubic(
+      raw,
+      { x: farX, y: 265 },
+      { x: farX, y: 185 },
+      { x: farX - side * 55, y: 155 },
+      { x: cx + side * 65, y: 195 },
+      14
+    );
+    return raw;
+  };
+
+  const wfCols = [132, 204, 276, 348];
+  const wfBuckets = [[], [], [], []];
+  const scL = [];
+  const scR = [];
+  for (const s of regularSlots) {
+    if (s.type === 'DRONE' || s.rowIdx >= 3) {
+      if (s.homeX < cx) scL.push(s);
+      else scR.push(s);
+    } else {
+      let bestCol = 0;
+      let bestDist = Infinity;
+      for (let c = 0; c < wfCols.length; c++) {
+        const d = Math.abs(s.homeX - wfCols[c]);
+        if (d < bestDist) { bestDist = d; bestCol = c; }
+      }
+      wfBuckets[bestCol].push(s);
+    }
+  }
+  const maxWf = Math.max(1, ...wfBuckets.map(b => b.length));
+  const wfStep = Math.min(0.16, 0.96 / maxWf);
+  wfBuckets.forEach((list, cIdx) => {
+    const side = cIdx < 2 ? -1 : 1;
+    list.sort((a, b) => a.homeY - b.homeY);
+    list.forEach((s, i) => {
+      pushEntry(s, 0.08 + i * wfStep, 1.85, smoothPeelToHome(makeWaterfall(wfCols[cIdx], side), s.homeX, s.homeY));
+    });
+  });
+
+  scL.sort((a, b) => a.homeY - b.homeY || a.homeX - b.homeX);
+  scR.sort((a, b) => a.homeY - b.homeY || b.homeX - a.homeX);
+  const scStep = Math.min(0.13, 1.15 / Math.max(1, Math.max(scL.length, scR.length)));
+  scL.forEach((s, i) => pushEntry(s, 1.25 + i * scStep, 1.85, smoothPeelToHome(makeScissor(-1), s.homeX, s.homeY)));
+  scR.forEach((s, i) => pushEntry(s, 1.25 + i * scStep, 1.85, smoothPeelToHome(makeScissor(1), s.homeX, s.homeY)));
+  return queue;
 }
 
 function buildEntryPath(entryPattern, squad, homeX, homeY) {
@@ -972,20 +1409,25 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
     return;
   }
 
-  regularSlots.forEach((s, i) => {
-    const path = buildEntryPath(entryPattern, s.squad, s.homeX, s.homeY);
-    game.waveQueue.push({
-      delay: 0.20 + i * 0.09,
-      type: s.type,
-      homeX: s.homeX,
-      homeY: s.homeY,
-      rowIdx: s.rowIdx,
-      path,
-      pathDur: entryDur,
-      challenge: false,
-      challengeElite: false
+  if (CHOREO_ENTRY_PATTERNS.has(entryPattern)) {
+    const choreoItems = buildChoreoEntryQueue(entryPattern, regularSlots, entryDur);
+    game.waveQueue.push(...choreoItems);
+  } else {
+    regularSlots.forEach((s, i) => {
+      const path = buildEntryPath(entryPattern, s.squad, s.homeX, s.homeY);
+      game.waveQueue.push({
+        delay: 0.20 + i * 0.09,
+        type: s.type,
+        homeX: s.homeX,
+        homeY: s.homeY,
+        rowIdx: s.rowIdx,
+        path,
+        pathDur: entryDur,
+        challenge: false,
+        challengeElite: false
+      });
     });
-  });
+  }
 
   centoidSpawns.forEach((cs) => {
     game.waveQueue.push({
@@ -1584,6 +2026,12 @@ function getInitialDiveHold(type) {
   if (type === 'FLUX_ENFORCER' || type === 'NULL_ENFORCER' || type === 'PULSAR') {
     return 5.5 + Math.random() * 2.5;
   }
+  if (type === 'INTERCEPTOR') {
+    return 0.55 + Math.random() * 2.4;
+  }
+  if (type === 'DRONE') {
+    return 0.35 + Math.random() * 2.0;
+  }
   return 0;
 }
 
@@ -1634,72 +2082,83 @@ export function spawnEnemyFromItem(game, item) {
   const isPulsar = item.type === 'PULSAR';
   const isBotnet = item.type === 'BOTNET';
   const isPolymorph = item.type === 'POLYMORPH';
-  const isMaster = item.type === 'MASTER_FLUX_ENFORCER' || item.type === 'MASTER_NULL_ENFORCER';
+  const isMetamorph = item.type === 'METAMORPH';
+  const isMaster = item.type === 'MASTER_FLUX_ENFORCER' || item.type === 'MASTER_NULL_ENFORCER' || isMetamorph;
   const isElite = isMaster || item.type === 'FLUX_ENFORCER' || item.type === 'NULL_ENFORCER' || isPulsar || isPolymorph;
   const isChallengeElite = !!item.challengeElite;
   const isChallengeExtra = !!item.challengeExtra;
   const isChallengeGuard = !!item.challengeGuard;
 
-  // Master = 18 HP; Elite / Pulsar / Solo Polymorph = 6 HP; Botnet = 3 HP; V1 = 3 HP
-  const maxHp = isMaster
-    ? MASTER_ENFORCER_HP
-    : (isBotnet
-      ? BOTNET_HP
-      : (isPolymorph
-        ? POLYMORPH_HP
-        : (isPulsar
-          ? PULSAR_HP
-          : (isChallengeElite
-            ? ELITE_ENFORCER_HP * 2
-            : (isChallengeGuard
-              ? (item.type === 'INTERCEPTOR' ? 2 : 1)
-              : (isChallengeExtra
-                ? (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1))
-                : (item.challenge
-                  ? 1
-                  : (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1)))))))));
+  // Metamorph = 36 HP; Master Enforcer = 18 HP; Elite / Pulsar / Solo Polymorph = 6 HP; Botnet = 3 HP; V1 = 3 HP
+  const maxHp = isMetamorph
+    ? METAMORPH_HP
+    : (isMaster
+      ? MASTER_ENFORCER_HP
+      : (isBotnet
+        ? BOTNET_HP
+        : (isPolymorph
+          ? POLYMORPH_HP
+          : (isPulsar
+            ? PULSAR_HP
+            : (isChallengeElite
+              ? ELITE_ENFORCER_HP * 2
+              : (isChallengeGuard
+                ? (item.type === 'INTERCEPTOR' ? 2 : 1)
+                : (isChallengeExtra
+                  ? (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1))
+                  : (item.challenge
+                    ? 1
+                    : (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1))))))))));
 
-  const ptsForm = isMaster
-    ? (isChallengeElite ? 2500 : (item.type === 'MASTER_NULL_ENFORCER' ? 850 : 750))
-    : (isPolymorph
-      ? 420
-      : (isBotnet
-        ? 90
-        : (isPulsar
-          ? 380
-          : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
-            ? (isElite ? 900 : (isEnforcer ? 350 : 200))
-            : (item.challenge ? 100 : (
-              item.type === 'NULL_ENFORCER' ? 400 :
-              item.type === 'FLUX_ENFORCER' ? 350 :
-              item.type === 'V1_ENFORCER' ? 150 :
-              item.type === 'INTERCEPTOR' ? 80 : 50
-            ))))))));
-  const ptsDive = isMaster
-    ? (isChallengeElite ? 2500 : (item.type === 'MASTER_NULL_ENFORCER' ? 2000 : 1800))
-    : (isPolymorph
-      ? 900
-      : (isBotnet
-        ? 180
-        : (isPulsar
-          ? 950
-          : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
-            ? ptsForm
-            : (item.challenge ? 100 : (
-              item.type === 'NULL_ENFORCER' ? 1000 :
-              item.type === 'FLUX_ENFORCER' ? 900 :
-              item.type === 'V1_ENFORCER' ? 400 :
-              item.type === 'INTERCEPTOR' ? 160 : 100
-            ))))))));
+  const ptsForm = isMetamorph
+    ? 1600
+    : (isMaster
+      ? (isChallengeElite ? 2500 : (item.type === 'MASTER_NULL_ENFORCER' ? 850 : 750))
+      : (isPolymorph
+        ? 420
+        : (isBotnet
+          ? 90
+          : (isPulsar
+            ? 380
+            : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
+              ? (isElite ? 900 : (isEnforcer ? 350 : 200))
+              : (item.challenge ? 100 : (
+                item.type === 'NULL_ENFORCER' ? 400 :
+                item.type === 'FLUX_ENFORCER' ? 350 :
+                item.type === 'V1_ENFORCER' ? 150 :
+                item.type === 'INTERCEPTOR' ? 80 : 50
+              )))))))));
+  const ptsDive = isMetamorph
+    ? 2600
+    : (isMaster
+      ? (isChallengeElite ? 2500 : (item.type === 'MASTER_NULL_ENFORCER' ? 2000 : 1800))
+      : (isPolymorph
+        ? 900
+        : (isBotnet
+          ? 180
+          : (isPulsar
+            ? 950
+            : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
+              ? ptsForm
+              : (item.challenge ? 100 : (
+                item.type === 'NULL_ENFORCER' ? 1000 :
+                item.type === 'FLUX_ENFORCER' ? 900 :
+                item.type === 'V1_ENFORCER' ? 400 :
+                item.type === 'INTERCEPTOR' ? 160 : 100
+              )))))))));
 
   const startX = item.instant
     ? item.homeX
-    : ((isChallengeElite || isChallengeExtra || isChallengeGuard) ? item.startX : item.path[0].x);
+    : ((isChallengeElite || isChallengeExtra || isChallengeGuard)
+      ? item.startX
+      : (item.entryPoints && item.entryPoints.length > 0 ? item.entryPoints[0].x : item.path[0].x));
   const startY = item.instant
     ? item.homeY
     : (isChallengeElite
       ? item.raidLaneY
-      : ((isChallengeExtra || isChallengeGuard) ? item.startY : item.path[0].y));
+      : ((isChallengeExtra || isChallengeGuard)
+        ? item.startY
+        : (item.entryPoints && item.entryPoints.length > 0 ? item.entryPoints[0].y : item.path[0].y)));
 
   const initState = item.instant
     ? 'FORMATION'
@@ -1719,7 +2178,7 @@ export function spawnEnemyFromItem(game, item) {
     isChallengeElite,
     isChallengeExtra,
     isChallengeGuard,
-    hitRadius: isMaster ? 30 : (isPulsar ? 25 : (isElite ? 26 : (isEnforcer ? 20 : 16))),
+    hitRadius: isMetamorph ? 27 : (isMaster ? 30 : (isPulsar ? 25 : (isPolymorph ? 27 : (isElite ? 26 : (isEnforcer ? 20 : 16))))),
     maxHp,
     hp: maxHp,
     ptsForm,
@@ -1732,6 +2191,7 @@ export function spawnEnemyFromItem(game, item) {
     angle: 0,
     state: initState,
     path: item.path || null,
+    entryPoints: item.entryPoints || null,
     pathT: 0,
     pathDur: item.pathDur || (item.challenge ? 3.0 : 1.4),
     hitFlash: 0,
@@ -1776,6 +2236,10 @@ export function spawnEnemyFromItem(game, item) {
     guardClock: 0,
     guardBroken: false,
     masterDiveShotsFired: 0,
+    v1DiveShotFired: false,
+    attackCycles: 0,
+    lastLightAttackMode: null,
+    diveNoShoot: false,
     v1Synergy: null,
     speedBuffed: false,
     hpBuffed: false,
@@ -1792,10 +2256,23 @@ export function spawnEnemyFromItem(game, item) {
     blitzTrail: [],
     magnetPulseTimer: 0,
     infectDelayTimer: isPolymorph
-      ? (POLYMORPH_SPAWN_INFECT_MIN_DELAY + Math.random() * (POLYMORPH_SPAWN_INFECT_MAX_DELAY - POLYMORPH_SPAWN_INFECT_MIN_DELAY))
+      ? ((item.challenge || item.challengeElite || item.challengeExtra) ? 0.45 : POLYMORPH_FORMATION_INFECT_DELAY)
       : 0,
     infectedTimer: 0,
     infectedFireCooldown: 0,
+    metamorphShotTimer: isMetamorph ? METAMORPH_FIRE_INTERVAL * 0.72 : 0,
+    metamorphLockTelegraph: 0,
+    metamorphLockX: startX,
+    metamorphLockY: LOGICAL_H - 64,
+    dmgBySource: isMetamorph ? {} : null,
+    resistedPowerup: null,
+    adaptTriggered24: false,
+    absorbTriggered12: false,
+    absorbedType: null,
+    absorbedState: null,
+    regenRemaining: 0,
+    regenTickTimer: 0,
+    resistPopupCooldown: 0,
     extraPattern: item.extraPattern || null,
     extraData: item.extraData ? { ...item.extraData } : null
   });
@@ -1853,9 +2330,11 @@ export function spawnDirectEnemy(game, type, x, y) {
     challenge: false,
     challengeElite: false
   });
-  const col = type === 'POLYMORPH'
-    ? MIRAI_PALETTES.SOLO.hexPoly
-    : (type === 'BOTNET' ? MIRAI_PALETTES.SOLO.hexBot : COLORS.cyan);
+  const col = type === 'METAMORPH'
+    ? COLORS.metamorphGold
+    : (type === 'POLYMORPH'
+      ? MIRAI_PALETTES.SOLO.hexPoly
+      : (type === 'BOTNET' ? MIRAI_PALETTES.SOLO.hexBot : COLORS.cyan));
   game.spawnDeleteBurst(cx, cy, col, 10, 95);
 }
 
@@ -1865,7 +2344,8 @@ function isMasterEnemyType(type) {
     type === 'MASTER_NULL_ENFORCER' ||
     type === 'CENTOPHAGE' ||
     type === 'MIRAI_LEGION_OFFENSE' ||
-    type === 'MIRAI_LEGION_DEFENSE'
+    type === 'MIRAI_LEGION_DEFENSE' ||
+    type === 'METAMORPH'
   );
 }
 
@@ -2030,6 +2510,8 @@ function assignDivePattern(game, diver, forcedPattern = null, flankOffset = 0) {
   }
   diver.state = 'DIVING';
   diver.diveT = 0;
+  diver.v1DiveShotFired = false;
+  diver.diveNoShoot = false;
   diver.feintSnapped = false;
   diver.feintSnapT = 0.44;
   diver.feintSubCurve = null;
@@ -2102,6 +2584,20 @@ function assignDivePattern(game, diver, forcedPattern = null, flankOffset = 0) {
   }
 }
 
+function pickVariedLightAttackMode(lastMode) {
+  // Varied unpredictable mix: Shoot-Only (no dive), Dive-Only (no shoot), Dive+Shoot.
+  // Down-weights repeating the exact previous mode so re-entries never feel repetitive!
+  const modes = ['SHOOT_ONLY', 'DIVE_ONLY', 'DIVE_SHOOT'];
+  const weights = modes.map(m => (m === lastMode ? 0.5 : 1.25));
+  const total = weights.reduce((a, b) => a + b, 0);
+  let r = Math.random() * total;
+  for (let i = 0; i < modes.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return modes[i];
+  }
+  return modes[2];
+}
+
 export function launchFormationDiver(game) {
   const effSec = game.getEffectiveSector ? game.getEffectiveSector() : game.sector;
   const ready = game.enemies.filter(
@@ -2109,13 +2605,21 @@ export function launchFormationDiver(game) {
       (e.diveReadyTimer || 0) <= 0 &&
       e.type !== 'BOTNET' &&
       e.type !== 'POLYMORPH' &&
+      !(e.type === 'METAMORPH' && (
+        !e.absorbedType ||
+        e.absorbedType === 'POLYMORPH' ||
+        e.absorbedType === 'MIRAI_LEGION' ||
+        e.absorbedType === 'ALPHA_CENTOID' ||
+        e.absorbedType === 'CENTOPHAGE'
+      )) &&
       !isEnemyInfected(game, e)
   );
-  if (ready.length === 0) return;
+  if (ready.length === 0) return { launched: 0, reenteredLightActed: false, skippedReentry: false };
 
   const activeDivers = game.enemies.filter(e => e.state === 'DIVING').length;
-  const maxDivers = Math.min(7, 2 + Math.floor((effSec + 1) / 2));
-  if (activeDivers >= maxDivers) return;
+  // Tighter fair cap so large waves never dump 6-7 divers into the dodge zone at once!
+  const maxDivers = Math.min(4, 2 + Math.floor(effSec / 3));
+  if (activeDivers >= maxDivers) return { launched: 0, reenteredLightActed: false, skippedReentry: false };
 
   // Slightly higher occasional abduction chance when a V1 Enforcer is ready in formation
   if (
@@ -2123,6 +2627,7 @@ export function launchFormationDiver(game) {
     !game.capturedFighter &&
     !game.activeBeamBoss &&
     game.player.alive &&
+    game.player.invulnTimer <= 0 &&
     game.sectorTractorCount < TRACTOR_MAX_PER_SECTOR &&
     game.tractorTimer <= 6.0 &&
     Math.random() < 0.08
@@ -2134,31 +2639,88 @@ export function launchFormationDiver(game) {
       game.sectorTractorCount++;
       game.postChallengeAbductionPending = false;
       game.tractorTimer = TRACTOR_INTERVAL + Math.random() * 6.0;
-      return;
+      return { launched: 1, reenteredLightActed: false, skippedReentry: false };
     }
   }
 
-  // Coordinated multi-fighter squadron / pincer dives grow more frequent as sectors advance
-  const squadChance = clamp(0.32 + effSec * 0.06, 0.35, 0.78);
-  const desiredCount = (Math.random() < squadChance && ready.length >= 2)
-    ? (effSec >= 3 && Math.random() < 0.38 && ready.length >= 3 ? 3 : 2)
-    : 1;
-  const launchCount = Math.min(desiredCount, maxDivers - activeDivers, ready.length);
+  const isLightUnit = (e) => e.type === 'DRONE' || e.type === 'INTERCEPTOR';
+  const activeLightDivers = game.enemies.filter(e => e.state === 'DIVING' && isLightUnit(e)).length;
+  const hasFreshLight = ready.some(e => isLightUnit(e) && (e.attackCycles || 0) === 0);
+  // Strict concurrent Drone + Interceptor cap: max 2 (or 3 during fresh wave Sec 4+; max 2 once re-entered!)
+  const maxLightDivers = hasFreshLight ? (effSec >= 4 ? 3 : 2) : 2;
 
-  const chosen = [];
-  const pool = [...ready];
-  for (let k = 0; k < launchCount; k++) {
-    const idx = Math.floor(Math.random() * pool.length);
-    chosen.push(pool.splice(idx, 1)[0]);
+  const eligible = ready.filter((e) => {
+    if (isLightUnit(e) && activeLightDivers >= maxLightDivers) return false;
+    return true;
+  });
+  if (eligible.length === 0) return { launched: 0, reenteredLightActed: false, skippedReentry: false };
+
+  // Pick a lead attacker first so re-entry 50% rate cut applies to the LAUNCH EVENT itself (not defeated by big swarms!)
+  const lead = eligible[Math.floor(Math.random() * eligible.length)];
+  const leadIsReenteredLight = isLightUnit(lead) && (lead.attackCycles || 0) >= 1;
+
+  if (leadIsReenteredLight) {
+    // True ~50% lower dive/attack rate after initial attack regardless of how many Drones/Interceptors are alive!
+    if (Math.random() < 0.50) {
+      return { launched: 0, reenteredLightActed: true, skippedReentry: true };
+    }
+
+    const mode = pickVariedLightAttackMode(lead.lastLightAttackMode);
+    lead.lastLightAttackMode = mode;
+
+    if (mode === 'SHOOT_ONLY') {
+      // Mode 1: Shoot from formation WITHOUT diving!
+      if (!(lead.fireDisabledTimer > 0) && game.player.alive) {
+        const spd = Math.min(420, 260 + effSec * 10);
+        fireAimedBullet(game, lead.x, lead.y + 12, spd, COLORS.amber, (Math.random() - 0.5) * 0.14, 0.25);
+      }
+      lead.attackCycles = (lead.attackCycles || 0) + 1;
+      lead.diveReadyTimer = 3.2 + Math.random() * 6.8;
+      return { launched: 1, reenteredLightActed: true, skippedReentry: false };
+    }
+
+    // Re-entered Drones/Interceptors always launch 1 at a time (never synchronized swarms!)
+    assignDivePattern(game, lead, null, 0);
+    if (mode === 'DIVE_ONLY') {
+      // Mode 2: Dive WITHOUT shooting!
+      lead.diveNoShoot = true;
+    } else {
+      // Mode 3: Dive + Shoot (1 unpredictable shot timing along the dive!)
+      lead.diveNoShoot = false;
+      lead.shotCooldown = 0.44 + Math.random() * 0.56;
+    }
+    return { launched: 1, reenteredLightActed: true, skippedReentry: false };
   }
 
-  // Either synchronized pincer pair or mixed unpredictable patterns
+  // Fresh wave units / Enforcers: launch 1 by default; allow a clean 2-ship pincer ONLY when no light divers are mid-dive!
+  const chosen = [lead];
+  const allowPair =
+    activeDivers + 2 <= maxDivers &&
+    (!isLightUnit(lead) || (activeLightDivers === 0 && maxLightDivers >= 2));
+  const pairChance = effSec >= 4 ? 0.34 : 0.22;
+
+  if (allowPair && Math.random() < pairChance) {
+    const partnerPool = eligible.filter(
+      e => e !== lead && !(isLightUnit(e) && (e.attackCycles || 0) >= 1)
+    );
+    if (partnerPool.length > 0) {
+      chosen.push(partnerPool[Math.floor(Math.random() * partnerPool.length)]);
+    }
+  }
+
   const syncPincer = chosen.length >= 2 && Math.random() < 0.55;
+  let leadPattern = null;
   chosen.forEach((diver, idx) => {
-    const flankOffset = syncPincer ? (idx === 0 ? -56 : (idx === 1 ? 56 : 0)) : 0;
-    const forced = syncPincer && idx > 0 ? chosen[0].divePattern : null;
+    const flankOffset = syncPincer ? (idx === 0 ? -56 : 56) : 0;
+    const forced = syncPincer && leadPattern ? leadPattern : null;
     assignDivePattern(game, diver, forced, flankOffset);
+    if (!leadPattern) leadPattern = diver.divePattern;
+    if (isLightUnit(diver)) {
+      diver.lastLightAttackMode = 'DIVE_SHOOT';
+      diver.shotCooldown = 0.38 + Math.random() * 0.34;
+    }
   });
+  return { launched: chosen.length, reenteredLightActed: false, skippedReentry: false };
 }
 
 export function updateSectorPhase(game, dt) {
@@ -2355,6 +2917,22 @@ export function updateSectorPhase(game, dt) {
           } else if (ms.type === 'MIRAI_LEGION_OFFENSE' || ms.type === 'MIRAI_LEGION_DEFENSE') {
             const arch = ms.type === 'MIRAI_LEGION_DEFENSE' ? 'DEFENSE' : 'OFFENSE';
             spawnMiraiLegion(game, arch, LOGICAL_W * 0.5, 148, { instant: false, challenge: false });
+          } else if (ms.type === 'METAMORPH') {
+            const fromLeft = Math.random() < 0.5;
+            const hx = clamp(104 + Math.random() * (LOGICAL_W - 208), 96, LOGICAL_W - 96);
+            const hy = 104 + Math.random() * 68;
+            const path = buildEntryPath(fromLeft ? 'CROSS' : 'TOP_DROP', fromLeft ? 0 : 1, hx, hy);
+            spawnEnemyFromItem(game, {
+              type: 'METAMORPH',
+              homeX: hx,
+              homeY: hy,
+              rowIdx: 0,
+              path,
+              pathDur: 1.3,
+              challenge: false,
+              challengeElite: false
+            });
+            game.spawnPopup(hx, hy - 26, 'METAMORPH INBOUND!', COLORS.metamorphGold, 1.4);
           }
         }
       }
@@ -2401,57 +2979,109 @@ export function updateSectorPhase(game, dt) {
     // In Sandbox IDLE mode, enemies hold formation & sway rhythm without diving, firing, beaming, or launching wings!
     if (game.sandboxIdle) return;
 
-    // Aggressive, variable diving scheduler
+    // Fair, staggered diving scheduler (prevents big swarms diving nonstop & visibly halves post-reentry cadence!)
     game.diveTimer -= dt;
     if (game.diveTimer <= 0) {
-      launchFormationDiver(game);
-      const baseGap = Math.max(0.52, 1.48 - effSec * 0.08);
-      game.diveTimer = baseGap * (0.78 + Math.random() * 0.44);
+      const diveRes = launchFormationDiver(game) || { launched: 0, reenteredLightActed: false, skippedReentry: false };
+      const baseGap = Math.max(0.95, 1.65 - effSec * 0.075);
+      const lightPool = game.enemies.filter(e => e.type === 'DRONE' || e.type === 'INTERCEPTOR');
+      const allLightsReentered = lightPool.length > 0 && lightPool.every(e => (e.attackCycles || 0) >= 1);
+      const activeLightNow = lightPool.filter(e => e.state === 'DIVING').length;
+
+      if (allLightsReentered || diveRes.reenteredLightActed) {
+        // ~50% slower, wide unpredictable gaps once Drones & Interceptors are re-entering!
+        game.diveTimer = baseGap * (1.55 + Math.random() * 1.40);
+      } else {
+        game.diveTimer = baseGap * (0.85 + Math.random() * 0.50);
+      }
+      if (activeLightNow >= 2) {
+        game.diveTimer += 0.70;
+      }
     }
 
-    // Formation skirmish fire so stationary players stay under pressure
+    // Formation skirmish fire (throttled when multiple divers are already mid-dive so dodging stays fair!)
     game.formationShotTimer -= dt;
     if (game.formationShotTimer <= 0 && game.player.alive) {
-      const shooters = game.enemies.filter(
-        e => e.state === 'FORMATION' &&
-          !(e.fireDisabledTimer > 0) &&
-          !isEnemyInfected(game, e) &&
-          (e.type === 'INTERCEPTOR' || e.isEnforcer)
-      );
-      if (shooters.length > 0) {
-        let s = shooters[Math.floor(Math.random() * shooters.length)];
-        // Advanced V1 Enforcers fire bullets less often than normal tiers
-        if (s.type === 'V1_ENFORCER' && Math.random() < 0.55) {
-          const nonV1 = shooters.filter(cand => cand.type !== 'V1_ENFORCER');
-          s = nonV1.length > 0 ? nonV1[Math.floor(Math.random() * nonV1.length)] : null;
-        }
-        if (s) {
-          const spd = Math.min(430, 265 + effSec * 11);
-          const col = (s.type === 'NULL_ENFORCER' || s.type === 'MASTER_NULL_ENFORCER')
-            ? COLORS.nullRed
-            : ((s.type === 'FLUX_ENFORCER' || s.type === 'MASTER_FLUX_ENFORCER') ? COLORS.cyan : COLORS.amber);
-          fireAimedBullet(game, s.x, s.y + 12, spd, col, (Math.random() - 0.5) * 0.14, 0.35);
-          if (s.isElite) {
-            s.shotCooldown = Math.max(0.95, 1.55 - effSec * 0.045);
+      const activeDiversNow = game.enemies.filter(e => e.state === 'DIVING').length;
+      if (activeDiversNow < 2) {
+        const shooters = game.enemies.filter(
+          e => e.state === 'FORMATION' &&
+            !(e.fireDisabledTimer > 0) &&
+            !isEnemyInfected(game, e) &&
+            (e.type === 'INTERCEPTOR' || e.isEnforcer)
+        );
+        if (shooters.length > 0) {
+          let s = shooters[Math.floor(Math.random() * shooters.length)];
+          // Advanced V1 Enforcers fire bullets less often than normal tiers
+          if (s.type === 'V1_ENFORCER' && Math.random() < 0.55) {
+            const nonV1 = shooters.filter(cand => cand.type !== 'V1_ENFORCER');
+            s = nonV1.length > 0 ? nonV1[Math.floor(Math.random() * nonV1.length)] : null;
+          }
+          // Re-entered Interceptors reduce formation attack rate by ~50%
+          if (s && s.type === 'INTERCEPTOR' && (s.attackCycles || 0) >= 1 && Math.random() < 0.50) {
+            s = null;
+          }
+          if (s) {
+            const spd = Math.min(430, 265 + effSec * 11);
+            const col = (s.type === 'NULL_ENFORCER' || s.type === 'MASTER_NULL_ENFORCER')
+              ? COLORS.nullRed
+              : ((s.type === 'FLUX_ENFORCER' || s.type === 'MASTER_FLUX_ENFORCER') ? COLORS.cyan : COLORS.amber);
+            fireAimedBullet(game, s.x, s.y + 12, spd, col, (Math.random() - 0.5) * 0.14, 0.35);
+            if (s.isElite) {
+              s.shotCooldown = Math.max(0.95, 1.55 - effSec * 0.045);
+            }
           }
         }
       }
-      game.formationShotTimer = Math.max(0.85, 2.2 - effSec * 0.1) * (0.75 + Math.random() * 0.5);
+      game.formationShotTimer = Math.max(1.35, 2.5 - effSec * 0.09) * (0.80 + Math.random() * 0.55);
     }
 
-    // Tractor Beam scheduler: V1 Enforcers + 10%/wave Elite Enforcer (non-Master, max 1/wave) abduction!
+    // Deferred Master Enforcer 10% Abduction: if another Enforcer decided to abduct AND the Master's
+    // 10% roll landed, wait until the player spawns in again and invincibility blinking stops!
+    if (
+      game.waveMasterAbductionQueued &&
+      !game.waveMasterAbductionUsed &&
+      game.masterAbductionWaitRespawn &&
+      !game.activeBeamBoss &&
+      game.player.alive &&
+      !game.player.capturedById &&
+      game.player.invulnTimer <= 0 &&
+      !game.player.dual
+    ) {
+      const masterBeamCandidates = game.enemies.filter(
+        e => e.isMaster && e.isEnforcer && e.state === 'FORMATION' && !e.hasCapturedShip && !isEnemyInfected(game, e) && !(e.fireDisabledTimer > 0)
+      );
+      if (masterBeamCandidates.length > 0) {
+        const chosenMaster = masterBeamCandidates[Math.floor(Math.random() * masterBeamCandidates.length)];
+        startEnforcerBeam(game, chosenMaster);
+        game.waveMasterAbductionUsed = true;
+        game.waveMasterAbductionQueued = false;
+        game.masterAbductionWaitRespawn = false;
+        game.masterAbductionSawDeath = false;
+        game.tractorTimer = TRACTOR_INTERVAL + Math.random() * 6.0;
+      }
+    }
+
+    // Tractor Beam scheduler: V1 Enforcers + 10%/wave Elite Enforcer + 10%/wave Master Enforcer abduction!
     if (
       !game.player.dual &&
       !game.capturedFighter &&
       !game.activeBeamBoss &&
-      game.player.alive
+      game.player.alive &&
+      game.player.invulnTimer <= 0
     ) {
       game.tractorTimer -= dt;
       if (game.tractorTimer <= 0) {
-        // Check queued 10% per-wave Elite Enforcer abduction first (strictly non-Masters, max 1 per wave)
+        // 1) Check queued 10% per-wave Elite Enforcer abduction (non-Masters, max 1 per wave)
         const eliteBeamCandidates = (game.waveEliteAbductionQueued && !game.waveEliteAbductionUsed)
           ? game.enemies.filter(
               e => (e.type === 'FLUX_ENFORCER' || e.type === 'NULL_ENFORCER') && e.state === 'FORMATION' && !e.hasCapturedShip && !isEnemyInfected(game, e) && !(e.fireDisabledTimer > 0)
+            )
+          : [];
+        // 2) Check queued 10% per-wave Master Enforcer abduction (when not deferred behind another abducting Enforcer)
+        const masterBeamCandidates = (game.waveMasterAbductionQueued && !game.waveMasterAbductionUsed && !game.masterAbductionWaitRespawn)
+          ? game.enemies.filter(
+              e => e.isMaster && e.isEnforcer && e.state === 'FORMATION' && !e.hasCapturedShip && !isEnemyInfected(game, e) && !(e.fireDisabledTimer > 0)
             )
           : [];
 
@@ -2460,6 +3090,12 @@ export function updateSectorPhase(game, dt) {
           startEnforcerBeam(game, chosenElite);
           game.waveEliteAbductionUsed = true;
           game.waveEliteAbductionQueued = false;
+          game.tractorTimer = TRACTOR_INTERVAL + Math.random() * 6.0;
+        } else if (masterBeamCandidates.length > 0) {
+          const chosenMaster = masterBeamCandidates[Math.floor(Math.random() * masterBeamCandidates.length)];
+          startEnforcerBeam(game, chosenMaster);
+          game.waveMasterAbductionUsed = true;
+          game.waveMasterAbductionQueued = false;
           game.tractorTimer = TRACTOR_INTERVAL + Math.random() * 6.0;
         } else if (game.sectorTractorCount < TRACTOR_MAX_PER_SECTOR) {
           const beamCandidates = game.enemies.filter(
@@ -2478,10 +3114,13 @@ export function updateSectorPhase(game, dt) {
       }
     }
 
-    // Elite & Master Enforcer Wing scheduler (strictly Enforcers — Pulsars never launch Enforcer Wings!)
-    const elitesInForm = game.enemies.filter(
-      e => e.isElite && e.isEnforcer && e.state === 'FORMATION' && !(e.fireDisabledTimer > 0) && !isEnemyInfected(game, e)
-    );
+    // Elite & Master Enforcer Wing scheduler (includes Metamorph when it absorbs an Elite/Master Enforcer!)
+    const elitesInForm = game.enemies.filter((e) => {
+      if (e.state !== 'FORMATION' || (e.fireDisabledTimer > 0) || isEnemyInfected(game, e)) return false;
+      if (e.isElite && e.isEnforcer) return true;
+      if (e.type === 'METAMORPH' && e.absorbedType && e.absorbedType.endsWith('_ENFORCER')) return true;
+      return false;
+    });
     if (elitesInForm.length > 0) {
       game.wingLaunchTimer -= dt;
       if (game.wingLaunchTimer <= 0) {
@@ -2543,6 +3182,77 @@ function checkV1SynergyShift(game, e) {
   }
 }
 
+const METAMORPH_ABSORB_POOL = [
+  { type: 'FLUX_ENFORCER', label: 'FLUX ENFORCER', color: COLORS.cyan },
+  { type: 'NULL_ENFORCER', label: 'NULL ENFORCER', color: COLORS.nullRed },
+  { type: 'PULSAR', label: 'PULSAR', color: COLORS.yellow },
+  { type: 'ALPHA_CENTOID', label: 'SUPER CENTOID', color: COLORS.alphaPink },
+  { type: 'POLYMORPH', label: 'POLYMORPH', color: MIRAI_PALETTES.SOLO.hexPoly },
+  { type: 'MASTER_FLUX_ENFORCER', label: 'MASTER FLUX', color: COLORS.cyan },
+  { type: 'MASTER_NULL_ENFORCER', label: 'MASTER NULL', color: COLORS.nullRed },
+  { type: 'CENTOPHAGE', label: 'CENTOPHAGE', color: COLORS.centophageAcid },
+  { type: 'MIRAI_LEGION', label: 'MIRAI LEGION', color: MIRAI_PALETTES.OFFENSE.hexPoly }
+];
+
+function triggerMetamorphAbsorbAndRegen(game, e) {
+  const chosen = METAMORPH_ABSORB_POOL[Math.floor(Math.random() * METAMORPH_ABSORB_POOL.length)];
+  e.absorbedType = chosen.type;
+  e.absorbedColor = chosen.color;
+  e.absorbedLabel = chosen.label;
+  e.regenRemaining = METAMORPH_REGEN_TOTAL;
+  e.regenTickTimer = METAMORPH_REGEN_INTERVAL;
+  e.diveReadyTimer = 1.2;
+
+  if (chosen.type === 'ALPHA_CENTOID' || chosen.type === 'CENTOPHAGE') {
+    const isPhage = chosen.type === 'CENTOPHAGE';
+    e.state = 'METAMORPH_CENTOID';
+    e.absorbedState = {
+      isCentophageCopy: isPhage,
+      speed: isPhage ? Math.round(158 * CENTOPHAGE_SPEED_MULT) : 158,
+      axis: 'H',
+      dirX: e.x < LOGICAL_W * 0.5 ? 1 : -1,
+      dirY: 1,
+      corridorDistLeft: isPhage ? 95 : 120,
+      swoopTimer: isPhage ? 2.4 : 99,
+      swoopDur: 0
+    };
+  } else if (chosen.type === 'MIRAI_LEGION') {
+    e.state = 'METAMORPH_LEGION';
+    e.infectDelayTimer = 0.85;
+    e.botnetFireTimer = 1.05;
+    e.botnetLaunchCursor = 0;
+    e.absorbedState = {
+      baseX: clamp(e.x, 108, LOGICAL_W - 108),
+      baseY: clamp(e.y, 102, 230),
+      swayClock: 0,
+      swayDir: Math.random() < 0.5 ? 1 : -1
+    };
+  } else if (chosen.type === 'POLYMORPH') {
+    e.infectDelayTimer = 0.85;
+    e.botnetFireTimer = POLYMORPH_BOTNET_FIRE_INTERVAL;
+    e.botnetLaunchCursor = 0;
+    e.absorbedState = { isPolyCopy: true };
+  } else if (chosen.type === 'PULSAR') {
+    e.pulsarTimer = 1.2;
+    e.absorbedState = { isPulsarCopy: true };
+  } else {
+    // Elite or Master Flux / Null Enforcer
+    e.absorbedState = {
+      isEnforcerCopy: true,
+      isNull: chosen.type.includes('NULL'),
+      isMasterCopy: chosen.type.startsWith('MASTER_'),
+      wingTimer: 1.4
+    };
+  }
+
+  game.synth.playMetamorphAbsorb();
+  game.shake = Math.max(game.shake, 0.24);
+  game.spawnDeleteBurst(e.x, e.y, chosen.color, 22, 195);
+  game.spawnDeleteBurst(e.x, e.y, COLORS.metamorphGold, 12, 145);
+  game.spawnPopup(e.x, Math.max(48, e.y - 42), `ABSORBED ${chosen.label}!`, chosen.color, 1.65);
+  game.spawnPopup(e.x, Math.max(64, e.y - 24), `+${METAMORPH_REGEN_TOTAL} HP REGEN!`, COLORS.emerald, 1.45);
+}
+
 export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white, quiet = false, opts = null) {
   const e = game.enemies[idx];
   if (!e) return;
@@ -2558,7 +3268,7 @@ export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white,
     return;
   }
 
-  // Zero-Day 11.0s Damage Bonus: 1.3x damage to infected enemies across ALL active power-ups & player shots!
+  // Zero-Day 16.0s Damage Bonus: 1.5x damage to infected enemies across ALL active power-ups & player shots!
   if (
     game.zeroDayState &&
     game.zeroDayState.phase === 'BONUS' &&
@@ -2567,6 +3277,18 @@ export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white,
     !(opts && opts.fromVirusBullet)
   ) {
     dmg *= ZERO_DAY_BONUS_DMG_MULT;
+  }
+
+  // Metamorph 24 HP Resistance (-75% damage from the power-up that dealt the most damage to it!)
+  const dmgSource = (opts && opts.source) || (opts && opts.fromVirusBullet ? 'PAYLOAD' : 'STANDARD');
+  let resistedHit = false;
+  if (e.type === 'METAMORPH') {
+    if (e.resistedPowerup && dmgSource === e.resistedPowerup) {
+      dmg *= METAMORPH_RESIST_MULT;
+      resistedHit = true;
+    }
+    if (!e.dmgBySource) e.dmgBySource = {};
+    e.dmgBySource[dmgSource] = (e.dmgBySource[dmgSource] || 0) + dmg;
   }
 
   // Botnets being shot out from Offense Mirai Legions can be one-shot by any player attack!
@@ -2592,12 +3314,44 @@ export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white,
   e.hp -= dmg;
   e.hitFlash = 0.12;
   if (e.hp <= 0.001) {
-    destroyEnemy(game, idx, true);
+    destroyEnemy(game, idx, true, opts);
   } else {
     checkV1SynergyShift(game, e);
+
+    // Metamorph Phase Thresholds: 24 HP -> 75% Resistance; 12 HP -> Absorb random Elite/Master + 12 HP Regen!
+    if (e.type === 'METAMORPH') {
+      if (!e.adaptTriggered24 && e.hp <= METAMORPH_ADAPT_HP + 0.001) {
+        e.adaptTriggered24 = true;
+        const pwrKeys = ['CYAN', 'RED', 'PURPLE', 'YELLOW', 'CLONE', 'PLASMA', 'PAYLOAD', 'BEACON'];
+        let bestSrc = null;
+        let bestDmg = 0;
+        for (const k of pwrKeys) {
+          const val = (e.dmgBySource && e.dmgBySource[k]) || 0;
+          if (val > bestDmg) {
+            bestDmg = val;
+            bestSrc = k;
+          }
+        }
+        if (!bestSrc) bestSrc = 'STANDARD';
+        e.resistedPowerup = bestSrc;
+        const resistLabel = bestSrc === 'STANDARD' ? 'PULSE' : getPowerupDisplayName(bestSrc, true);
+        game.synth.playMetamorphAdapt();
+        game.spawnDeleteBurst(e.x, e.y, COLORS.metamorphGold, 16, 165);
+        game.spawnPopup(e.x, Math.max(46, e.y - 38), `ADAPTED: -75% ${resistLabel}!`, COLORS.metamorphGold, 1.55);
+      }
+      if (!e.absorbTriggered12 && e.hp <= METAMORPH_ABSORB_HP + 0.001) {
+        e.absorbTriggered12 = true;
+        triggerMetamorphAbsorbAndRegen(game, e);
+      }
+    }
+
+    if (resistedHit && !quiet && (e.resistPopupCooldown || 0) <= 0) {
+      e.resistPopupCooldown = 0.9;
+      game.spawnPopup(hitX, hitY - 18, 'RESIST -75%', COLORS.metamorphGold, 0.78);
+    }
     if (!quiet) {
       game.synth.playArmorPing();
-      game.spawnDeleteBurst(hitX, hitY, sparkCol, 4, 85);
+      game.spawnDeleteBurst(hitX, hitY, resistedHit ? COLORS.metamorphGold : sparkCol, 4, 85);
     }
   }
 }
@@ -2608,14 +3362,17 @@ export function destroyEnemy(game, idx, scored = true, opts = null) {
 
   // Centoid / Alpha Centoid segments handle headshot insta-delete & max-2 body splits!
   if (e.isCentoid) {
-    handleCentoidSegmentDestroyed(game, e, idx, scored);
+    handleCentoidSegmentDestroyed(game, e, idx, scored, opts);
     return;
   }
 
+  const wasInfected = isEnemyInfected(game, e);
+  const killedByUser = scored && !(opts && opts.fromVirusBullet) && !(opts && opts.chainKilled);
+
   handleEnforcerDestroyed(game, e);
 
-  // Pulsar explodes on death into 3-4 omnidirectional downward-trailing spark lines!
-  if (e.type === 'PULSAR') {
+  // Pulsar (or Metamorph mimicking Pulsar!) explodes on death into 3-4 omnidirectional downward-trailing spark lines!
+  if (e.type === 'PULSAR' || (e.type === 'METAMORPH' && e.absorbedType === 'PULSAR')) {
     spawnPulsarDeathSparks(game, e.x, e.y);
   }
 
@@ -2664,15 +3421,17 @@ export function destroyEnemy(game, idx, scored = true, opts = null) {
     : (e.miraiArchetype === 'DEFENSE' ? MIRAI_PALETTES.DEFENSE : MIRAI_PALETTES.SOLO);
   const col = (e.type === 'NULL_ENFORCER' || e.type === 'MASTER_NULL_ENFORCER') ? COLORS.nullRed
     : ((e.type === 'FLUX_ENFORCER' || e.type === 'MASTER_FLUX_ENFORCER') ? COLORS.cyan
-      : (e.type === 'PULSAR'
-        ? COLORS.yellow
-        : (e.type === 'POLYMORPH'
-          ? miraiPal.hexPoly
-          : (e.type === 'BOTNET'
-            ? miraiPal.hexBot
-            : (e.type === 'V1_ENFORCER'
-              ? (e.v1Synergy === 'FLUX' ? COLORS.cyan : (e.v1Synergy === 'NULL' ? COLORS.nullRed : COLORS.v1Orange))
-              : (e.type === 'INTERCEPTOR' ? COLORS.gold : COLORS.cyan))))));
+      : (e.type === 'METAMORPH'
+        ? (e.absorbedColor || COLORS.metamorphGold)
+        : (e.type === 'PULSAR'
+          ? COLORS.yellow
+          : (e.type === 'POLYMORPH'
+            ? miraiPal.hexPoly
+            : (e.type === 'BOTNET'
+              ? miraiPal.hexBot
+              : (e.type === 'V1_ENFORCER'
+                ? (e.v1Synergy === 'FLUX' ? COLORS.cyan : (e.v1Synergy === 'NULL' ? COLORS.nullRed : COLORS.v1Orange))
+                : (e.type === 'INTERCEPTOR' ? COLORS.gold : COLORS.cyan)))))));
 
   game.spawnDeleteBurst(e.x, e.y, col, e.isMaster ? 38 : (e.isElite ? 28 : 16), e.isMaster ? 250 : (e.isElite ? 220 : 165));
   game.synth.playDeleteBurst(e.isElite || e.isEnforcer);
@@ -2711,9 +3470,13 @@ export function destroyEnemy(game, idx, scored = true, opts = null) {
     }
   }
 
-  // Remove target BEFORE chain-deleting Mirai Legion Botnets so array indices stay valid!
+  // Remove target BEFORE chain-deleting Mirai Legion Botnets or triggering infected death AoE!
   const rmIdx = game.enemies.indexOf(e);
   if (rmIdx >= 0) game.enemies.splice(rmIdx, 1);
+
+  if (wasInfected && killedByUser) {
+    triggerInfectedDeathGlitchExplosion(game, e.x, e.y);
+  }
 
   handleMiraiEnemyDestroyed(game, e, !(opts && opts.chainKilled), destroyEnemy);
 }
@@ -3009,7 +3772,7 @@ export function updateEnemies(game, dt) {
   // Snapshot-safe iteration: Death Cross Lightning inside damagePlayer() can one-shot
   // and splice multiple enemies out of game.enemies during the same frame!
   const removeEnemyRef = (target) => {
-    if (target && target.type === 'POLYMORPH' && !target.miraiLegionId) {
+    if (target && ((target.type === 'POLYMORPH' && !target.miraiLegionId) || target.type === 'METAMORPH')) {
       releaseSoloPolymorphBotnets(game, target, true);
     }
     const rmIdx = game.enemies.indexOf(target);
@@ -3022,6 +3785,7 @@ export function updateEnemies(game, dt) {
     if (e.surgePulse > 0) e.surgePulse = Math.max(0, e.surgePulse - dt);
     if (e.fireDisabledTimer > 0) e.fireDisabledTimer = Math.max(0, e.fireDisabledTimer - dt);
     if (e.repelGrace > 0) e.repelGrace = Math.max(0, e.repelGrace - dt);
+    if (e.resistPopupCooldown > 0) e.resistPopupCooldown = Math.max(0, e.resistPopupCooldown - dt);
     const spdMult = e.speedBuffed ? 1.3 : 1.0;
 
     if (e.isCentoid) {
@@ -3045,7 +3809,7 @@ export function updateEnemies(game, dt) {
         if (isLightningShieldActive(game)) {
           repelEnemyWithLightning(game, e);
         } else if (p.invulnTimer <= 0 && !isPlasmaShieldActive(game)) {
-          game.damagePlayer();
+          game.damagePlayer(e.x, e.y);
         }
       }
       continue;
@@ -3064,28 +3828,201 @@ export function updateEnemies(game, dt) {
       }
     }
 
-    // Pulsar 3.0s leaf-falling electro ball attacks
-    if (e.type === 'PULSAR') {
+    // Pulsar (or Metamorph mimicking Pulsar!) 3.0s leaf-falling electro ball attacks
+    if (e.type === 'PULSAR' || (e.type === 'METAMORPH' && e.absorbedType === 'PULSAR')) {
       updatePulsarAttacks(game, e, dt);
+    }
+
+    // Metamorph 12 HP Regeneration (+1 HP every 0.5s) + 3.0s High-Speed Lock-On Bullet + Absorbed Enforcer Wings!
+    if (e.type === 'METAMORPH') {
+      if ((e.regenRemaining || 0) > 0 && !game.sandboxIdle) {
+        e.regenTickTimer = (e.regenTickTimer !== undefined ? e.regenTickTimer : METAMORPH_REGEN_INTERVAL) - dt;
+        if (e.regenTickTimer <= 0) {
+          e.regenTickTimer += METAMORPH_REGEN_INTERVAL;
+          e.regenRemaining = Math.max(0, e.regenRemaining - 1);
+          if (e.hp < e.maxHp) {
+            e.hp = Math.min(e.maxHp, e.hp + 1);
+            game.spawnDeleteBurst(e.x, e.y, COLORS.emerald, 4, 72);
+            if (game.synth && game.synth.playMetamorphRegen) game.synth.playMetamorphRegen();
+          }
+        }
+      }
+
+      if (
+        !game.sandboxIdle &&
+        !infected &&
+        !(e.fireDisabledTimer > 0) &&
+        e.state !== 'ENTERING' &&
+        e.state !== 'BOUNCING' &&
+        p.alive &&
+        !p.capturedById
+      ) {
+        // Metamorph signature 3.0s lock-on bullet (690 px/s = 1.5x blitzing botnets, locks onto moving user!)
+        if ((e.metamorphLockTelegraph || 0) > 0) {
+          e.metamorphLockTelegraph -= dt;
+          e.metamorphLockX = p.x;
+          e.metamorphLockY = p.y;
+          if (e.metamorphLockTelegraph <= 0) {
+            e.metamorphLockTelegraph = 0;
+            const ang = Math.atan2(p.y - (e.y + 14), p.x - e.x);
+            game.enemyBullets.push({
+              x: e.x,
+              y: e.y + 14,
+              vx: Math.cos(ang) * METAMORPH_BULLET_SPEED,
+              vy: Math.sin(ang) * METAMORPH_BULLET_SPEED,
+              color: e.absorbedColor || COLORS.metamorphGold,
+              metamorphLock: true,
+              speed: METAMORPH_BULLET_SPEED,
+              homingTimer: 0.72,
+              turnRate: 2.65,
+              life: 2.2,
+              trail: []
+            });
+            if (game.synth && game.synth.playMetamorphShot) game.synth.playMetamorphShot();
+            e.metamorphShotTimer = METAMORPH_FIRE_INTERVAL;
+          }
+        } else {
+          e.metamorphShotTimer = (e.metamorphShotTimer !== undefined ? e.metamorphShotTimer : METAMORPH_FIRE_INTERVAL) - dt;
+          if (e.metamorphShotTimer <= 0) {
+            e.metamorphLockTelegraph = 0.28;
+            e.metamorphLockX = p.x;
+            e.metamorphLockY = p.y;
+          }
+        }
+
+        // If Metamorph absorbed an Elite or Master Flux/Null Enforcer, also launch Enforcer Wings periodically!
+        if (e.absorbedState && e.absorbedState.isEnforcerCopy && e.state === 'FORMATION') {
+          e.absorbedState.wingTimer = (e.absorbedState.wingTimer ?? 2.2) - dt;
+          if (e.absorbedState.wingTimer <= 0) {
+            spawnEnforcerWing(game, e, true, 0);
+            e.absorbedState.wingTimer = e.absorbedState.isMasterCopy ? 3.2 : 4.2;
+          }
+        }
+      } else {
+        e.metamorphLockTelegraph = 0;
+      }
     }
 
     if (e.state === 'ENTERING' || e.state === 'CHALLENGE') {
       e.pathT += (dt * spdMult) / e.pathDur;
-      const pos = evalCubic(e.path, clamp(e.pathT, 0, 1));
-      e.x = pos.x;
-      e.y = pos.y;
+      const u = clamp(e.pathT, 0, 1);
+      if (e.entryPoints && e.entryPoints.length >= 2) {
+        const sample = sampleEntryPath(e.entryPoints, u);
+        e.x = sample.x;
+        e.y = sample.y;
+        if (e.type === 'POLYMORPH' || e.type === 'METAMORPH') {
+          e.angle = 0;
+        } else {
+          // Smoothly rotate upright (angle -> 0) during final 14% docking glide
+          let ang = sample.angle;
+          if (u > 0.86) {
+            const k = (u - 0.86) / 0.14;
+            const diff = Math.atan2(Math.sin(-ang), Math.cos(-ang));
+            ang += diff * k;
+          }
+          e.angle = ang;
+        }
+      } else {
+        const pos = evalCubic(e.path, u);
+        e.x = pos.x;
+        e.y = pos.y;
+      }
       // Challenge Botnets take staggered 1-3s turns via updateMiraiSystem rather than blitzing all at once!
       if (e.pathT >= 1) {
         if (e.state === 'CHALLENGE') {
           removeEnemyRef(e);
           continue;
         }
+        e.angle = 0;
+        e.entryPoints = null;
         e.state = 'FORMATION';
         e.diveReadyTimer = getInitialDiveHold(e.type);
+        // Solo Polymorph strictly waits 2.0s AFTER flying into formation before magnetizing & infecting 5 entities!
+        if (e.type === 'POLYMORPH' && !e.miraiLegionId) {
+          e.infectDelayTimer = POLYMORPH_FORMATION_INFECT_DELAY;
+        }
         if (e.type === 'BOTNET' && !e.miraiLegionId && !e.selfOwnerId) {
           e.blitzCooldown = BOTNET_POST_ENTRY_MIN_DELAY +
             Math.random() * (BOTNET_POST_ENTRY_MAX_DELAY - BOTNET_POST_ENTRY_MIN_DELAY);
         }
+      }
+    } else if (e.state === 'METAMORPH_CENTOID' && e.absorbedState) {
+      // Metamorph mimicking Super Centoid or Centophage movement (sharp 90-degree corridors + blazing Centophage swoops, NO splitting!)
+      if (!game.sandboxIdle && !game.sandboxPauseAnim) {
+        const st = e.absorbedState;
+        const infSlow = infected ? 0.5 : 1.0;
+        const step = (st.speed || 158) * spdMult * infSlow * dt;
+        let hx = e.x;
+        let hy = e.y;
+
+        if (st.isCentophageCopy && !infected && p.alive) {
+          if ((st.swoopDur || 0) > 0) {
+            st.swoopDur -= dt;
+            const dx = p.x - hx;
+            const dy = Math.min(PLAYER_MAX_Y - 16, p.y) - hy;
+            const d = Math.hypot(dx, dy);
+            if (d > 2) {
+              hx = clamp(hx + (dx / d) * step, 28, LOGICAL_W - 28);
+              hy = clamp(hy + (dy / d) * step, 54, PLAYER_MAX_Y - 12);
+            }
+          } else {
+            st.swoopTimer = (st.swoopTimer ?? 2.6) - dt;
+            if (st.swoopTimer <= 0) {
+              st.swoopDur = 1.15;
+              st.swoopTimer = 3.2;
+            }
+          }
+        }
+
+        if (!st.isCentophageCopy || (st.swoopDur || 0) <= 0) {
+          if (st.axis === 'H') {
+            hx += st.dirX * step;
+            st.corridorDistLeft -= step;
+            const hitEdge = (st.dirX > 0 && hx >= LOGICAL_W - 34) || (st.dirX < 0 && hx <= 34);
+            if (hitEdge) {
+              hx = clamp(hx, 34, LOGICAL_W - 34);
+              st.dirX = -st.dirX;
+            }
+            if (hitEdge || st.corridorDistLeft <= 0) {
+              st.axis = 'V';
+              if (hy >= PLAYER_MAX_Y - 22) st.dirY = -1;
+              else if (hy <= 92) st.dirY = 1;
+              else if (Math.random() < 0.30) st.dirY = -st.dirY;
+              st.corridorDistLeft = 64 + Math.random() * 82;
+            }
+          } else {
+            hy += st.dirY * step;
+            st.corridorDistLeft -= step;
+            const hitEdge = (st.dirY > 0 && hy >= PLAYER_MAX_Y - 12) || (st.dirY < 0 && hy <= 76);
+            if (hitEdge) {
+              hy = clamp(hy, 76, PLAYER_MAX_Y - 12);
+              st.dirY = -st.dirY;
+            }
+            if (hitEdge || st.corridorDistLeft <= 0) {
+              st.axis = 'H';
+              if (hx >= LOGICAL_W - 72) st.dirX = -1;
+              else if (hx <= 72) st.dirX = 1;
+              else st.dirX = Math.random() < 0.5 ? 1 : -1;
+              st.corridorDistLeft = 105 + Math.random() * 145;
+            }
+          }
+        }
+        e.x = hx;
+        e.y = hy;
+        e.homeX = hx;
+        e.homeY = hy;
+        e.angle = 0;
+      }
+    } else if (e.state === 'METAMORPH_LEGION' && e.absorbedState) {
+      // Metamorph mimicking Mirai Legion autonomous upper-arena sway while launching orbiting Botnets!
+      if (!game.sandboxPauseAnim) {
+        const st = e.absorbedState;
+        st.swayClock = (st.swayClock || 0) + dt;
+        e.x = clamp(st.baseX + Math.sin(st.swayClock * 0.92 * st.swayDir) * 92, 74, LOGICAL_W - 74);
+        e.y = clamp(st.baseY + Math.sin(st.swayClock * 1.35) * 16, 86, 240);
+        e.homeX = e.x;
+        e.homeY = e.y;
+        e.angle = 0;
       }
     } else if (e.state === 'FORMATION') {
       if (!game.sandboxIdle && e.diveReadyTimer > 0) {
@@ -3146,21 +4083,36 @@ export function updateEnemies(game, dt) {
 
       const vx = e.x - prevX;
       const vy = e.y - prevY;
-      if (e.type === 'POLYMORPH') {
+      if (e.type === 'POLYMORPH' || e.type === 'METAMORPH') {
         e.angle = 0;
       } else if (Math.hypot(vx, vy) > 0.25 && !e.isEnforcer && e.type !== 'PULSAR') {
         e.angle = Math.atan2(vy, vx) - Math.PI * 0.5;
       }
 
-      if (e.type !== 'PULSAR' && e.type !== 'BOTNET' && e.type !== 'POLYMORPH' && !infected && !game.sandboxIdle && !(e.fireDisabledTimer > 0)) {
+      const metaIsPulsarDive = e.type === 'METAMORPH' && e.absorbedType === 'PULSAR';
+      if (
+        e.type !== 'PULSAR' &&
+        !metaIsPulsarDive &&
+        e.type !== 'BOTNET' &&
+        e.type !== 'POLYMORPH' &&
+        !e.diveNoShoot &&
+        !(e.type === 'V1_ENFORCER' && e.v1DiveShotFired) &&
+        !infected &&
+        !game.sandboxIdle &&
+        !(e.fireDisabledTimer > 0)
+      ) {
         e.shotCooldown -= dt;
         if (e.shotCooldown <= 0 && e.y < LOGICAL_H - 145 && p.alive) {
+          const effType = (e.type === 'METAMORPH' && e.absorbedType) ? e.absorbedType : e.type;
           const spd = Math.min(460, 275 + effSec * 12);
-          const col = (e.type === 'NULL_ENFORCER' || e.type === 'MASTER_NULL_ENFORCER')
+          const col = (effType === 'NULL_ENFORCER' || effType === 'MASTER_NULL_ENFORCER')
             ? COLORS.nullRed
-            : ((e.type === 'FLUX_ENFORCER' || e.type === 'MASTER_FLUX_ENFORCER') ? COLORS.cyan : COLORS.amber);
+            : ((effType === 'FLUX_ENFORCER' || effType === 'MASTER_FLUX_ENFORCER') ? COLORS.cyan : COLORS.amber);
 
-          if (e.isMaster) {
+          const isMasterVolley = e.type === 'METAMORPH'
+            ? (effType === 'MASTER_FLUX_ENFORCER' || effType === 'MASTER_NULL_ENFORCER')
+            : e.isMaster;
+          if (isMasterVolley) {
             // Shared 3-volley cap across all concurrently diving Master Enforcers:
             // 1 diving -> up to 3 volleys; 2 diving -> 2 + 1; 3 diving -> 1 each.
             // Each Master keeps its own independent consecutive shotCooldown.
@@ -3194,7 +4146,12 @@ export function updateEnemies(game, dt) {
               e.shotCooldown = Math.max(0.52, 0.92 - effSec * 0.035);
             }
           } else {
-            if ((e.type === 'INTERCEPTOR' || e.isEnforcer) && (effSec >= 2 || e.divePattern === 'LOOP')) {
+            const isLightShip = e.type === 'DRONE' || e.type === 'INTERCEPTOR';
+            const isReenteredLightShip = isLightShip && (e.attackCycles || 0) >= 1;
+            if (
+              ((e.type === 'INTERCEPTOR' && !isReenteredLightShip) || e.isEnforcer) &&
+              (effSec >= 2 || e.divePattern === 'LOOP')
+            ) {
               // Twin aimed spread volley for higher unpredictability
               const spread = e.isEnforcer ? 0.20 : 0.15;
               fireAimedBullet(game, e.x, e.y + 12, spd, col, -spread, 0.25);
@@ -3202,8 +4159,19 @@ export function updateEnemies(game, dt) {
             } else {
               fireAimedBullet(game, e.x, e.y + 12, spd, col, 0, e.divePattern === 'FEINT' ? 0.55 : 0.35);
             }
-            const baseCd = Math.max(0.52, 0.92 - effSec * 0.035);
-            e.shotCooldown = e.type === 'V1_ENFORCER' ? baseCd * 1.55 : baseCd;
+            if (e.type === 'V1_ENFORCER') {
+              // V1 Enforcers never attack twice in a row during a single dive
+              e.v1DiveShotFired = true;
+              e.shotCooldown = 99;
+            } else if (isReenteredLightShip) {
+              // Re-entered Drones & Interceptors fire at most 1 unpredictable shot per dive!
+              e.shotCooldown = 99;
+            } else if (isLightShip) {
+              // Fresh Drones & Interceptors space shots cleanly (~1-2 shots max per dive)
+              e.shotCooldown = Math.max(0.88, 1.28 - effSec * 0.03) * (0.9 + Math.random() * 0.35);
+            } else {
+              e.shotCooldown = Math.max(0.52, 0.92 - effSec * 0.035);
+            }
           }
         }
       }
@@ -3212,15 +4180,19 @@ export function updateEnemies(game, dt) {
         e.y = -32;
         e.angle = 0;
         e.state = 'RETURNING';
-        if (e.hasCapturedShip && game.capturedFighter && game.capturedFighter.ownerId === e.id) {
-          game.capturedFighter.x = e.x;
-          game.capturedFighter.y = e.y - 30;
+        if (e.hasCapturedShip && Array.isArray(game.capturedFighters)) {
+          const cf = game.capturedFighters.find(c => c.ownerId === e.id);
+          if (cf) {
+            cf.x = e.x;
+            cf.y = e.y - 30;
+          }
         }
 
-        // Hard Mode CRT Field Debuff: a Flux (cyan) / Null (red) Enforcer survived its dive and re-enters
-        const isFluxKind = e.type === 'MASTER_FLUX_ENFORCER' || e.type === 'FLUX_ENFORCER';
-        const isNullKind = e.type === 'MASTER_NULL_ENFORCER' || e.type === 'NULL_ENFORCER';
-        const canTriggerField = e.isMaster || (HARD_FIELD_ELITES_TRIGGER && (isFluxKind || isNullKind));
+        // Hard Mode CRT Field Debuff: a Flux (cyan) / Null (red) Enforcer (or Metamorph mimicking one!) survived its dive and re-enters
+        const effType = (e.type === 'METAMORPH' && e.absorbedType) ? e.absorbedType : e.type;
+        const isFluxKind = effType === 'MASTER_FLUX_ENFORCER' || effType === 'FLUX_ENFORCER';
+        const isNullKind = effType === 'MASTER_NULL_ENFORCER' || effType === 'NULL_ENFORCER';
+        const canTriggerField = (isFluxKind || isNullKind) && (e.isMaster || HARD_FIELD_ELITES_TRIGGER);
         if (
           canTriggerField &&
           game.hardMode &&
@@ -3252,12 +4224,18 @@ export function updateEnemies(game, dt) {
       const ease = 1 - Math.pow(1 - u, 3);
       e.x = lerp(e.bounceStartX, e.bounceEndX, ease);
       e.y = lerp(e.bounceStartY, e.bounceEndY, ease);
-      e.angle = e.type === 'POLYMORPH'
+      e.angle = (e.type === 'POLYMORPH' || e.type === 'METAMORPH')
         ? 0
         : (1 - u) * 0.45 * (e.bounceEndX >= e.bounceStartX ? 1 : -1);
       if (u >= 1) {
         e.angle = 0;
-        e.state = e.type === 'BOTNET' ? 'BOTNET_RETURN' : 'RETURNING';
+        if (e.type === 'METAMORPH' && (e.absorbedType === 'ALPHA_CENTOID' || e.absorbedType === 'CENTOPHAGE')) {
+          e.state = 'METAMORPH_CENTOID';
+        } else if (e.type === 'METAMORPH' && e.absorbedType === 'MIRAI_LEGION') {
+          e.state = 'METAMORPH_LEGION';
+        } else {
+          e.state = e.type === 'BOTNET' ? 'BOTNET_RETURN' : 'RETURNING';
+        }
       }
     } else if (e.state === 'BEAM_APPROACH') {
       updateEnforcerBeamApproach(game, e, dt);
@@ -3281,7 +4259,14 @@ export function updateEnemies(game, dt) {
         e.y = target.y;
         e.angle = 0;
         e.state = legion ? 'MIRAI_CORE' : 'FORMATION';
-        e.diveReadyTimer = getRediveHold(e.type);
+        e.diveNoShoot = false;
+        if (e.type === 'DRONE' || e.type === 'INTERCEPTOR') {
+          e.attackCycles = (e.attackCycles || 0) + 1;
+          // Wide unpredictable post-re-entry hold (3.2s-10.4s) so Drones & Interceptors never swarm nonstop!
+          e.diveReadyTimer = 3.2 + Math.random() * 7.2;
+        } else {
+          e.diveReadyTimer = getRediveHold(e.type);
+        }
         if (e.type === 'POLYMORPH') {
           e.noGrabTimer = 0;
         }
@@ -3380,17 +4365,19 @@ export function updateEnemies(game, dt) {
       if (isLightningShieldActive(game)) {
         repelEnemyWithLightning(game, e);
       } else if (p.invulnTimer <= 0 && !isPlasmaShieldActive(game)) {
-        game.damagePlayer();
+        game.damagePlayer(e.x, e.y);
       }
     }
   }
 
-  // Defensive orphan cleanup if captor enemy is no longer active
-  if (
-    game.capturedFighter &&
-    !game.enemies.some(e => e.id === game.capturedFighter.ownerId && e.hasCapturedShip) &&
-    game.player.capturedById !== game.capturedFighter.ownerId
-  ) {
+  // Defensive orphan cleanup if any captor enemy is no longer active
+  if (Array.isArray(game.capturedFighters) && game.capturedFighters.length > 0) {
+    game.capturedFighters = game.capturedFighters.filter(cf =>
+      game.enemies.some(e => e.id === cf.ownerId && e.hasCapturedShip) ||
+      game.player.capturedById === cf.ownerId
+    );
+    game.capturedFighter = game.capturedFighters[0] || null;
+  } else if (game.capturedFighter) {
     game.capturedFighter = null;
   }
 

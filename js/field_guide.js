@@ -6,6 +6,10 @@
    ========================================================================= */
 
 import {
+  BEACON_DURATION,
+  BEACON_PULSE_DMG,
+  BEACON_PULSE_INTERVAL,
+  BEACON_SHIELD_MAX_HP,
   CENTOID_MAX_SPLITS,
   CHALLENGE_CENTOID_TIME_LIMIT,
   CHALLENGE_ELITE_START,
@@ -21,14 +25,23 @@ import {
   HARD_MODE_CHALLENGE_OFFSET,
   HARD_MODE_MAX_UNLOCK_SECTOR,
   HARD_MODE_SECTOR_OFFSET,
+  MASTER_ABDUCTION_CHANCE,
   MASTER_STREAK_REWARD_COUNT,
   MAX_ACTIVE_POWERUPS,
+  MAX_READY_SLOTS,
+  METAMORPH_ABSORB_HP,
+  METAMORPH_ADAPT_HP,
+  METAMORPH_HP,
+  METAMORPH_REGEN_INTERVAL,
+  METAMORPH_REGEN_TOTAL,
   NULL_FIELD_DMG_MULT,
   NULL_THREAD_HITS,
+  PRISM_SHIELD_HP,
   STANDARD_WAVES_PER_SECTOR,
   TRACTOR_POST_CHALLENGE_CHANCE,
   ZERO_DAY_BONUS_DMG_MULT,
   ZERO_DAY_BONUS_DUR,
+  ZERO_DAY_BULLET_INFECT_CHANCE,
   ZERO_DAY_CHARGE_DUR,
   ZERO_DAY_MAX_INFECTED,
   ZERO_DAY_VIRUS_DUR
@@ -109,8 +122,28 @@ export const FIELD_GUIDE_ENTRIES = [
     tag: `${ZERO_DAY_BONUS_DMG_MULT}x ALL PWR (${ZERO_DAY_BONUS_DUR}s)`,
     accent: 'purple',
     lines: [
-      `Active Zero-Day Payload wraps your ship in a glitch-gradient aura at all times. Tap Fire to charge for ${ZERO_DAY_CHARGE_DUR}s (cannot shoot while charging), then auto-fire—if it misses, the shot is wasted.`,
-      `On hit, the target is infected for ${ZERO_DAY_VIRUS_DUR}s (max ${ZERO_DAY_MAX_INFECTED} infected; no enemy can be re-infected once infected; spreads to equal/lower tiers via half-speed/half-damage shots, Centoid heads only) and grants ${ZERO_DAY_BONUS_DMG_MULT}x damage for ${ZERO_DAY_BONUS_DUR}s across ALL active power-ups.`
+      `Active Zero-Day Payload wraps your ship in a glitch-gradient aura. Tap Fire to charge for ${ZERO_DAY_CHARGE_DUR}s (cannot fire while charging), then auto-fires a Glitch Explosion AOE bolt!`,
+      `On hit, infects enemies in the blast for ${ZERO_DAY_VIRUS_DUR}s (max ${ZERO_DAY_MAX_INFECTED}, no tier limit, infected Centoids move 2x slower) and activates ${ZERO_DAY_BONUS_DUR}s of ${ZERO_DAY_BONUS_DMG_MULT}x damage + Zero-Day bullets (${pct(ZERO_DAY_BULLET_INFECT_CHANCE)} infect / timer restart). Defeating infected enemies triggers a spreading Glitch Explosion AOE!`
+    ]
+  },
+  {
+    section: 'rules',
+    name: 'PULSE BEACON DEPLOYMENT',
+    tag: `${BEACON_DURATION}s • ${BEACON_SHIELD_MAX_HP} HP SHIELD`,
+    accent: 'emerald',
+    lines: [
+      `Press Fire once to launch the oscillating Beacon Orb sweeping up & down relative to your ship; move freely to aim and press Fire again to anchor it for ${BEACON_DURATION}s.`,
+      `Pulses every ${BEACON_PULSE_INTERVAL}s: deals ${BEACON_PULSE_DMG} damage to enemies in range OR grants you +1 HP Beacon Shield per pulse (max ${BEACON_SHIELD_MAX_HP} HP) while standing inside.`
+    ]
+  },
+  {
+    section: 'rules',
+    name: 'METAMORPH ADAPTATION',
+    tag: `${METAMORPH_HP} HP MASTER`,
+    accent: 'gold',
+    lines: [
+      `At ${METAMORPH_ADAPT_HP} HP, Metamorph permanently gains 75% resistance against whichever power-up dealt the most damage to it—switch weapons to break through!`,
+      `At ${METAMORPH_ABSORB_HP} HP, it absorbs a random Elite or Master tier enemy's movement & attacks (Centoids copy movement without splitting) and regenerates ${METAMORPH_REGEN_TOTAL} HP (+1 HP every ${METAMORPH_REGEN_INTERVAL}s).`
     ]
   },
   {
@@ -139,8 +172,8 @@ export const FIELD_GUIDE_ENTRIES = [
     tag: 'TWIN FIREPOWER',
     accent: 'amber',
     lines: [
-      `V1 Enforcers—and Elites (${pct(ELITE_ABDUCTION_CHANCE)} roll/wave)—can abduct your fighter with a Tractor Beam.`,
-      'Destroy the capturing Enforcer to rescue your ship and lock in Dual-Fighter twin volleys.'
+      `V1 Enforcers, Elites (${pct(ELITE_ABDUCTION_CHANCE)}/wave), and Masters (${pct(MASTER_ABDUCTION_CHANCE)}/wave) can abduct your fighter with a Tractor Beam.`,
+      `Rescue your captured ship—or earn a 1UP at full 5 lives—for Dual Fighter! Earning a 1UP at 5 lives while Dual wraps EACH fighter in an independent ${PRISM_SHIELD_HP}-HP Light Prism Aura Shield.`
     ]
   },
 
@@ -218,7 +251,7 @@ export const FIELD_GUIDE_ENTRIES = [
     accent: 'cyan',
     lines: [
       'Earn an extra life (20,000 pts, then every 35,000) while Dual Fighter is active—or at 4+ lives single—to bank a random unlocked capsule.',
-      'Stored capsules appear as buttons in the gauge bar (duplicates stack x2, x3) to trigger whenever you want (tap or press E).'
+      `Up to ${MAX_READY_SLOTS} distinct activation button slots appear in the gauge bar (duplicates stack x2, x3); additional distinct reserves wait in a hidden queue and slide in automatically as soon as a slot empties (tap or press E).`
     ]
   },
   {
@@ -247,12 +280,12 @@ export const FIELD_GUIDE_ENTRIES = [
   // =========================================================================
   {
     section: 'hardmode',
-    name: 'ROUND 1 LIGHT PRISM',
-    tag: 'FREE STARTER CAPSULE',
+    name: 'ROUND 1 LIGHT PRISMS',
+    tag: '3 FREE STARTER CAPSULES',
     accent: 'cyan',
     lines: [
-      'Every Hard Mode run opens with a Light Prism button that glitches or collapses into 1 free random unlocked capsule right before H01 begins.',
-      'Triggers on demand whenever you want (tap the capsule button or press E).'
+      'Every Hard Mode run opens with 3 Light Prism buttons that glitch, vortex-collapse, or roulette into 3 free random unlocked capsules right before H01 begins.',
+      'Trigger them on demand whenever you want (tap a capsule button or press E).'
     ]
   },
   {

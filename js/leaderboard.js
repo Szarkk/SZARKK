@@ -69,6 +69,37 @@ function normalizeRunStats(raw) {
   };
 }
 
+function purgeVerifierTestEntries() {
+  try {
+    const raw = readLS(STORAGE_KEYS.leaderboard, '[]');
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const removed = parsed.filter(item => item && sanitizeCallsign(item.tag) === 'VERIF1');
+      if (removed.length > 0) {
+        const cleaned = parsed.filter(item => !(item && sanitizeCallsign(item.tag) === 'VERIF1'));
+        writeLS(STORAGE_KEYS.leaderboard, JSON.stringify(cleaned));
+        // If VERIF1's synthetic test score overwrote HI, restore HI to the highest real score
+        for (const mode of ['NORMAL', 'HARD']) {
+          const key = mode === 'HARD' ? STORAGE_KEYS.hiHard : STORAGE_KEYS.hi;
+          const curHi = parseInt(readLS(key, '0'), 10) || 0;
+          const hadRemovedHi = removed.some(r => (r.mode === 'HARD' ? 'HARD' : 'NORMAL') === mode && r.score === curHi);
+          if (hadRemovedHi) {
+            const topReal = cleaned
+              .filter(e => (e.mode === 'HARD' ? 'HARD' : 'NORMAL') === mode && typeof e.score === 'number')
+              .reduce((m, e) => Math.max(m, e.score), 0);
+            writeLS(key, String(topReal));
+          }
+        }
+      }
+    }
+    if (sanitizeCallsign(readLS(STORAGE_KEYS.callsign, '')) === 'VERIF1') {
+      writeLS(STORAGE_KEYS.callsign, '');
+    }
+  } catch {}
+}
+
+purgeVerifierTestEntries();
+
 function loadAllEntries() {
   try {
     const raw = readLS(STORAGE_KEYS.leaderboard, '[]');

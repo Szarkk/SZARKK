@@ -10,6 +10,7 @@ import {
   LOGICAL_W,
   MASTER_SURGE_CHANCE,
   NULL_THREAD_HITS,
+  PRISM_SHIELD_HP,
   THREAD_LIFETIME,
   TRACTOR_APPROACH_DUR,
   TRACTOR_BEAM_DUR,
@@ -23,6 +24,11 @@ import { clamp, distToSeg, evalCubic, lerp } from './utils.js';
 import { hasPowerup, removePowerupSlot } from './powerups.js';
 import { isPlasmaShieldActive, isPlayerShootingLightning } from './player.js';
 
+function syncCapturedFighterAlias(game) {
+  if (!Array.isArray(game.capturedFighters)) game.capturedFighters = [];
+  game.capturedFighter = game.capturedFighters[0] || null;
+}
+
 export function startEnforcerBeam(game, enforcer) {
   enforcer.state = 'BEAM_APPROACH';
   enforcer.beamShield = 1; // 1-hit Tractor Capacitor Shield while descending so rapid-pulse doesn't instakill it
@@ -35,6 +41,11 @@ export function startEnforcerBeam(game, enforcer) {
   const flankDir = enforcer.x < enforcer.beamTargetX ? -1 : 1;
   enforcer.beamFlankX = clamp(enforcer.beamTargetX + flankDir * 115, 56, LOGICAL_W - 56);
   game.activeBeamBoss = enforcer;
+  // If a non-Master Enforcer decides to abduct while the Master's 10% abduction roll landed,
+  // defer the Master Enforcer until after the user spawns in again (invincibility blinking stops)!
+  if (!enforcer.isMaster && game.waveMasterAbductionQueued && !game.waveMasterAbductionUsed) {
+    game.masterAbductionWaitRespawn = true;
+  }
   game.spawnPopup(enforcer.x, enforcer.y - 24, 'TRACTOR BEAM!', COLORS.cyan, 1.15);
 }
 
@@ -85,13 +96,15 @@ export function updateEnforcerBeaming(game, e, dt) {
       game.redLaserActive = false;
       game.redLaserPulseTimer = 0;
       game.activeLaserBeams = [];
-      game.capturedFighter = {
+      if (!Array.isArray(game.capturedFighters)) game.capturedFighters = [];
+      game.capturedFighters.push({
         x: p.x,
         y: p.y,
         ownerId: e.id,
         friendlyFireGrace: 1.6,
         spin: 0
-      };
+      });
+      syncCapturedFighterAlias(game);
       game.spawnPopup(p.x, p.y - 30, 'FIGHTER CAPTURED!', COLORS.nullRed, 1.35);
       e.beamTimer = TRACTOR_LIFT_DUR; // Visual tractor lift before returning to formation
     }
@@ -106,6 +119,18 @@ export function updateEnforcerBeaming(game, e, dt) {
       p.capturedById = null;
       p.alive = false;
       p.respawnTimer = 1.5;
+      p.prismShieldMain = 0;
+      p.prismShieldWing = 0;
+      p.prismShieldMainIframes = 0;
+      p.prismShieldWingIframes = 0;
+      p.prismShieldMainFlash = 0;
+      p.prismShieldWingFlash = 0;
+      p.beaconShield = 0;
+      p.beaconShieldIframes = 0;
+      p.beaconShieldFlash = 0;
+      if (game.masterAbductionWaitRespawn) {
+        game.masterAbductionSawDeath = true;
+      }
       p.vibrateAmp = 0;
       p.missileVibTimer = 0;
       p.slowTimer = 0;
@@ -125,12 +150,23 @@ export function updateEnforcerBeaming(game, e, dt) {
       game.redLaserActive = false;
       game.redLaserPulseTimer = 0;
       game.activeLaserBeams = [];
-      if (!game.sandboxMode) {
+      const deductLives = !game.sandboxMode || !game.sandboxInfiniteLives;
+      if (deductLives) {
         game.lives--;
-        game.livesLost = (game.livesLost || 0) + 1;
+        if (!game.sandboxMode) {
+          game.livesLost = (game.livesLost || 0) + 1;
+        }
+      }
+      if (game.sandboxMode && !game.sandboxInfiniteLives && game.lives <= 0) {
+        // Training limited-lives mode never shows Game Over — loops back to default 3 lives!
+        game.lives = 3;
+        game.spawnPopup(LOGICAL_W * 0.5, 220, 'TRAINING LIVES LOOP -> 3', COLORS.emerald, 1.45);
       }
       game.updateHUD();
       game.updateStatusPills();
+      if (game.sandboxMode && game.syncSandboxUI) {
+        game.syncSandboxUI();
+      }
       if (!game.sandboxMode && game.lives <= 0) {
         game.gameOverTimer = 1.05;
       }
@@ -139,15 +175,18 @@ export function updateEnforcerBeaming(game, e, dt) {
 }
 
 export function updateCapturedFighterTether(game, e, dt) {
-  if (!e.hasCapturedShip || !game.capturedFighter || game.capturedFighter.ownerId !== e.id) return;
+  if (!e.hasCapturedShip) return;
+  const list = Array.isArray(game.capturedFighters) ? game.capturedFighters : [];
+  const cf = list.find(c => c.ownerId === e.id);
+  if (!cf) return;
   const p = game.player;
   const liftSpeed = p.capturedById === e.id ? 5.2 : 8.0;
-  game.capturedFighter.x += (e.x - game.capturedFighter.x) * Math.min(1, liftSpeed * dt);
-  game.capturedFighter.y += ((e.y - 30) - game.capturedFighter.y) * Math.min(1, liftSpeed * dt);
-  if (game.capturedFighter.friendlyFireGrace > 0) {
-    game.capturedFighter.friendlyFireGrace = Math.max(0, game.capturedFighter.friendlyFireGrace - dt);
+  cf.x += (e.x - cf.x) * Math.min(1, liftSpeed * dt);
+  cf.y += ((e.y - 30) - cf.y) * Math.min(1, liftSpeed * dt);
+  if (cf.friendlyFireGrace > 0) {
+    cf.friendlyFireGrace = Math.max(0, cf.friendlyFireGrace - dt);
   }
-  game.capturedFighter.spin = p.capturedById === e.id ? game.capturedFighter.spin + dt * 10 : 0;
+  cf.spin = p.capturedById === e.id ? cf.spin + dt * 10 : 0;
 }
 
 export function handleEnforcerDestroyed(game, e) {
@@ -157,19 +196,40 @@ export function handleEnforcerDestroyed(game, e) {
     game.tractorTimer = Math.min(game.tractorTimer, TRACTOR_RETRY_DELAY);
   }
 
-  // Abort active pull-up or rescue docked captured ship if V1 Enforcer is destroyed
+  if (!Array.isArray(game.capturedFighters)) game.capturedFighters = [];
+  const cfIdx = game.capturedFighters.findIndex(c => c.ownerId === e.id);
+
+  // Abort active pull-up or rescue docked captured ship if captor Enforcer is destroyed
   if (game.player.capturedById === e.id) {
     game.player.capturedById = null;
-    game.capturedFighter = null;
+    if (cfIdx >= 0) game.capturedFighters.splice(cfIdx, 1);
+    syncCapturedFighterAlias(game);
     game.player.invulnTimer = 1.4;
     game.spawnPopup(e.x, e.y - 22, 'CAPTURE ABORTED!', COLORS.emerald, 1.3);
     game.synth.playRescue();
-  } else if (e.hasCapturedShip && game.capturedFighter && game.capturedFighter.ownerId === e.id) {
-    game.capturedFighter = null;
-    game.player.dual = true;
-    game.dualRescues++;
-    game.spawnPopup(e.x, e.y - 22, 'DUAL-FIGHTER RESCUED!', COLORS.emerald, 1.5);
-    game.synth.playRescue();
+  } else if (e.hasCapturedShip && cfIdx >= 0) {
+    game.capturedFighters.splice(cfIdx, 1);
+    syncCapturedFighterAlias(game);
+    if (!game.player.dual) {
+      game.player.dual = true;
+      game.dualRescues++;
+      game.spawnPopup(e.x, e.y - 22, 'DUAL-FIGHTER RESCUED!', COLORS.emerald, 1.5);
+      game.synth.playRescue();
+    } else {
+      // Already Dual Fighter (second captured ship rescued) -> grant Light Prism Aura Shield!
+      game.player.prismShieldMain = PRISM_SHIELD_HP;
+      game.player.prismShieldWing = PRISM_SHIELD_HP;
+      game.player.prismShieldMainIframes = 0;
+      game.player.prismShieldWingIframes = 0;
+      game.player.prismShieldMainFlash = 0;
+      game.player.prismShieldWingFlash = 0;
+      game.dualRescues++;
+      game.addScore(2500, e.x, e.y - 6, '#7efaff');
+      game.spawnPopup(e.x, e.y - 26, 'PRISM SHIELD RESCUE!', '#7efaff', 1.55);
+      if (game.synth && game.synth.playPrismReveal) game.synth.playPrismReveal('CYAN');
+      else game.synth.playRescue();
+      if (game.updateHUD) game.updateHUD();
+    }
   }
 }
 
@@ -181,13 +241,14 @@ export function spawnEnforcerWing(
   forcedSide = null,
   spawnOffsetX = 0
 ) {
-  const isNull = boss.type === 'NULL_ENFORCER' || boss.type === 'MASTER_NULL_ENFORCER';
-  const isMaster = boss.type === 'MASTER_FLUX_ENFORCER' || boss.type === 'MASTER_NULL_ENFORCER';
+  const effType = (boss.type === 'METAMORPH' && boss.absorbedType) ? boss.absorbedType : boss.type;
+  const isNull = effType === 'NULL_ENFORCER' || effType === 'MASTER_NULL_ENFORCER';
+  const isMaster = effType === 'MASTER_FLUX_ENFORCER' || effType === 'MASTER_NULL_ENFORCER';
   game.synth.playEnforcerWingLaunch(isNull);
 
   const surgeChance = isMaster ? MASTER_SURGE_CHANCE : ELITE_SURGE_CHANCE;
   if (allowSurge && boss.wingSurgeQueue <= 0 && Math.random() < surgeChance) {
-    const extraCount = 2 + Math.floor(Math.random() * 3); // 2, 3, or 4
+    const extraCount = 1 + Math.floor(Math.random() * 4); // 1, 2, 3, or 4
     boss.wingSurgeQueue = extraCount;
     boss.wingSurgeTimer = ELITE_SURGE_INTERVAL;
     boss.surgePulse = 0.9;

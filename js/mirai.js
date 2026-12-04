@@ -32,14 +32,19 @@ import {
   MIRAI_PALETTES,
   POLYMORPH_BOTNET_FIRE_INTERVAL,
   POLYMORPH_EMPTY_DIVE_DELAY,
+  POLYMORPH_FORMATION_INFECT_DELAY,
   POLYMORPH_MAX_BOTNETS,
   POLYMORPH_SPAWN_INFECT_MAX_DELAY,
   POLYMORPH_SPAWN_INFECT_MIN_DELAY,
   POWERUP_MAX_ENERGY,
   UNIT_META,
+  ZERO_DAY_AOE_RADIUS,
+  ZERO_DAY_BONUS_DMG_MULT,
   ZERO_DAY_BONUS_DUR,
   ZERO_DAY_BULLET_DMG,
+  ZERO_DAY_BULLET_INFECT_CHANCE,
   ZERO_DAY_BULLET_SPEED,
+  ZERO_DAY_DEATH_AOE_RADIUS,
   ZERO_DAY_MAX_INFECTED,
   ZERO_DAY_SHOT_SPEED,
   ZERO_DAY_VIRUS_DUR
@@ -80,33 +85,35 @@ export function countInfectedEntities(game) {
   return count;
 }
 
-export function tryInfectEnemy(game, target, attackerTier = 4, fromZeroDayShot = false) {
+export function tryInfectEnemy(game, target, attackerTier = 4, fromZeroDayShot = false, opts = null) {
   if (!target || game.enemies.indexOf(target) < 0) return false;
   const subject = target.isCentoid ? (getCentoidHead(game, target) || target) : target;
   if (!subject || game.enemies.indexOf(subject) < 0) return false;
 
-  // Enemies cannot be re-infected once they have been infected once!
-  if (subject.hasBeenInfected || (subject.infectedTimer || 0) > 0) {
+  const allowRefresh = !!(opts && opts.allowRefresh);
+  const silent = !!(opts && opts.silent);
+
+  // If already actively infected: allow Zero-Day cannon hits or 5% Zero-Day bullet rolls to restart the 8s timer!
+  if ((subject.infectedTimer || 0) > 0) {
+    if (allowRefresh || fromZeroDayShot) {
+      subject.infectedTimer = ZERO_DAY_VIRUS_DUR;
+      subject._drawInfected = true;
+      if (!silent) {
+        game.spawnDeleteBurst(subject.x, subject.y, COLORS.payloadTeal, 5, 85, 'PLAYER');
+        if (!fromZeroDayShot) {
+          game.spawnPopup(subject.x, subject.y - 24, 'VIRUS RESET 8s!', COLORS.payloadTeal, 0.95);
+        }
+      }
+      return true;
+    }
     return false;
   }
 
-  // Spread rule: infected entities can ONLY infect equal or lower rank tiers!
-  if (!fromZeroDayShot && getEnemyRankTier(subject) > attackerTier) {
-    return false;
-  }
-
+  // No tier restrictions — ANY tier (including Normal -> Master) can infect ANY entity, up to max 10 infected!
   if (countInfectedEntities(game) >= ZERO_DAY_MAX_INFECTED) {
     return false;
   }
 
-  subject.hasBeenInfected = true;
-  if (subject.isCentoid) {
-    for (const seg of game.enemies) {
-      if (seg.isCentoid && seg.centoidChainId === subject.centoidChainId) {
-        seg.hasBeenInfected = true;
-      }
-    }
-  }
   subject.infectedTimer = ZERO_DAY_VIRUS_DUR;
   subject.infectedFireCooldown = 0.22 + Math.random() * 0.22;
   subject._drawInfected = true;
@@ -144,22 +151,56 @@ export function tryInfectEnemy(game, target, attackerTier = 4, fromZeroDayShot =
     restoreCorruptedEntity(game, subject);
   }
 
-  game.synth.playZeroDayInfect();
+  if (!silent) {
+    game.synth.playZeroDayInfect();
+  }
   game.spawnDeleteBurst(subject.x, subject.y, COLORS.payloadMagenta, 8, 120, 'PLAYER');
   game.spawnDeleteBurst(subject.x, subject.y, COLORS.payloadTeal, 5, 95, 'PLAYER');
-  if (fromZeroDayShot) {
+  if (fromZeroDayShot && !silent) {
     game.spawnPopup(subject.x, subject.y - 24, 'ZERO-DAY INFECT!', COLORS.payloadMagenta, 1.15);
   }
   return true;
 }
 
+/**
+ * Infected entity defeated by the user -> erupts in a fractured Glitch Explosion AoE
+ * that spreads 8s Zero-Day infection to nearby enemies (no tier limit, max 10 infected)!
+ */
+export function triggerInfectedDeathGlitchExplosion(game, x, y, radius = ZERO_DAY_DEATH_AOE_RADIUS) {
+  if (game.spawnGlitchBlast) {
+    game.spawnGlitchBlast(x, y, radius, 'INFECTED_DEATH');
+  }
+  game.spawnDeleteBurst(x, y, COLORS.payloadMagenta, 12, 155, 'PLAYER');
+  game.spawnDeleteBurst(x, y, COLORS.payloadTeal, 8, 125, 'PLAYER');
+  game.synth.playZeroDayInfect();
+  game.shake = Math.max(game.shake, 0.14);
+
+  let spreadCount = 0;
+  for (const cand of [...game.enemies]) {
+    if (game.enemies.indexOf(cand) < 0) continue;
+    if (cand.isCentoid && !cand.isCentoidHead) continue;
+    const dist = Math.hypot(cand.x - x, cand.y - y);
+    if (dist <= radius + (cand.hitRadius || 16)) {
+      if (tryInfectEnemy(game, cand, 4, false, { silent: true })) {
+        spreadCount++;
+      }
+    }
+  }
+  if (spreadCount > 0) {
+    game.spawnPopup(x, Math.max(46, y - 24), `GLITCH SPREAD x${spreadCount}!`, COLORS.payloadTeal, 1.1);
+  }
+}
+
 /* -------------------------------------------------------------------------
    POLYMORPH & MIRAI LEGION TARGET ELIGIBILITY + CORRUPTION SNAPSHOT/RESTORE
-   Eligible: Normal (tier 1) & Advanced (tier 2) entities, including
-   single-head Centoids (type === 'CENTOID' with exactly 1 living segment).
+   - Solo Polymorph in sector waves: Normal–Elite tiers (tiers 1..3), up to 5 at once!
+   - Challenge solo Polymorphs & Mirai Legion replacements: Normal–Advanced (tiers 1..2),
+     strictly visible on-screen!
+   - Centoids/Super Centoids are eligible only when reduced to a single head segment.
    ------------------------------------------------------------------------- */
-function isSingleHeadCentoid(game, e) {
-  if (!e || !e.isCentoid || e.type !== 'CENTOID' || !e.isCentoidHead) return false;
+function isSingleHeadCentoid(game, e, allowAlpha = false) {
+  if (!e || !e.isCentoid || !e.isCentoidHead) return false;
+  if (e.type !== 'CENTOID' && !(allowAlpha && e.type === 'ALPHA_CENTOID')) return false;
   let segCount = 0;
   for (const o of game.enemies) {
     if (o.isCentoid && o.centoidChainId === e.centoidChainId) {
@@ -170,19 +211,26 @@ function isSingleHeadCentoid(game, e) {
   return segCount === 1;
 }
 
-function findEligibleMiraiTargets(game) {
+function findEligibleMiraiTargets(game, opts = null) {
+  const maxTier = (opts && opts.maxTier) || 2;
+  const excludeId = (opts && opts.excludeId) || null;
+  const allowAlphaSingleHead = maxTier >= 3;
   return game.enemies.filter((o) => {
     if (!o) return false;
+    if (excludeId !== null && o.id === excludeId) return false;
+    if (o.type === 'POLYMORPH' || o.type === 'METAMORPH') return false;
+    if (o.isChallengeElite) return false;
     if (o.miraiLegionId || o.selfOwnerId || o.magnetByPolyId || o.magnetByLegionId) return false;
     if (isEnemyInfected(game, o)) return false;
     if (o.state === 'ENTERING' || o.state === 'MAGNETIZED' || o.state === 'BEAMING' || o.state === 'BEAM_APPROACH') return false;
     if (o.hasCapturedShip || (game.activeBeamBoss && game.activeBeamBoss.id === o.id)) return false;
-    if (o.y <= 10 || o.y >= LOGICAL_H - 90) return false;
+    // Strictly require targets to be visibly inside the playable field (never magnetize off-screen!)
+    if (o.x < 16 || o.x > LOGICAL_W - 16 || o.y <= 14 || o.y >= LOGICAL_H - 90) return false;
 
     const meta = UNIT_META[o.type];
-    if (!meta || (meta.tier !== 1 && meta.tier !== 2)) return false;
+    if (!meta || meta.tier < 1 || meta.tier > maxTier) return false;
     if (o.isCentoid) {
-      return isSingleHeadCentoid(game, o);
+      return isSingleHeadCentoid(game, o, allowAlphaSingleHead);
     }
     return true;
   });
@@ -215,10 +263,13 @@ function capturePreCorruptionSnapshot(game, e) {
     centoidChainSnap,
     v1Synergy: e.v1Synergy || null,
     miraiArchetype: e.miraiArchetype || null,
+    pulsarTimer: e.pulsarTimer || 0,
     homeX: e.homeX,
     homeY: e.homeY,
     rowIdx: e.rowIdx
   };
+  e.wingSurgeQueue = 0;
+  e.wingSurgeTimer = 0;
   // Temporarily clear isCentoid while magnetized/corrupted so updateCentoids won't fight Mirai movement
   e.isCentoid = false;
   e.isCentoidHead = false;
@@ -254,6 +305,7 @@ export function restoreCorruptedEntity(game, e) {
   e.isMaster = snap.isMaster;
   e.v1Synergy = snap.v1Synergy;
   e.miraiArchetype = snap.miraiArchetype;
+  e.pulsarTimer = snap.pulsarTimer || 0;
   e.miraiLegionId = null;
   e.corruptedFrom = null;
 
@@ -288,7 +340,10 @@ export function restoreCorruptedEntity(game, e) {
 }
 
 export function releaseSoloPolymorphBotnets(game, poly, silent = false) {
-  if (!poly || poly.type !== 'POLYMORPH' || poly.miraiLegionId) return 0;
+  if (!poly) return 0;
+  const isSoloPoly = poly.type === 'POLYMORPH' && !poly.miraiLegionId;
+  const isMetamorphOwner = poly.type === 'METAMORPH';
+  if (!isSoloPoly && !isMetamorphOwner) return 0;
   let released = 0;
   for (const o of game.enemies) {
     if (o.selfOwnerId === poly.id || o.magnetByPolyId === poly.id) {
@@ -298,9 +353,8 @@ export function releaseSoloPolymorphBotnets(game, poly, silent = false) {
     }
   }
   if (released > 0) {
-    // Give the solo Polymorph a fresh 2-3s delay before it can re-infect again
-    poly.infectDelayTimer = POLYMORPH_SPAWN_INFECT_MIN_DELAY +
-      Math.random() * (POLYMORPH_SPAWN_INFECT_MAX_DELAY - POLYMORPH_SPAWN_INFECT_MIN_DELAY);
+    // Give the solo Polymorph a fresh 2.0s delay before it can re-infect again
+    poly.infectDelayTimer = POLYMORPH_FORMATION_INFECT_DELAY;
     if (!silent) {
       game.spawnPopup(poly.x, poly.y - 30, 'BOTNETS RELEASED!', MIRAI_PALETTES.SOLO.hexBot, 1.25);
     }
@@ -871,8 +925,8 @@ export function handleMiraiEnemyDestroyed(game, e, directKill = true, destroyEne
     }
   }
 
-  // 2) Solo Polymorph destroyed -> release & restore any remaining magnetized / self-equipped Botnets
-  if (e.type === 'POLYMORPH' && !e.miraiLegionId) {
+  // 2) Solo Polymorph (or Metamorph mimicking Polymorph/Mirai Legion) destroyed -> release & restore any remaining Botnets
+  if ((e.type === 'POLYMORPH' && !e.miraiLegionId) || e.type === 'METAMORPH') {
     releaseSoloPolymorphBotnets(game, e, true);
   }
 }
@@ -1105,14 +1159,17 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
   }
 
   // -------------------------------------------------------------------------
-  // 2) Update Solo Polymorph Magnetization & Corruption + Single-File Firing + 6s Empty Dive:
-  //    - Waits random 2-3s spawn/release delay before infecting
-  //    - Grabs up to POLYMORPH_MAX_BOTNETS (5) closest eligible Normal & Advanced targets
-  //    - Fires owned Botnets strictly ONE AT A TIME, every 0.6s (in Challenges, uses 1-3s turn scheduler)
+  // 2) Update Solo Polymorph (and Metamorph mimicking Polymorph/Mirai Legion):
+  //    - Sector waves: 2.0s after flying into formation, magnetizes & infects up to 5 entities
+  //      at once from Normal–Elite Tiers (tiers 1..3) and fires them 1 at a time every 0.6s
+  //    - Challenge mode: solo Polymorph MUST be visibly on the field (never off-screen!) and
+  //      only magnetizes visible on-screen Normal–Advanced targets
   //    - If nothing to grab for 6.0s while in formation, dives down like any regular ship!
   // -------------------------------------------------------------------------
   for (const poly of [...game.enemies]) {
-    if (poly.type !== 'POLYMORPH' || poly.miraiLegionId) continue;
+    const isSoloPoly = poly.type === 'POLYMORPH' && !poly.miraiLegionId;
+    const isMetaPoly = poly.type === 'METAMORPH' && (poly.absorbedType === 'POLYMORPH' || poly.absorbedType === 'MIRAI_LEGION');
+    if (!isSoloPoly && !isMetaPoly) continue;
     if (poly.magnetPulseTimer > 0) poly.magnetPulseTimer = Math.max(0, poly.magnetPulseTimer - dt);
 
     if (game.sandboxIdle || isEnemyInfected(game, poly) || (poly.fireDisabledTimer || 0) > 0) {
@@ -1122,6 +1179,19 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
     if (poly.state === 'ENTERING' || poly.state === 'DIVING' || poly.state === 'RETURNING' || poly.state === 'BOUNCING') {
       poly.noGrabTimer = 0;
       continue;
+    }
+
+    // Challenge mode solo Polymorphs MUST be visibly on the field before ticking delay or magnetizing/infecting!
+    if (game.isChallengeStage && isSoloPoly) {
+      const visibleOnField =
+        poly.x >= 22 &&
+        poly.x <= LOGICAL_W - 22 &&
+        poly.y >= 22 &&
+        poly.y <= LOGICAL_H - 22;
+      if (!visibleOnField) {
+        poly.noGrabTimer = 0;
+        continue;
+      }
     }
 
     // Strict check: only magnetizes when out of Botnets (0 owned & 0 currently being pulled)
@@ -1139,7 +1209,8 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
         const readyBots = myBots.filter(b => b.state === 'POLY_ORBIT' && !(b.fireDisabledTimer > 0));
         const anyLocking = myBots.some(b => b.state === 'BOTNET_LOCK');
         if (readyBots.length > 0 && !anyLocking) {
-          poly.botnetFireTimer = (poly.botnetFireTimer ?? POLYMORPH_BOTNET_FIRE_INTERVAL) - dt;
+          const fireGap = (isMetaPoly && poly.absorbedType === 'MIRAI_LEGION') ? 1.05 : POLYMORPH_BOTNET_FIRE_INTERVAL;
+          poly.botnetFireTimer = (poly.botnetFireTimer ?? fireGap) - dt;
           if (poly.botnetFireTimer <= 0) {
             const sorted = [...readyBots].sort((a, b) => (a.orbitBaseAngle || 0) - (b.orbitBaseAngle || 0));
             const cursor = poly.botnetLaunchCursor || 0;
@@ -1147,7 +1218,7 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
             const ok = startBotnetBlitz(game, chosen);
             if (ok) {
               poly.botnetLaunchCursor = cursor + 1;
-              poly.botnetFireTimer = POLYMORPH_BOTNET_FIRE_INTERVAL;
+              poly.botnetFireTimer = fireGap;
             } else {
               poly.botnetFireTimer = 0.25;
             }
@@ -1157,15 +1228,21 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
       continue;
     }
 
-    const eligible = findEligibleMiraiTargets(game)
+    // Sector waves: Normal–Elite Tiers (tiers 1..3); Challenge mode / Mirai Legion absorb: Normal–Advanced (tiers 1..2)
+    const allowEliteTier = !game.isChallengeStage && (isSoloPoly || poly.absorbedType === 'POLYMORPH');
+    const maxGrab = (isMetaPoly && poly.absorbedType === 'MIRAI_LEGION') ? 4 : POLYMORPH_MAX_BOTNETS;
+    const eligible = findEligibleMiraiTargets(game, {
+      maxTier: allowEliteTier ? 3 : 2,
+      excludeId: poly.id
+    })
       .sort((a, b) => Math.hypot(a.x - poly.x, a.y - poly.y) - Math.hypot(b.x - poly.x, b.y - poly.y))
-      .slice(0, POLYMORPH_MAX_BOTNETS);
+      .slice(0, maxGrab);
 
     if (eligible.length === 0) {
       if ((poly.infectDelayTimer || 0) > 0) {
         poly.infectDelayTimer = Math.max(0, poly.infectDelayTimer - dt);
       }
-      if (poly.state === 'FORMATION') {
+      if (isSoloPoly && poly.state === 'FORMATION') {
         poly.noGrabTimer = (poly.noGrabTimer || 0) + dt;
         if (poly.noGrabTimer >= POLYMORPH_EMPTY_DIVE_DELAY && startDiveFn) {
           poly.noGrabTimer = 0;
@@ -1182,7 +1259,7 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
     }
 
     poly.magnetPulseTimer = 1.2;
-    poly.botnetFireTimer = POLYMORPH_BOTNET_FIRE_INTERVAL;
+    poly.botnetFireTimer = (isMetaPoly && poly.absorbedType === 'MIRAI_LEGION') ? 1.05 : POLYMORPH_BOTNET_FIRE_INTERVAL;
     poly.botnetLaunchCursor = 0;
     const total = eligible.length;
     eligible.forEach((cand, idx) => {
@@ -1194,7 +1271,7 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
       cand.magnetStartX = cand.x;
       cand.magnetStartY = cand.y;
       cand.orbitBaseAngle = (idx / total) * Math.PI * 2;
-      cand.orbitRadius = 50;
+      cand.orbitRadius = 52;
       cand.state = 'MAGNETIZED';
       cand.angle = 0;
     });
@@ -1203,7 +1280,7 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
       poly.x,
       poly.y - 30,
       total === 1 ? 'CORRUPTING TARGET!' : `CORRUPTING ${total} UNITS!`,
-      MIRAI_PALETTES.SOLO.hexPoly,
+      isMetaPoly ? COLORS.metamorphGold : MIRAI_PALETTES.SOLO.hexPoly,
       1.3
     );
   }
@@ -1551,10 +1628,9 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
         if (e.isCentoid && cand.isCentoid && cand.centoidChainId === e.centoidChainId) continue;
         if (cand.isCentoid && !cand.isCentoidHead) continue; // Aim for Centoid heads cleanly
         const d = Math.hypot(cand.x - e.x, cand.y - e.y);
-        const alreadyInf = isEnemyInfected(game, cand) || !!cand.hasBeenInfected;
-        const canSpread = !alreadyInf && getEnemyRankTier(cand) <= myTier;
-        // Strongly prioritize uninfected equal-or-lower-rank targets so virus spreads!
-        const score = d + (canSpread ? 0 : (alreadyInf ? 520 : 260));
+        const alreadyInf = isEnemyInfected(game, cand);
+        // No tier restrictions: strongly prioritize ANY non-infected target (including Masters!)
+        const score = d + (alreadyInf ? 520 : 0);
         if (score < bestScore) {
           bestScore = score;
           bestTarget = cand;
@@ -1599,10 +1675,30 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
     if (hitEnemy) {
       game.zeroDayBolts.splice(i, 1);
       game.shotsHit++;
-      const didInfect = tryInfectEnemy(game, hitEnemy, 4, true);
+      const blastX = hitEnemy.x;
+      const blastY = hitEnemy.y;
+      // Non-circular Fractured Glitch Explosion AoE as big as Lightning Cannon AoE (56px)!
+      if (game.spawnGlitchBlast) {
+        game.spawnGlitchBlast(blastX, blastY, ZERO_DAY_AOE_RADIUS, 'ZERO_DAY_CANNON');
+      }
+      game.synth.playZeroDayInfect();
 
-      if (didInfect) {
-        // Activate 11.0s Aurex 1.3x Damage Bonus (applies to ALL active power-ups vs infected enemies!)
+      // Infect direct hit + all enemies inside the 56px Glitch AoE (no tier limit, max 10 infected!)
+      let infectedAny = tryInfectEnemy(game, hitEnemy, 4, true, { allowRefresh: true, silent: true });
+      let aoeHits = infectedAny ? 1 : 0;
+      for (const cand of [...game.enemies]) {
+        if (cand === hitEnemy || game.enemies.indexOf(cand) < 0) continue;
+        if (cand.isCentoid && !cand.isCentoidHead) continue;
+        if (Math.hypot(cand.x - blastX, cand.y - blastY) <= ZERO_DAY_AOE_RADIUS + (cand.hitRadius || 16)) {
+          if (tryInfectEnemy(game, cand, 4, true, { allowRefresh: true, silent: true })) {
+            infectedAny = true;
+            aoeHits++;
+          }
+        }
+      }
+
+      if (infectedAny) {
+        // Activate 16.0s Aurex 1.5x Damage Bonus + Zero-Day Bullets!
         const zd = game.zeroDayState;
         if (zd) {
           zd.phase = 'BONUS';
@@ -1610,18 +1706,24 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
           zd.bonusMax = ZERO_DAY_BONUS_DUR;
           game.powerup.slots.PAYLOAD = POWERUP_MAX_ENERGY;
         }
-        game.shake = Math.max(game.shake, 0.16);
+        game.shake = Math.max(game.shake, 0.2);
         game.spawnPopup(
-          game.player ? game.player.x : bolt.x,
-          (game.player ? game.player.y : bolt.y) - 36,
-          'ZERO-DAY // 1.3x DMG (11s)',
+          blastX,
+          Math.max(46, blastY - 26),
+          aoeHits > 1 ? `GLITCH AOE x${aoeHits}!` : 'ZERO-DAY INFECT!',
+          COLORS.payloadMagenta,
+          1.25
+        );
+        game.spawnPopup(
+          game.player ? game.player.x : blastX,
+          (game.player ? game.player.y : blastY) - 38,
+          `ZERO-DAY // ${ZERO_DAY_BONUS_DMG_MULT}x DMG (${Math.round(ZERO_DAY_BONUS_DUR)}s)`,
           COLORS.payloadTeal,
-          1.45
+          1.5
         );
       } else {
-        // Target already had the virus once (cannot be re-infected!) -> payload spent cleanly
-        game.spawnDeleteBurst(hitEnemy.x, hitEnemy.y, COLORS.payloadMagenta, 6, 95, 'PLAYER');
-        game.spawnPopup(hitEnemy.x, hitEnemy.y - 24, 'IMMUNE (INFECTED)', COLORS.payloadMagenta, 1.25);
+        game.spawnDeleteBurst(blastX, blastY, COLORS.payloadMagenta, 8, 115, 'PLAYER');
+        game.spawnPopup(blastX, blastY - 24, `MAX ${ZERO_DAY_MAX_INFECTED} INFECTED`, COLORS.payloadMagenta, 1.25);
         removePowerupSlot(game, 'PAYLOAD', true);
       }
       if (game.updateStatusPills) game.updateStatusPills();
@@ -1667,11 +1769,18 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
       if (Math.hypot(target.x - vb.x, target.y - vb.y) <= (target.hitRadius || 16) + 5) {
         hit = true;
         if (damageEnemyFn) {
-          damageEnemyFn(game, ei, vb.dmg, vb.x, vb.y, COLORS.payloadTeal, false, { fromVirusBullet: true });
+          damageEnemyFn(game, ei, vb.dmg, vb.x, vb.y, COLORS.payloadTeal, false, { fromVirusBullet: true, source: 'PAYLOAD' });
         }
-        // If target survived the 0.5 dmg hit, spread virus to equal or lower rank (max 6 infected)
+        // If target survived the 0.5 dmg hit, spread virus to ANY tier (max 10 infected),
+        // or 5% chance to restart the 8s timer if target is already infected!
         if (game.enemies.indexOf(target) >= 0) {
-          tryInfectEnemy(game, target, vb.sourceTier, false);
+          if (isEnemyInfected(game, target)) {
+            if (Math.random() < ZERO_DAY_BULLET_INFECT_CHANCE) {
+              tryInfectEnemy(game, target, 4, false, { allowRefresh: true, silent: true });
+            }
+          } else {
+            tryInfectEnemy(game, target, 4, false);
+          }
         }
         break;
       }

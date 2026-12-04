@@ -303,6 +303,48 @@ export class SynthEngine {
     });
   }
 
+  playMetamorphShot() {
+    this.tone(1180, 420, 0.13, 'sawtooth', 0.18, 0);
+    this.tone(860, 1480, 0.09, 'triangle', 0.14, 0.02);
+  }
+
+  playMetamorphAdapt() {
+    this.tone(320, 960, 0.18, 'square', 0.18, 0);
+    this.tone(640, 1280, 0.22, 'triangle', 0.2, 0.08);
+    this.noise(0.12, 0.14, 1800);
+  }
+
+  playMetamorphAbsorb() {
+    [260, 390, 520, 780, 1040].forEach((f, i) => {
+      this.tone(f, f * 1.18, 0.14, 'sawtooth', 0.17, i * 0.055);
+    });
+    this.noise(0.24, 0.2, 1100);
+  }
+
+  playMetamorphRegen() {
+    this.tone(620, 920, 0.08, 'sine', 0.11);
+  }
+
+  playBeaconDeploy() {
+    this.tone(420, 840, 0.12, 'triangle', 0.18, 0);
+    this.tone(840, 1120, 0.1, 'sine', 0.14, 0.05);
+  }
+
+  playBeaconPlace() {
+    this.tone(523.25, 783.99, 0.14, 'triangle', 0.22, 0);
+    this.tone(1046.5, 1318.5, 0.18, 'sine', 0.18, 0.06);
+  }
+
+  playBeaconPulse() {
+    this.tone(360, 720, 0.14, 'sine', 0.14, 0);
+    this.tone(720, 480, 0.12, 'triangle', 0.1, 0.04);
+  }
+
+  playBeaconShield() {
+    this.tone(660, 990, 0.1, 'triangle', 0.17, 0);
+    this.tone(990, 1320, 0.12, 'sine', 0.14, 0.04);
+  }
+
   startTractorBeam() {
     if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.tractorOsc) return;
     try {

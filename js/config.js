@@ -25,6 +25,9 @@ export const MASTER_ENFORCER_HP = 18;           // Master Enforcers take 18 hits
 export const MASTER_DIVE_VOLLEY_CAP = 3;        // Max 3 diving triple-bullet volleys shared across all concurrently diving Master Enforcers
 export const MASTER_STREAK_REWARD_COUNT = 10;   // Kill 10 Master Flux or Null without dying -> glowing reward capsule
 export const ELITE_ABDUCTION_CHANCE = 0.10;     // 10% chance per wave for 1 Elite Enforcer to abduct
+export const MASTER_ABDUCTION_CHANCE = 0.10;    // 10% chance per wave for 1 present Master Enforcer to abduct (waits post-respawn if another abducts)
+export const PRISM_SHIELD_HP = 3;               // Light Prism Aura Shield: 3 HP independently per fighter (Clone-style i-frames + pilot blink on break)
+export const PRISM_SHIELD_IFRAMES = 0.32;       // Brief per-fighter hit invulnerability so multi-frame hits don't shred all 3 HP at once
 export const HARD_FIELD_DEBUFF_CHANCE = 0.50;   // Hard Mode: 50% chance when surviving Master/Elite re-enters
 export const HARD_FIELD_DEBUFF_DUR = 4.0;       // 4.0s Flux / Null Field CRT debuff duration
 export const NULL_FIELD_DMG_MULT = 0.33;        // Null Field reduces player damage to 0.33x
@@ -82,12 +85,38 @@ export const CHALLENGE_BOTNET_BLITZ_MIN = 1.0;  // Challenge Botnets take turns 
 export const CHALLENGE_BOTNET_BLITZ_MAX = 3.0;
 export const POLYMORPH_START_SECTOR = 3;        // Elite Tier: Solo Polymorphs appear Sec 03+ (normal waves, full formations & 2% Challenge swaps)
 export const POLYMORPH_HP = 6;                  // 6 HP Master-Enforcer-sized elite engine
-export const POLYMORPH_MAX_BOTNETS = 5;         // Solo Polymorph grabs at most 5 eligible entities at once
+export const POLYMORPH_MAX_BOTNETS = 5;         // Solo Polymorph grabs up to 5 eligible entities at once
 export const POLYMORPH_BOTNET_FIRE_INTERVAL = 0.6; // Solo Polymorph fires one Botnet at a time every 0.6s
-export const POLYMORPH_SPAWN_INFECT_MIN_DELAY = 2.0; // 2-3s random delay after solo Polymorph spawns before infecting
-export const POLYMORPH_SPAWN_INFECT_MAX_DELAY = 3.0;
+export const POLYMORPH_FORMATION_INFECT_DELAY = 2.0; // Exact 2.0s delay after flying into formation before infecting 5 entities
+export const POLYMORPH_SPAWN_INFECT_MIN_DELAY = 2.0; // Legacy alias
+export const POLYMORPH_SPAWN_INFECT_MAX_DELAY = 2.0; // Legacy alias
 export const POLYMORPH_EMPTY_DIVE_DELAY = 6.0;  // Both individual & Mirai Legion Polymorphs dive like regular ships if nothing to grab for 6s
+export const SOLO_POLY_PAYLOAD_DROP = 0.10;     // Solo Polymorphs drop Zero-Day Payload Capsule at 10% chance!
 export const MIRAI_LEGION_START_SECTOR = 5;     // Master Tier: Mirai Legion (Polymorph + Botnet mini-formation) Sec 05+
+
+// SECTOR 9 METAMORPH & PULSE BEACON CONSTANTS
+export const METAMORPH_START_SECTOR = 9;        // Master Tier: Metamorph debuts in Sector 09+ (and Hard Mode!)
+export const METAMORPH_HP = 36;                 // 36 HP adaptive Master core (same size as Polymorph)
+export const METAMORPH_ADAPT_HP = 24;           // At <= 24 HP, gains 75% resistance to highest-damage power-up
+export const METAMORPH_RESIST_MULT = 0.25;      // 75% resistance -> takes 25% damage from adapted power-up
+export const METAMORPH_ABSORB_HP = 12;          // At <= 12 HP, absorbs random Elite/Master + regenerates 12 HP
+export const METAMORPH_REGEN_TOTAL = 12;        // Regenerates 12 HP total (1 HP every 0.5s over 6.0s)
+export const METAMORPH_REGEN_INTERVAL = 0.5;    // +1 HP every 0.5s
+export const METAMORPH_FIRE_INTERVAL = 3.0;     // Fires lock-on bullet once every 3.0 seconds
+export const METAMORPH_BULLET_SPEED = Math.round(BOTNET_BLITZ_SPEED * 1.5); // 690 px/s (1.5x blitzing botnet speed!)
+export const METAMORPH_DROP_BEACON = 0.30;      // 30% Pulse Beacon Capsule
+export const METAMORPH_DROP_PAYLOAD = 0.10;     // 10% Zero-Day Payload Capsule
+export const METAMORPH_DROP_PLASMA = 0.04;      // 4% Plasma Rings Capsule
+export const METAMORPH_DROP_PURPLE = 0.02;      // 2% Arc Wave Capsule
+
+export const BEACON_POWERUP_START_SECTOR = 9;   // Pulse Beacon Capsule unlocks Sector 09+ & joins Light Prism pool!
+export const BEACON_DURATION = 12.0;            // 12.0s active duration once placed (pauses between waves/banners)
+export const BEACON_PULSE_INTERVAL = 1.0;       // Pulses once every 1.0 second
+export const BEACON_PULSE_RADIUS = 116;         // Expanding pulse blast & shield radius (~3 fighter widths)
+export const BEACON_PULSE_DMG = 1.0;            // 1 damage to enemies per pulse
+export const BEACON_SHIELD_MAX_HP = 3;          // +1 HP shield per pulse up to max 3 HP
+export const BEACON_SHIELD_IFRAMES = 0.35;      // Brief per-hit shield i-frames so overlapping hits don't shred all 3 HP
+export const BEACON_ORB_SPEED = 780;            // Quick vertical sweep speed to top of map & back to player while aiming!
 export const MIRAI_LEGION_POLY_HP = 20;         // Mirai Legion [Offense] Polymorph has 20 HP; killing it destroys its Botnets too!
 export const MIRAI_LEGION_DEFENSE_POLY_HP = 32; // Mirai Legion [Defense] Polymorph has 32 HP; killing it destroys its Botnets too!
 export const MIRAI_LEGION_OFFENSE_BOTNET_HP = 4; // Mirai Legion [Offense] Botnets have 4 HP in formation (1-shot while launched!)
@@ -104,13 +133,17 @@ export const MIRAI_BOTNET_DROP_CHANCE = 0.03;   // 3% individual drop chance per
 
 // POWER-UP CAP & ZERO-DAY PAYLOAD CONSTANTS
 export const MAX_ACTIVE_POWERUPS = 6;           // Max 6 active power-ups; 7th shifts oldest into paused standby!
+export const MAX_READY_SLOTS = 6;               // Max 6 distinct Ready activation button slots shown; extras wait in hidden queue!
 export const PAYLOAD_POWERUP_START_SECTOR = 5;  // Payload Capsule (Zero-Day) drops from Mirai Legion Polymorphs (Sec 05+)
-export const ZERO_DAY_CHARGE_DUR = 4.0;         // 4.0s charge (cannot shoot while charging), then auto-fires
+export const ZERO_DAY_CHARGE_DUR = 3.0;         // 3.0s charge (cannot fire while charging!), then auto-fires
 export const ZERO_DAY_SHOT_SPEED = 680;         // Fast upward Zero-Day payload bolt
-export const ZERO_DAY_VIRUS_DUR = 4.0;          // Each infected enemy stays infected for 4.0s
-export const ZERO_DAY_BONUS_DUR = 11.0;         // 11.0s Aurex 1.3x damage bonus (activates on hit; wasted if missed!)
-export const ZERO_DAY_BONUS_DMG_MULT = 1.3;     // 1.3x damage to infected enemies across ALL active power-ups & shots
-export const ZERO_DAY_MAX_INFECTED = 6;         // Max 6 infected entities active at once
+export const ZERO_DAY_AOE_RADIUS = 56;          // Same AoE radius as Electro Ball Cannon (56px) — glitch explosion AoE!
+export const ZERO_DAY_DEATH_AOE_RADIUS = 64;    // Infected enemy defeated by player explodes in a glitch AoE that spreads infection
+export const ZERO_DAY_VIRUS_DUR = 8.0;          // Each infected enemy stays infected for 8.0s (Centoids move 2x slower!)
+export const ZERO_DAY_BONUS_DUR = 16.0;         // 16.0s Aurex 1.5x damage bonus (activates on hit; wasted if missed!)
+export const ZERO_DAY_BONUS_DMG_MULT = 1.5;     // 1.5x damage to infected enemies across ALL active power-ups & shots
+export const ZERO_DAY_MAX_INFECTED = 10;        // Max 10 infected entities active at once (no tier limit!)
+export const ZERO_DAY_BULLET_INFECT_CHANCE = 0.05; // Zero-Day bullets: 5% chance to infect non-infected or restart 8s timer on infected
 export const ZERO_DAY_BULLET_SPEED = 380;       // Half player bullet speed (760 * 0.5 = 380 px/s)
 export const ZERO_DAY_BULLET_DMG = 0.5;         // Half player bullet damage (0.5 dmg)
 
@@ -128,10 +161,11 @@ export const UNIT_META = {
   MASTER_FLUX_ENFORCER: { tier: 4, cost: 6, minSec: MASTER_START_SECTOR },
   MASTER_NULL_ENFORCER: { tier: 4, cost: 6, minSec: MASTER_START_SECTOR },
   CENTOPHAGE:           { tier: 4, cost: 6, minSec: CENTOPHAGE_START_SECTOR },
-  MIRAI_LEGION:         { tier: 4, cost: 6, minSec: MIRAI_LEGION_START_SECTOR, noFullFormSwap: true }
+  MIRAI_LEGION:         { tier: 4, cost: 6, minSec: MIRAI_LEGION_START_SECTOR, noFullFormSwap: true },
+  METAMORPH:            { tier: 4, cost: 6, minSec: METAMORPH_START_SECTOR }
 };
 
-// POWER-UP CONSTANTS (Stackable Gauge-based Cyan, Red, Purple, Yellow & Clone Capsules!)
+// POWER-UP CONSTANTS (Stackable Gauge-based Cyan, Red, Purple, Yellow, Clone, Plasma, Payload & Pulse Beacon Capsules!)
 export const CYAN_POWERUP_START_SECTOR = 2;     // Cyan Capsule unlocks at Sector 02 Wave 3/4
 export const CYAN_POWERUP_START_WAVE = 3;
 export const RED_POWERUP_START_SECTOR = 3;      // Red Capsule unlocks at Sector 03
@@ -142,13 +176,16 @@ export const CLONE_POWERUP_START_SECTOR = 7;    // Dark Blue/Purple Capsule (Fig
 export const PLASMA_POWERUP_START_SECTOR = 8;   // Plasma Capsule (Plasma Rings) unlocks Sector 08+ & 25% Centophage drop
 
 // Dynamic Hard Mode unlock floor: automatically tracks the highest unlock sector across ALL mobs & capsules!
+// Every new power-up registered here automatically joins Light Prisms, 1UP reserves, floating capsules & Challenge bonuses.
 export const CAPSULE_UNLOCK_SECTORS = {
   CYAN: CYAN_POWERUP_START_SECTOR,
   RED: RED_POWERUP_START_SECTOR,
   PURPLE: PURPLE_POWERUP_START_SECTOR,
+  PAYLOAD: PAYLOAD_POWERUP_START_SECTOR,
   YELLOW: YELLOW_POWERUP_START_SECTOR,
   CLONE: CLONE_POWERUP_START_SECTOR,
-  PLASMA: PLASMA_POWERUP_START_SECTOR
+  PLASMA: PLASMA_POWERUP_START_SECTOR,
+  BEACON: BEACON_POWERUP_START_SECTOR
 };
 export const HARD_MODE_MAX_UNLOCK_SECTOR = Math.max(
   ...Object.values(UNIT_META).map(m => m.minSec || 1),
@@ -193,7 +230,7 @@ export const RED_LASER_TICK_MULT = 20;          // 20x tick rate (~121 ticks/sec
 export const RED_LASER_TICK_DMG = 2.0 / RED_LASER_TICK_MULT;    // 0.1 base dmg per rapid laser tick (2x vs Normal tier!)
 export const RED_LASER_THREAD_CHIP = 1.0 / RED_LASER_TICK_MULT; // 0.05 Null Thread chip per rapid tick (exact same ~1s shatter)
 export const CAPSULE_DROP_DELAY = 1.0;          // Destroyed enemies drop capsules 1 second later
-export const FLOATING_CAPSULE_CHANCE = 0.20;    // 20% chance every standard wave once capsules unlock
+export const FLOATING_CAPSULE_CHANCE = 0.10;    // 10% chance every standard wave once capsules unlock
 export const TOUCH_HINT_DURATION = 1.5;         // Touch indicator lasts 1.5s starting immediately upon touch
 
 // Mid-arena playfield bounds where power-up capsules float and are shot to activate
@@ -212,7 +249,7 @@ export const ARC_WAVE_MANUAL_COOLDOWN = 0.45;   // Manual fire spacing when AUTO
 export const ARC_WAVE_SPEED = 420;              // Upward wave speed
 export const PURPLE_FIRE_SPEED_MULT = 1.5;      // Purple bullets shoot 1.5x faster
 export const CANNON_SHOT_SPEED = 480;           // AOE Cannon Shot velocity
-export const CANNON_AOE_RADIUS = 276;           // Massive 2x AOE blast radius
+export const CANNON_AOE_RADIUS = 193;           // Nerfed 30% from 276 -> 193px AOE blast radius (detonates on impact only!)
 export const CANNON_AUTO_FIRE_DELAY = 3.0;      // Auto-fires 3s after 1st cannon tap if not double-tapped
 
 // WEAPON & THREAD CONSTANTS
@@ -224,8 +261,8 @@ export const PLAYER_SPEED = 310;
 export const THREAD_LIFETIME = 4.8;             // Double-length Threads (4.8s duration & 2x path span)
 export const FLUX_THREAD_BULLET_SLOW = 9;       // Cyan Flux Threads slow passing bullets by 9x
 export const SLOWED_BULLET_DISSOLVE_TIME = 2.0; // Bullets slowed by Flux Threads dissolve after 2.0s
-export const NULL_THREAD_HITS = 6;              // Crimson Null Threads take 6 hits to shatter
-export const ELITE_SURGE_CHANCE = 0.12;         // 12% chance for +2..4 consecutive Enforcer Wings
+export const NULL_THREAD_HITS = 5;              // Crimson Null Threads take 5 hits to shatter
+export const ELITE_SURGE_CHANCE = 0.12;         // 12% chance for +1..4 consecutive Enforcer Wings
 export const MASTER_SURGE_CHANCE = 0.22;        // 22% surge chance for Master Enforcers
 export const ELITE_SURGE_INTERVAL = 0.36;
 
@@ -272,6 +309,14 @@ export const COLORS = {
   miraiOffMint: '#2bffaa',
   miraiDefCoral: '#ff6d47',
   miraiDefCobalt: '#4a9bff',
+  metamorphGold: '#4dfff6',
+  metamorphSilver: '#b8c6dc',
+  metamorphCrimson: '#7b5cff',
+  metamorphAuroraCyan: '#4dfff6',
+  metamorphAuroraBlue: '#21a6ff',
+  metamorphAuroraViolet: '#8a5cff',
+  beaconEmerald: '#21a6ff',
+  beaconBright: '#a8f4ff',
   white: '#ecffff'
 };
 
@@ -353,9 +398,10 @@ export const ARCHIVE_ENTRIES = [
     stats: [
       { text: '2D DODGE ZONE', cls: 'emerald' },
       { text: '~6 SHOTS/SEC', cls: '' },
-      { text: 'DUAL RESCUE', cls: 'gold' }
+      { text: '5-LIFE 1UP -> DUAL', cls: 'gold' },
+      { text: `PRISM SHIELD (${PRISM_SHIELD_HP} HP x2)`, cls: 'emerald' }
     ],
-    desc: 'Your AUREX (Adaptive Unified Recursive EXecution) fighter moves freely across the lower 2/5ths of the Nexus for bullet-hell dodging. Touch and drag anywhere below the dotted line on touchscreens (or use WASD/Arrows on PC). Rescue a captured fighter from an Enforcer to unlock twin-volley Dual-Fighter firepower.'
+    desc: `Your AUREX (Adaptive Unified Recursive EXecution) fighter moves freely across the lower 2/5ths of the Nexus for bullet-hell dodging. Rescue a captured fighter — or earn a 1UP at full 5 lives — to deploy a 2nd Dual Fighter! Earning a 1UP at full 5 lives while Dual Fighter is already active wraps EACH fighter independently in a ${PRISM_SHIELD_HP}-HP Light Prism Aura Shield that dissolves in a chromatic glitch burst with brief pilot invincibility when depleted.`
   },
   {
     id: 'CAPSULE_CYAN',
@@ -397,9 +443,9 @@ export const ARCHIVE_ENTRIES = [
       { text: `${ARC_WAVE_MAX} WIDE WAVES (${ARC_WAVE_DMG} DMG)`, cls: '' },
       { text: 'STACKABLE', cls: 'emerald' },
       { text: 'VOIDS BULLETS', cls: 'gold' },
-      { text: '2x AOE CANNON', cls: 'warn' }
+      { text: 'IMPACT AOE CANNON', cls: 'warn' }
     ],
-    desc: `Purple power-up (${_fmtSec(PURPLE_POWERUP_START_SECTOR)}+) — shoot the capsule to charge ${ARC_WAVE_MAX} wide bullet-voiding Arc Waves (${ARC_WAVE_DMG} dmg each)! After the ${ARC_WAVE_MAX}th wave, double-tap Fire to unleash a massive 2x-radius AOE Cannon Shot (Tap 1 supercharges with violent vibration; Tap 2 fires, or auto-fires after ${CANNON_AUTO_FIRE_DELAY}s).`
+    desc: `Purple power-up (${_fmtSec(PURPLE_POWERUP_START_SECTOR)}+) — shoot the capsule to charge ${ARC_WAVE_MAX} wide bullet-voiding Arc Waves (${ARC_WAVE_DMG} dmg each)! After the ${ARC_WAVE_MAX}th wave, double-tap Fire to unleash an impact-detonating AOE Cannon Shot (Tap 1 supercharges with violent vibration; Tap 2 fires, or auto-fires after ${CANNON_AUTO_FIRE_DELAY}s — must hit a target to detonate).`
   },
   {
     id: 'CAPSULE_YELLOW',
@@ -450,12 +496,26 @@ export const ARCHIVE_ENTRIES = [
     badgeClass: 'payload',
     cardClass: 'tier-pwr-payload',
     stats: [
-      { text: `${ZERO_DAY_CHARGE_DUR}s CHARGE (NO FIRE)`, cls: 'warn' },
-      { text: `${ZERO_DAY_VIRUS_DUR}s VIRUS (MAX ${ZERO_DAY_MAX_INFECTED})`, cls: 'emerald' },
-      { text: `${ZERO_DAY_BONUS_DUR}s ${ZERO_DAY_BONUS_DMG_MULT}x ALL PWR`, cls: 'gold' },
-      { text: `${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} LEGION POLY DROP`, cls: '' }
+      { text: `${ZERO_DAY_CHARGE_DUR}s CHARGE + GLITCH AOE`, cls: 'warn' },
+      { text: `${ZERO_DAY_VIRUS_DUR}s VIRUS (MAX ${ZERO_DAY_MAX_INFECTED}, ANY TIER)`, cls: 'emerald' },
+      { text: `${ZERO_DAY_BONUS_DUR}s ${ZERO_DAY_BONUS_DMG_MULT}x + 5% BULLETS`, cls: 'gold' },
+      { text: 'DEATH GLITCH AOE', cls: '' }
     ],
-    desc: `Glitch-magenta & signal-teal Payload Capsule (drops ONLY from Mirai Legion Polymorphs at ${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)}) — grants a ship aura whenever active. Tap Fire to charge for ${ZERO_DAY_CHARGE_DUR}s (cannot shoot while charging), then auto-fires a Zero-Day bolt. Hitting an enemy infects it for ${ZERO_DAY_VIRUS_DUR}s with a glitching gradient aura so it fires half-speed, half-damage virus bolts at allies (spreading to equal or lower tiers, max ${ZERO_DAY_MAX_INFECTED} infected; enemies cannot be re-infected once infected) and activates an ${ZERO_DAY_BONUS_DUR}s ${ZERO_DAY_BONUS_DMG_MULT}x damage bonus across ALL active power-ups against infected targets! Missing wastes the shot.`
+    desc: `Glitch-magenta & signal-teal Payload Capsule (${_fmtSec(PAYLOAD_POWERUP_START_SECTOR)}+ • drops from Mirai Legion Polymorphs at ${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)}, Solo Polymorphs & Metamorphs at ${_fmtPct(SOLO_POLY_PAYLOAD_DROP)}, plus Light Prisms, 1UP reserves & floating capsules) — tap Fire to charge for ${ZERO_DAY_CHARGE_DUR}s (you cannot fire while charging), then auto-fires a Zero-Day bolt. On hit, erupts in a fractured Glitch Explosion AOE (same size as Electro Ball Cannon) infecting enemies for ${ZERO_DAY_VIRUS_DUR}s (max ${ZERO_DAY_MAX_INFECTED}, NO tier limits so Normal can infect Masters; slows infected Centoids 2x) and activates a ${ZERO_DAY_BONUS_DUR}s ${ZERO_DAY_BONUS_DMG_MULT}x damage bonus + Zero-Day bullets (${_fmtPct(ZERO_DAY_BULLET_INFECT_CHANCE)} chance to infect or restart the ${ZERO_DAY_VIRUS_DUR}s timer). Infected enemies defeated by you explode in a Glitch AOE that spreads infection!`
+  },
+  {
+    id: 'CAPSULE_BEACON',
+    name: 'PULSE BEACON',
+    badge: `POWER-UP • ${_fmtSec(BEACON_POWERUP_START_SECTOR)}+`,
+    badgeClass: 'beacon',
+    cardClass: 'tier-pwr-beacon',
+    stats: [
+      { text: `${BEACON_DURATION}s DEPLOYED ORB`, cls: 'emerald' },
+      { text: `${BEACON_PULSE_INTERVAL}s PULSE (${BEACON_PULSE_DMG} DMG)`, cls: 'warn' },
+      { text: `+1 SHIELD/PULSE (MAX ${BEACON_SHIELD_MAX_HP} HP)`, cls: 'gold' },
+      { text: `${_fmtPct(METAMORPH_DROP_BEACON)} METAMORPH DROP`, cls: '' }
+    ],
+    desc: `Emerald-white Pulse Beacon Capsule (${_fmtSec(BEACON_POWERUP_START_SECTOR)}+ • ${_fmtPct(METAMORPH_DROP_BEACON)} Metamorph drop & Light Prism pool) — press Fire once to launch a rapid vertical targeting orb sweeping up and down relative to your ship, move to align it anywhere on the field, and press Fire again to anchor it for ${BEACON_DURATION}s! Emits a pulse ring every ${BEACON_PULSE_INTERVAL}s that deals ${BEACON_PULSE_DMG} damage to enemies inside and grants you +1 HP Beacon Shield per pulse (up to ${BEACON_SHIELD_MAX_HP} HP max)!`
   },
   {
     id: 'DRONE',
@@ -575,11 +635,25 @@ export const ARCHIVE_ENTRIES = [
     cardClass: 'tier-mirai-solo',
     stats: [
       { text: `HP: ${POLYMORPH_HP}`, cls: '' },
-      { text: `MAX ${POLYMORPH_MAX_BOTNETS} BOTS • ${POLYMORPH_BOTNET_FIRE_INTERVAL}s FIRE`, cls: 'warn' },
-      { text: 'HIT TO RELEASE', cls: 'emerald' },
-      { text: `${POLYMORPH_EMPTY_DIVE_DELAY}s EMPTY DIVE`, cls: '' }
+      { text: `MAX ${POLYMORPH_MAX_BOTNETS} (NORMAL–ELITE)`, cls: 'warn' },
+      { text: `${_fmtPct(SOLO_POLY_PAYLOAD_DROP)} ZERO-DAY DROP`, cls: 'gold' },
+      { text: 'HIT TO RELEASE', cls: 'emerald' }
     ],
-    desc: `Master-sized shifting prism malware engine (${_fmtSec(POLYMORPH_START_SECTOR)}+, ${POLYMORPH_HP} HP). Appears as a swap-in across normal waves, full formations, and Challenges (2% chance). After a ${POLYMORPH_SPAWN_INFECT_MIN_DELAY}-${POLYMORPH_SPAWN_INFECT_MAX_DELAY}s spawn delay (when out of Botnets), it magnetizes up to ${POLYMORPH_MAX_BOTNETS} eligible Normal & Advanced tier enemies (including single-head Centoids) into personal Botnets and fires them one at a time every ${POLYMORPH_BOTNET_FIRE_INTERVAL}s. Shooting the Polymorph releases its corrupted Botnets back to normal, and if it has nothing to grab for ${POLYMORPH_EMPTY_DIVE_DELAY}s it dives like a regular ship!`
+    desc: `Master-sized shifting prism malware engine (${_fmtSec(POLYMORPH_START_SECTOR)}+, ${POLYMORPH_HP} HP). Appears as a swap-in across normal waves, full formations, and Challenges (2% chance). In sector waves, ${POLYMORPH_FORMATION_INFECT_DELAY}s after flying into formation (when out of Botnets), it magnetizes & infects up to ${POLYMORPH_MAX_BOTNETS} Normal–Elite tier entities at once into personal Botnets and fires them one at a time every ${POLYMORPH_BOTNET_FIRE_INTERVAL}s (Challenge solo Polymorphs must be visible on screen first). Shooting it releases its Botnets back to normal, and defeating it rolls a ${_fmtPct(SOLO_POLY_PAYLOAD_DROP)} Zero-Day drop!`
+  },
+  {
+    id: 'METAMORPH',
+    name: 'METAMORPH',
+    badge: `MASTER • ${_fmtSec(METAMORPH_START_SECTOR)}+`,
+    badgeClass: 'metamorph',
+    cardClass: 'tier-metamorph',
+    stats: [
+      { text: `HP: ${METAMORPH_HP}`, cls: 'warn' },
+      { text: `${METAMORPH_BULLET_SPEED} px/s LOCK-ON (${METAMORPH_FIRE_INTERVAL}s)`, cls: 'gold' },
+      { text: `24 HP: -75% TOP PWR • 12 HP: ABSORB +12 HP`, cls: 'emerald' },
+      { text: `DROP: ${_fmtPct(METAMORPH_DROP_BEACON)}B / ${_fmtPct(METAMORPH_DROP_PAYLOAD)}Z / ${_fmtPct(METAMORPH_DROP_PLASMA)}P / ${_fmtPct(METAMORPH_DROP_PURPLE)}A`, cls: '' }
+    ],
+    desc: `Adaptive Master-tier chrome-gold prism dreadnought (${_fmtSec(METAMORPH_START_SECTOR)}+, ${METAMORPH_HP} HP, Polymorph-sized). Fires custom high-velocity homing lock-on lances at 1.5x blitzing Botnet speed (${METAMORPH_BULLET_SPEED} px/s) every ${METAMORPH_FIRE_INTERVAL}s. At ${METAMORPH_ADAPT_HP} HP, permanently resists the power-up that dealt the most damage to it by 75%. At ${METAMORPH_ABSORB_HP} HP, absorbs a random Elite or Master tier unit's powers, movement & attacks (Centoid family copies movement with no splitting) while regenerating ${METAMORPH_REGEN_TOTAL} HP (1 HP every ${METAMORPH_REGEN_INTERVAL}s)! Drops: ${_fmtPct(METAMORPH_DROP_BEACON)} Pulse Beacon, ${_fmtPct(METAMORPH_DROP_PAYLOAD)} Zero-Day, ${_fmtPct(METAMORPH_DROP_PLASMA)} Plasma Rings, ${_fmtPct(METAMORPH_DROP_PURPLE)} Arc Wave.`
   },
   {
     id: 'MIRAI_LEGION',
@@ -635,7 +709,7 @@ export const ARCHIVE_ENTRIES = [
       { text: 'DROP: 25%C / 5%R / 10%P', cls: 'gold' },
       { text: `${MASTER_STREAK_REWARD_COUNT}-KILL STREAK REWARD`, cls: 'emerald' }
     ],
-    desc: `Master-tier Flux dreadnought ringed in a radiant cyan aura (${_fmtSec(MASTER_START_SECTOR)}+ alongside Elites, and guarded in Challenge ${CHALLENGE_MASTER_START}+ / Hard Mode). Diving Masters share a max pool of ${MASTER_DIVE_VOLLEY_CAP} triple-bullet volleys across all diving Masters. Kill ${MASTER_STREAK_REWARD_COUNT} without dying for a glowing Cyan reward capsule! On Hard Mode, re-entering after a dive can trigger a ${HARD_FIELD_DEBUFF_DUR}s Flux Field (1.5x slower move & fire rate).`
+    desc: `Master-tier Flux dreadnought ringed in a radiant cyan aura (${_fmtSec(MASTER_START_SECTOR)}+ alongside Elites, and guarded in Challenge ${CHALLENGE_MASTER_START}+ / Hard Mode). Diving Masters share a max pool of ${MASTER_DIVE_VOLLEY_CAP} triple-bullet volleys across all diving Masters, and one present Master rolls ${_fmtPct(MASTER_ABDUCTION_CHANCE)} per wave to abduct (waiting until post-respawn invincibility ends if another Enforcer abducts). Kill ${MASTER_STREAK_REWARD_COUNT} without dying for a glowing Cyan reward capsule! On Hard Mode, re-entering after a dive can trigger a ${HARD_FIELD_DEBUFF_DUR}s Flux Field (1.5x slower move & fire rate).`
   },
   {
     id: 'MASTER_NULL_ENFORCER',
@@ -649,7 +723,7 @@ export const ARCHIVE_ENTRIES = [
       { text: 'DROP: 25%R / 5%C / 10%P', cls: 'gold' },
       { text: `${MASTER_STREAK_REWARD_COUNT}-KILL STREAK REWARD`, cls: 'emerald' }
     ],
-    desc: `Master-tier Null warframe blazing with a crimson-red aura (${_fmtSec(MASTER_START_SECTOR)}+ alongside Elites, and guarded in Challenge ${CHALLENGE_MASTER_START}+ / Hard Mode). Diving Masters share a max pool of ${MASTER_DIVE_VOLLEY_CAP} triple-bullet volleys across all diving Masters. Kill ${MASTER_STREAK_REWARD_COUNT} without dying for a glowing Red reward capsule! On Hard Mode, re-entering after a dive can trigger a ${HARD_FIELD_DEBUFF_DUR}s Null Field (reduces player damage to ${NULL_FIELD_DMG_MULT}x).`
+    desc: `Master-tier Null warframe blazing with a crimson-red aura (${_fmtSec(MASTER_START_SECTOR)}+ alongside Elites, and guarded in Challenge ${CHALLENGE_MASTER_START}+ / Hard Mode). Diving Masters share a max pool of ${MASTER_DIVE_VOLLEY_CAP} triple-bullet volleys across all diving Masters, and one present Master rolls ${_fmtPct(MASTER_ABDUCTION_CHANCE)} per wave to abduct (waiting until post-respawn invincibility ends if another Enforcer abducts). Kill ${MASTER_STREAK_REWARD_COUNT} without dying for a glowing Red reward capsule! On Hard Mode, re-entering after a dive can trigger a ${HARD_FIELD_DEBUFF_DUR}s Null Field (reduces player damage to ${NULL_FIELD_DMG_MULT}x).`
   },
   {
     id: 'ENFORCER_WING',

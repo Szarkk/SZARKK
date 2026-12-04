@@ -5,6 +5,8 @@
 import {
   ARCHIVE_ENTRIES,
   ARC_WAVE_MAX,
+  BEACON_DURATION,
+  BEACON_SHIELD_MAX_HP,
   CANNON_AUTO_FIRE_DELAY,
   CHAIN_LIGHTNING_CANNON_CHARGE_DUR,
   CHAIN_LIGHTNING_MAX_SHOTS,
@@ -13,6 +15,7 @@ import {
   GAME_VERSION,
   LOGICAL_H,
   LOGICAL_W,
+  MAX_READY_SLOTS,
   PLASMA_AIM_TIMEOUT,
   PLASMA_BORDER_DUR,
   PLASMA_RING_COUNT,
@@ -23,6 +26,7 @@ import {
   TAP_BUFFER_TIME,
   TOUCH_HINT_DURATION,
   YELLOW_SHOT_ENERGY_COST,
+  ZERO_DAY_BONUS_DMG_MULT,
   ZERO_DAY_BONUS_DUR,
   ZERO_DAY_CHARGE_DUR
 } from './config.js';
@@ -609,7 +613,8 @@ export function renderArchivePreviews(game) {
       drawEnforcerWingSprite(c, { variant: 'FLUX', x: 22, y: 30 + bob, angle: -Math.PI / 2 }, game.enemySkin, t);
       drawEnforcerWingSprite(c, { variant: 'NULL', x: 46, y: 30 - bob, angle: -Math.PI / 2 }, game.enemySkin, t);
     } else {
-      const isMaster = p.id === 'MASTER_FLUX_ENFORCER' || p.id === 'MASTER_NULL_ENFORCER';
+      const isMeta = p.id === 'METAMORPH';
+      const isMaster = p.id === 'MASTER_FLUX_ENFORCER' || p.id === 'MASTER_NULL_ENFORCER' || isMeta;
       const isPulsar = p.id === 'PULSAR';
       const isPoly = p.id === 'POLYMORPH';
       const isBot = p.id === 'BOTNET';
@@ -621,8 +626,8 @@ export function renderArchivePreviews(game) {
         miraiArchetype: (isPoly || isBot) ? 'SOLO' : null,
         x: 34,
         y: isPulsar ? 27 + bob : 30 + bob,
-        hp: isMaster ? 18 : (p.id === 'V1_ENFORCER' || isBot ? 3 : 6),
-        maxHp: isMaster ? 18 : (p.id === 'V1_ENFORCER' || isBot ? 3 : 6),
+        hp: isMeta ? 36 : (isMaster ? 18 : (p.id === 'V1_ENFORCER' || isBot ? 3 : 6)),
+        maxHp: isMeta ? 36 : (isMaster ? 18 : (p.id === 'V1_ENFORCER' || isBot ? 3 : 6)),
         hitFlash: 0,
         angle: 0,
         animPhase: 0
@@ -682,6 +687,7 @@ export function renderArchivePreviews(game) {
 }
 
 const ENEMY_SHOWCASE_CYCLE = [
+  { type: 'METAMORPH', scale: 0.78, yOff: 1 },
   { type: 'MASTER_FLUX_ENFORCER', scale: 0.76, yOff: 3 },
   { type: 'MASTER_NULL_ENFORCER', scale: 0.76, yOff: 3 },
   { type: 'POLYMORPH', scale: 0.78, yOff: 1 },
@@ -896,6 +902,7 @@ function getLbPowerupChipClass(type) {
   if (type === 'CLONE') return 'pwr-clone';
   if (type === 'PLASMA') return 'pwr-plasma';
   if (type === 'PAYLOAD') return 'pwr-payload';
+  if (type === 'BEACON') return 'pwr-beacon';
   return 'pwr-cyan';
 }
 
@@ -1080,6 +1087,10 @@ export function resetInputs(game) {
   game.firePointerIds.clear();
   game.dragPointerId = null;
   game.dragActive = false;
+  game.plasmaAimPointerId = null;
+  game._resetDragAnchor = false;
+  game._lastReadyPtrId = null;
+  game._suppressReadyPtrUntil = 0;
   game.tapFireBuffer = 0;
   game.freshFirePress = false;
   updateControlPressVisuals(game);
@@ -1187,17 +1198,20 @@ export function syncControlsUI(game) {
   writeLS(STORAGE_KEYS.sfx, game.sfxEnabled ? '1' : '0');
 }
 
-function renderLifeIconHtml(skinId, isSandbox = false) {
+function renderLifeIconHtml(skinId, isSandbox = false, isPrism = false) {
   const skin = getAurexSkinMeta(skinId);
   if (skin.renderer === 'ALPHA_VECTOR') {
     // Classic Alpha Test 0.1.2 neon wireframe chevron life icon
+    if (isPrism) {
+      return `<svg class="life-ship-svg is-prism" viewBox="0 0 20 22"><polygon points="10,1 19,19 10,14 1,19" fill="rgba(235,245,255,0.88)" stroke="#00f2ff" stroke-width="1.9"/></svg>`;
+    }
     return isSandbox
       ? `<svg class="life-ship-svg" viewBox="0 0 20 22"><polygon points="10,1 19,19 10,14 1,19" fill="rgba(180,255,232,0.9)" stroke="#00ffaa" stroke-width="1.8"/></svg>`
       : `<svg class="life-ship-svg" viewBox="0 0 20 22"><polygon points="10,1 19,19 10,14 1,19" fill="rgba(235,245,255,0.85)" stroke="#ffffff" stroke-width="1.8"/></svg>`;
   }
 
   // 32-Bit Pixel-Art Valkyrie Emblem Aurex Fighter life icon (Design C: 18x20 wide-wing HUD emblem!)
-  const p = isSandbox
+  const p = (isSandbox && !isPrism)
     ? {
         s0: '#032018', s1: '#0A4735', s2: '#1C8565', s3: '#4CD6A8',
         s4: '#9CFCE0', s5: '#E2FFF5', thr: '#E2FFF5'
@@ -1243,7 +1257,59 @@ function renderLifeIconHtml(skinId, isSandbox = false) {
   add(8, 17, 2, 2, p.s1);
   sym(2, 19, 1, p.thr);
 
-  return `<svg class="life-ship-svg is-pixel" viewBox="0 0 18 20" shape-rendering="crispEdges">${rects.join('')}</svg>`;
+  const cls = isPrism ? 'life-ship-svg is-pixel is-prism' : 'life-ship-svg is-pixel';
+  return `<svg class="${cls}" viewBox="0 0 18 20" shape-rendering="crispEdges">${rects.join('')}</svg>`;
+}
+
+function syncHudLivesAndPrism(game, isSandbox) {
+  const p = game.player;
+  const dual = !!(p && p.dual);
+  const mHp = p ? Math.max(0, p.prismShieldMain || 0) : 0;
+  const wHp = dual ? Math.max(0, p.prismShieldWing || 0) : 0;
+  const bHp = p ? Math.min(BEACON_SHIELD_MAX_HP, Math.max(0, p.beaconShield || 0)) : 0;
+  const hasPrism = mHp > 0 || wHp > 0;
+  const isInf = isSandbox && game.sandboxInfiniteLives !== false;
+  const lives = Math.max(0, game.lives || 0);
+
+  // Cache key prevents addScore() HUD refreshes from resetting the Prism plane rainbow CSS animation!
+  const key = `${game.aurexSkin}|${isSandbox ? 1 : 0}|${isInf ? 1 : 0}|${lives}|${dual ? 1 : 0}|${mHp}|${wHp}|${bHp}`;
+  if (game._hudLivesKey === key) return;
+  game._hudLivesKey = key;
+
+  const beaconHtml = bHp > 0
+    ? `<span class="hud-beacon-group" title="Pulse Beacon Shield HP (${bHp}/${BEACON_SHIELD_MAX_HP})"><span class="beacon-shield-icon">◈</span><span class="life-beacon-badge">${bHp}</span></span>`
+    : '';
+
+  if (hasPrism) {
+    // Compress lives to 1 plane icon + count (or ∞), followed by a rolling-rainbow Prism Shield plane icon + HP!
+    const lifeIcon = renderLifeIconHtml(game.aurexSkin, isSandbox, false);
+    const lifeBadge = isInf
+      ? '<span class="life-inf-badge">&infin;</span>'
+      : `<span class="life-count-badge${isSandbox ? ' is-sandbox' : ''}">${lives}</span>`;
+    const prismIcon = renderLifeIconHtml(game.aurexSkin, false, true);
+    const prismText = dual
+      ? `<span class="${mHp <= 0 ? 'is-zero' : (mHp === 1 ? 'is-low' : '')}">${mHp}</span><span class="prism-sep">/</span><span class="${wHp <= 0 ? 'is-zero' : (wHp === 1 ? 'is-low' : '')}">${wHp}</span>`
+      : `<span class="${mHp === 1 ? 'is-low' : ''}">${mHp}</span>`;
+
+    game.elLives.innerHTML =
+      `<span class="hud-life-group" title="Lives Remaining">${lifeIcon}${lifeBadge}</span>` +
+      `<span class="hud-prism-group" title="Light Prism Shield HP">${prismIcon}<span class="life-prism-badge">${prismText}</span></span>` +
+      beaconHtml;
+    game.elLives.classList.add('has-prism');
+    return;
+  }
+
+  game.elLives.classList.remove('has-prism');
+  if (isInf) {
+    game.elLives.innerHTML = `${renderLifeIconHtml(game.aurexSkin, true, false)}<span class="life-inf-badge">&infin;</span>${beaconHtml}`;
+    return;
+  }
+  const icon = renderLifeIconHtml(game.aurexSkin, isSandbox, false);
+  let html = '';
+  for (let i = 0; i < lives; i++) {
+    html += icon;
+  }
+  game.elLives.innerHTML = html + beaconHtml;
 }
 
 export function updateHUD(game) {
@@ -1259,7 +1325,7 @@ export function updateHUD(game) {
       game.elSector.textContent = game.hardMode ? 'SBX-H' : 'SBX';
     }
     game.elSector.classList.toggle('is-hard', !!game.hardMode);
-    game.elLives.innerHTML = `${renderLifeIconHtml(game.aurexSkin, true)}<span class="life-inf-badge">&infin;</span>`;
+    syncHudLivesAndPrism(game, true);
     return;
   }
 
@@ -1269,13 +1335,7 @@ export function updateHUD(game) {
     game.elSector.textContent = `${game.hardMode ? 'H' : ''}${String(game.sector).padStart(2, '0')}`;
   }
   game.elSector.classList.toggle('is-hard', game.hardMode);
-
-  const icon = renderLifeIconHtml(game.aurexSkin, false);
-  let html = '';
-  for (let i = 0; i < Math.max(0, game.lives); i++) {
-    html += icon;
-  }
-  game.elLives.innerHTML = html;
+  syncHudLivesAndPrism(game, false);
 }
 
 function groupReadyPowerups(readyList) {
@@ -1326,12 +1386,19 @@ function buildReadySlot(game, group, barClsFor) {
     btn.appendChild(stackBadge);
   }
 
-  let activatedByPointer = false;
   btn.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
-    activatedByPointer = true;
+    const now = performance.now();
+    // Guard at game-level (NOT per-button closure!) because rebuilding stacked Ready DOM buttons
+    // replaces the <button> under the pointer before pointerup/click fires!
+    if (game._lastReadyPtrId === e.pointerId && now < (game._suppressReadyPtrUntil || 0)) {
+      return;
+    }
+    game._lastReadyPtrId = e.pointerId;
+    game._suppressReadyPtrUntil = now + 220;
+    game._suppressReadyClickUntil = now + 500;
     game.synth.unlock();
     activateReadyPowerup(game, type);
   }, { passive: false });
@@ -1339,8 +1406,9 @@ function buildReadySlot(game, group, barClsFor) {
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.blur();
-    if (activatedByPointer) {
-      activatedByPointer = false;
+    // Ignore synthetic pointer-generated clicks that land on a newly rebuilt stacked button;
+    // keep keyboard activation (e.detail === 0) working cleanly!
+    if (performance.now() < (game._suppressReadyClickUntil || 0) || e.detail > 0) {
       return;
     }
     game.synth.unlock();
@@ -1360,7 +1428,7 @@ function buildReadySlot(game, group, barClsFor) {
 
 export function renderReadyCapsuleButtons(game) {
   if (game && game.prismReveal && game.prismReveal.active && game._prismEls) {
-    renderPrismRevealFrame(game, game._prismEls.btn, game._prismEls.canvas, game._prismEls.bar);
+    renderPrismRevealFrame(game, game._prismEls);
   }
 }
 
@@ -1428,34 +1496,44 @@ function buildPowerupGaugeSlots(game, activeTypes, readyGroups, prismActive = fa
   const barClsFor = (t) => getCapsulePrismStyle(t).cls;
   const slotClsFor = (t) => getCapsulePrismStyle(t).cls;
 
-  // Hard Mode Round 1 Light Prism opener — hides the free capsule behind a luminous prism button
-  // that dissolves/glitches into the revealed power-up right before the Round 1 title card!
+  // Hard Mode Round 1 Light Prism opener — hides 3 free capsules behind 3 luminous prism buttons
+  // that glitch/collapse/roulette into the revealed power-ups right before the Round 1 title card!
   if (prismActive && game.prismReveal && game.prismReveal.active) {
     buildFloatingGaugeSlots(game, [], slotClsFor);
-    bar.className = 'pwr-prism';
+    bar.className = 'pwr-prism pwr-multi';
 
-    const slot = document.createElement('div');
-    slot.className = 'pwr-slot is-ready-slot is-prism-slot';
+    const slots = Array.isArray(game.prismReveal.slots) && game.prismReveal.slots.length > 0
+      ? game.prismReveal.slots
+      : [{ slotIdx: 0, animId: game.prismReveal.animId, targetType: game.prismReveal.targetType }];
+    const items = [];
 
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'pwr-ready-btn is-prism-reveal';
-    btn.disabled = true;
-    btn.dataset.prismAnim = game.prismReveal.animId;
-    btn.dataset.prismTarget = game.prismReveal.targetType;
-    btn.setAttribute('aria-label', 'Light Prism Revealing Free Power-Up');
+    slots.forEach((pSlot, idx) => {
+      const slot = document.createElement('div');
+      slot.className = 'pwr-slot is-ready-slot is-prism-slot';
 
-    const cv = document.createElement('canvas');
-    cv.width = 320;
-    cv.height = 64;
-    cv.className = 'pwr-prism-canvas';
-    cv.setAttribute('aria-hidden', 'true');
-    btn.appendChild(cv);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pwr-ready-btn is-prism-reveal';
+      btn.disabled = true;
+      btn.dataset.prismAnim = pSlot.animId;
+      btn.dataset.prismTarget = pSlot.targetType;
+      btn.dataset.prismIndex = String(idx);
+      btn.setAttribute('aria-label', `Light Prism ${idx + 1} Revealing Free Power-Up`);
 
-    slot.appendChild(btn);
-    bar.appendChild(slot);
-    game._prismEls = { btn, canvas: cv, bar };
-    renderPrismRevealFrame(game, btn, cv, bar);
+      const cv = document.createElement('canvas');
+      cv.width = 220;
+      cv.height = 64;
+      cv.className = 'pwr-prism-canvas';
+      cv.setAttribute('aria-hidden', 'true');
+      btn.appendChild(cv);
+
+      slot.appendChild(btn);
+      bar.appendChild(slot);
+      items.push({ btn, canvas: cv, slotIdx: idx });
+    });
+
+    game._prismEls = { items, bar };
+    renderPrismRevealFrame(game, game._prismEls);
     return;
   }
 
@@ -1597,14 +1675,18 @@ export function updateStatusPills(game) {
     const prismActive = !!(game.prismReveal && game.prismReveal.active);
     const activeTypes = getActivePowerups(game);
     const pausedList = getPausedPowerups(game);
-    const readyGroups = groupReadyPowerups(game.readyPowerups);
+    const allReadyGroups = groupReadyPowerups(game.readyPowerups);
+    // Strict 6-slot display cap on activation buttons; extra distinct types stay in hidden queue until a slot clears!
+    const readyGroups = allReadyGroups.slice(0, MAX_READY_SLOTS);
     const activeKey = activeTypes.length > 0 ? activeTypes.join('|') : 'EMPTY';
     const pausedKey = pausedList.length > 0 ? `Q:${pausedList.map(x => x.type).join(',')}` : 'Q:NONE';
     const readyKey = readyGroups.length > 0
       ? `R:${readyGroups.map(g => `${g.type}x${g.count}`).join(',')}`
       : 'R:NONE';
     const prismKey = prismActive
-      ? `P:${game.prismReveal.animId}:${game.prismReveal.targetType}`
+      ? (Array.isArray(game.prismReveal.slots)
+        ? `P:${game.prismReveal.slots.map(s => `${s.animId}:${s.targetType}`).join(',')}`
+        : `P:${game.prismReveal.animId}:${game.prismReveal.targetType}`)
       : 'P:NONE';
     const key = `${activeKey}#${pausedKey}#${readyKey}#${prismKey}`;
     if (key !== game._pwrGaugeKey) {
@@ -1723,11 +1805,35 @@ export function updateStatusPills(game) {
           refs.fill.style.width = '100%';
         } else if (zd && zd.phase === 'BONUS') {
           const bPct = clamp((zd.bonusTimer / Math.max(0.1, zd.bonusMax || ZERO_DAY_BONUS_DUR)) * 100, 0, 100);
-          if (refs.elName) refs.elName.textContent = compact ? '0-DAY 1.3x' : 'ZERO-DAY // 1.3x DMG';
+          if (refs.elName) {
+            refs.elName.textContent = compact
+              ? `0-DAY ${ZERO_DAY_BONUS_DMG_MULT}x`
+              : `ZERO-DAY // ${ZERO_DAY_BONUS_DMG_MULT}x DMG`;
+          }
           refs.elVal.textContent = `${zd.bonusTimer.toFixed(1)}s`;
           refs.fill.style.width = `${bPct}%`;
         } else {
           if (refs.elName) refs.elName.textContent = 'ZERO-DAY';
+          refs.elVal.textContent = '0.0s';
+          refs.fill.style.width = '0%';
+        }
+      } else if (type === 'BEACON') {
+        const bs = game.pulseBeaconState;
+        if (bs && bs.phase === 'READY') {
+          if (refs.elName) refs.elName.textContent = compact ? 'BEACON' : 'PULSE BEACON // TAP FIRE';
+          refs.elVal.textContent = 'TAP';
+          refs.fill.style.width = '100%';
+        } else if (bs && bs.phase === 'AIMING') {
+          if (refs.elName) refs.elName.textContent = compact ? 'PLACE!' : 'BEACON // FIRE TO PLACE';
+          refs.elVal.textContent = 'AIM';
+          refs.fill.style.width = '100%';
+        } else if (bs && bs.phase === 'PLACED') {
+          const bPct = clamp((bs.timer / Math.max(0.1, bs.maxTimer || BEACON_DURATION)) * 100, 0, 100);
+          if (refs.elName) refs.elName.textContent = compact ? 'BEACON' : 'PULSE BEACON';
+          refs.elVal.textContent = `${bs.timer.toFixed(1)}s`;
+          refs.fill.style.width = `${bPct}%`;
+        } else {
+          if (refs.elName) refs.elName.textContent = 'PULSE BEACON';
           refs.elVal.textContent = '0.0s';
           refs.fill.style.width = '0%';
         }
@@ -2238,18 +2344,25 @@ export function bindEvents(game) {
         game.tapFireBuffer = TAP_BUFFER_TIME;
         game.freshFirePress = true;
       } else if (e.pointerType !== 'mouse') {
-        // Touch drag anywhere on canvas aims the guided line without moving the paused ship
-        game.dragPointerId = e.pointerId;
-        game.dragLastX = e.clientX;
-        game.dragLastY = e.clientY;
-        game.dragActive = true;
+        // Touch drag anywhere on canvas aims the guided line WITHOUT arming ship drag or accumulating teleport delta!
+        game.plasmaAimPointerId = e.pointerId;
+        if (e.pointerId === game.dragPointerId) {
+          game.dragLastX = e.clientX;
+          game.dragLastY = e.clientY;
+        }
       }
       return;
     }
 
-    // Zero-Day Payload: tapping anywhere on the canvas (on touch or desktop) can also trigger the 4s charge when READY!
-    if (game.zeroDayState && game.zeroDayState.phase === 'READY' && game.zeroDayState.tapGrace <= 0) {
-      game.zeroDayTapQueued = true;
+    // Zero-Day Payload: tapping anywhere on the canvas (on touch or desktop) triggers the 3s charge when READY — never fires a bullet!
+    if (game.zeroDayState && game.zeroDayState.phase === 'READY') {
+      if (game.zeroDayState.tapGrace <= 0) {
+        game.zeroDayTapQueued = true;
+      }
+      if (game.desktopMode && e.pointerType === 'mouse' && e.button === 0) {
+        e.preventDefault();
+        return;
+      }
     }
 
     // In Desktop Mode, left-click on canvas fires; in Touch UI mode, touch/drag anywhere in bottom 2/5ths!
@@ -2290,10 +2403,15 @@ export function bindEvents(game) {
       moveSandboxDrag(game, e.pointerId, lx, ly);
       return;
     }
-    // Live 360-degree guided-line aiming during Plasma Rings pause (never drags ship position!)
+    // Live 360-degree guided-line aiming during Plasma Rings pause (NEVER moves ship OR accumulates drag delta!)
     const ps = game.plasmaRingState;
-    if (game.state === 'PLAYING' && ps && (ps.phase === 'AIMING' || (ps.phase === 'FIRING' && !ps.randomAutoFire)) && game.player && game.player.alive) {
-      if (e.pointerType === 'mouse' || e.pointerId === game.dragPointerId) {
+    if (game.state === 'PLAYING' && ps && (ps.phase === 'AIMING' || ps.phase === 'FIRING') && game.player && game.player.alive) {
+      // Keep any held drag pointer re-anchored in place so zero delta carries over after firing ends!
+      if (e.pointerId === game.dragPointerId) {
+        game.dragLastX = e.clientX;
+        game.dragLastY = e.clientY;
+      }
+      if (!ps.randomAutoFire && (e.pointerType === 'mouse' || e.pointerId === game.plasmaAimPointerId || e.pointerId === game.dragPointerId)) {
         const rect = game.canvas.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
           const lx = ((e.clientX - rect.left) / rect.width) * LOGICAL_W;
@@ -2309,6 +2427,12 @@ export function bindEvents(game) {
     }
     if (e.pointerId === game.dragPointerId && game.dragActive && game.state === 'PLAYING') {
       e.preventDefault();
+      if (game._resetDragAnchor) {
+        game.dragLastX = e.clientX;
+        game.dragLastY = e.clientY;
+        game._resetDragAnchor = false;
+        return;
+      }
       const dx = e.clientX - game.dragLastX;
       const dy = e.clientY - game.dragLastY;
       game.dragLastX = e.clientX;
@@ -2327,9 +2451,17 @@ export function bindEvents(game) {
 
   const releasePointer = (e) => {
     endSandboxDrag(game, e.pointerId);
+    if (e.pointerId === game.plasmaAimPointerId) {
+      game.plasmaAimPointerId = null;
+    }
+    if (e.pointerId === game._lastReadyPtrId) {
+      game._lastReadyPtrId = null;
+      game._suppressReadyPtrUntil = 0;
+    }
     if (e.pointerId === game.dragPointerId) {
       game.dragPointerId = null;
       game.dragActive = false;
+      game._resetDragAnchor = false;
     }
     if (game.firePointerIds.delete(e.pointerId)) {
       updateControlPressVisuals(game);

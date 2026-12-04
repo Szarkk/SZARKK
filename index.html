@@ -7,34 +7,34 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=0.2.0">
+  <link rel="stylesheet" href="css/style.css?v=0.2.15">
   <script type="importmap">
     {
       "imports": {
         "./js/animator.js": "./js/animator.js?v=0.1.3",
-        "./js/audio.js": "./js/audio.js?v=0.1.5",
-        "./js/config.js": "./js/config.js?v=0.2.4",
-        "./js/enemies.js": "./js/enemies.js?v=0.2.4",
-        "./js/enforcers.js": "./js/enforcers.js?v=0.1.4c",
-        "./js/field_guide.js": "./js/field_guide.js?v=0.1.7",
-        "./js/leaderboard.js": "./js/leaderboard.js?v=0.1.4c",
-        "./js/main.js": "./js/main.js?v=0.2.4",
-        "./js/mirai.js": "./js/mirai.js?v=0.2.4",
-        "./js/player.js": "./js/player.js?v=0.1.8",
-        "./js/powerups.js": "./js/powerups.js?v=0.1.6",
-        "./js/prism_reveal.js": "./js/prism_reveal.js?v=0.1.5",
-        "./js/projectiles.js": "./js/projectiles.js?v=0.2.2",
-        "./js/renderer.js": "./js/renderer.js?v=0.2.3",
-        "./js/renderers/saturn_enemy_sprites.js": "./js/renderers/saturn_enemy_sprites.js?v=0.1.5",
-        "./js/renderers/saturn_fx.js": "./js/renderers/saturn_fx.js?v=0.2.3",
-        "./js/renderers/saturn_pixel_sprites.js": "./js/renderers/saturn_pixel_sprites.js?v=0.1.5",
-        "./js/sandbox.js": "./js/sandbox.js?v=0.1.6",
+        "./js/audio.js": "./js/audio.js?v=0.2.13",
+        "./js/config.js": "./js/config.js?v=0.2.15",
+        "./js/enemies.js": "./js/enemies.js?v=0.2.13",
+        "./js/enforcers.js": "./js/enforcers.js?v=0.2.13",
+        "./js/field_guide.js": "./js/field_guide.js?v=0.2.13",
+        "./js/leaderboard.js": "./js/leaderboard.js?v=0.2.5d",
+        "./js/main.js": "./js/main.js?v=0.2.13",
+        "./js/mirai.js": "./js/mirai.js?v=0.2.13",
+        "./js/player.js": "./js/player.js?v=0.2.14",
+        "./js/powerups.js": "./js/powerups.js?v=0.2.14",
+        "./js/prism_reveal.js": "./js/prism_reveal.js?v=0.2.13",
+        "./js/projectiles.js": "./js/projectiles.js?v=0.2.14",
+        "./js/renderer.js": "./js/renderer.js?v=0.2.15",
+        "./js/renderers/saturn_enemy_sprites.js": "./js/renderers/saturn_enemy_sprites.js?v=0.2.15",
+        "./js/renderers/saturn_fx.js": "./js/renderers/saturn_fx.js?v=0.2.15",
+        "./js/renderers/saturn_pixel_sprites.js": "./js/renderers/saturn_pixel_sprites.js?v=0.2.8",
+        "./js/sandbox.js": "./js/sandbox.js?v=0.2.13",
         "./js/skins.js": "./js/skins.js?v=0.1.3",
-        "./js/special_enemies.js": "./js/special_enemies.js?v=0.2.3",
+        "./js/special_enemies.js": "./js/special_enemies.js?v=0.2.13",
         "./js/sprite_loader.js": "./js/sprite_loader.js?v=0.1.3",
         "./js/sprite_manifest.js": "./js/sprite_manifest.js?v=0.1.3",
-        "./js/sprites.js": "./js/sprites.js?v=0.1.7",
-        "./js/ui.js": "./js/ui.js?v=0.2.2",
+        "./js/sprites.js": "./js/sprites.js?v=0.2.15",
+        "./js/ui.js": "./js/ui.js?v=0.2.15",
         "./js/utils.js": "./js/utils.js?v=0.1.3"
       }
     }
@@ -125,6 +125,7 @@
             <div id="sbx-pwr-tray-list" class="sbx-pwr-tray-list"></div>
           </div>
           <button type="button" id="sbx-btn-pwr-tray" class="sbx-corner-btn is-tray" title="Expand Power-Up Selector">PWR &#9650;</button>
+          <button type="button" id="sbx-btn-quick-prism" class="sbx-corner-btn is-prism" title="Toggle Light Prism Aura Shield Passive (8 HP)">PRISM</button>
           <button type="button" id="sbx-btn-open-skins" class="sbx-corner-btn is-skins" title="Switch Aurex Fighter Skins">SKINS</button>
           <button type="button" id="sbx-btn-ruler" class="sbx-corner-btn is-ruler" title="Toggle Ship Chain Lightning Ruler">RULER</button>
           <button type="button" id="sbx-btn-reset-pos" class="sbx-corner-btn is-reset" title="Reset Player to Original Spawn Position">RESET POS</button>
@@ -149,7 +150,7 @@
         <div class="sbx-drawer-shell">
           <div class="sbx-drawer-head">
             <div class="archive-title-wrap">
-              <span class="archive-kicker">// INFINITE LIVES &bull; LIVE TESTING //</span>
+              <span id="sbx-drawer-kicker" class="archive-kicker">// INFINITE LIVES &bull; LIVE TESTING //</span>
               <h2 class="archive-heading sbx-heading">SANDBOX ARENA</h2>
             </div>
             <button type="button" id="sbx-btn-close-drawer" class="archive-back-btn">&#9664; BACK</button>
@@ -209,7 +210,18 @@
             <div class="sbx-section">
               <div class="sbx-sec-head">
                 <span class="sbx-sec-title">ARENA TOOLS &amp; AUREX LOADOUT</span>
-                <span class="sbx-inf-pill">&infin; INFINITE LIVES</span>
+                <div class="sbx-mini-seg" role="group" aria-label="Lives Mode">
+                  <button type="button" id="sbx-lives-inf" class="sbx-seg-btn selected">&infin; INF</button>
+                  <button type="button" id="sbx-lives-lim" class="sbx-seg-btn">LIMITED</button>
+                </div>
+              </div>
+              <div class="btn-pair">
+                <button type="button" id="sbx-btn-gain-life" class="sbx-action-btn emerald">+1 LIFE (1UP)</button>
+                <button type="button" id="sbx-btn-del-life" class="sbx-action-btn danger">-1 LIFE</button>
+              </div>
+              <div class="btn-pair">
+                <button type="button" id="sbx-drawer-dual" class="sbx-action-btn secondary">DUAL FIGHTER: OFF</button>
+                <button type="button" id="sbx-btn-prism-shield" class="sbx-action-btn secondary">PRISM SHIELD: OFF</button>
               </div>
               <div class="btn-pair">
                 <button type="button" id="sbx-drawer-ai" class="sbx-action-btn danger">ENEMIES: ATTACK</button>
@@ -220,17 +232,14 @@
                 <button type="button" id="sbx-btn-toggle-grid" class="sbx-action-btn secondary">MEASURE GRID: OFF</button>
               </div>
               <div class="btn-pair">
-                <button type="button" id="sbx-drawer-dual" class="sbx-action-btn secondary">DUAL FIGHTER: OFF</button>
                 <button type="button" id="sbx-btn-start-drag" class="sbx-action-btn secondary">DRAG ENTITIES</button>
-              </div>
-              <div class="btn-pair">
                 <button type="button" id="sbx-btn-hard-mode" class="sbx-action-btn secondary">HARD MODE: OFF</button>
-                <button type="button" id="sbx-btn-clear-pwr" class="sbx-action-btn secondary">CLEAR POWER-UPS</button>
               </div>
               <div class="btn-pair">
+                <button type="button" id="sbx-btn-clear-pwr" class="sbx-action-btn secondary">CLEAR POWER-UPS</button>
                 <button type="button" id="sbx-btn-skin" class="sbx-action-btn primary">SHIP: AUREX FIGHTER</button>
-                <button type="button" id="sbx-btn-enemy-skin" class="sbx-action-btn emerald">ENEMIES: NEXUS FLEET</button>
               </div>
+              <button type="button" id="sbx-btn-enemy-skin" class="sbx-action-btn emerald">ENEMIES: NEXUS FLEET</button>
             </div>
 
             <!-- 5. FIELD BUFFS / DEBUFFS (EXTENSIBLE SECTION) -->
@@ -608,6 +617,6 @@
     <div id="crt-overlay" aria-hidden="true"></div>
   </div>
 
-  <script type="module" src="js/main.js?v=0.2.4"></script>
+  <script type="module" src="js/main.js?v=0.2.8"></script>
 </body>
 </html>

@@ -5,6 +5,11 @@
 import {
   ARC_WAVE_DMG,
   ARC_WAVE_SPEED,
+  BEACON_DURATION,
+  BEACON_PULSE_DMG,
+  BEACON_PULSE_INTERVAL,
+  BEACON_PULSE_RADIUS,
+  BEACON_SHIELD_MAX_HP,
   CANNON_AOE_RADIUS,
   CANNON_SHOT_SPEED,
   CHAIN_LIGHTNING_CANNON_AOE_RADIUS,
@@ -26,6 +31,7 @@ import {
   HOMING_TRACK_HALF_WIDTH,
   LOGICAL_H,
   LOGICAL_W,
+  METAMORPH_BULLET_SPEED,
   PLASMA_RING_DMG,
   PLASMA_RING_HIT_COOLDOWN,
   PLASMA_RING_RADIUS,
@@ -40,7 +46,8 @@ import {
   RED_LASER_THREAD_CHIP,
   RED_LASER_TICK_DMG,
   RED_LASER_TICK_MULT,
-  SLOWED_BULLET_DISSOLVE_TIME
+  SLOWED_BULLET_DISSOLVE_TIME,
+  ZERO_DAY_BULLET_INFECT_CHANCE
 } from './config.js';
 import { clamp, distToSeg, lerp, verticalRaySegIntersectY } from './utils.js';
 import {
@@ -52,6 +59,7 @@ import {
 import { getPlayerDamageMult, getPlayerFireCooldownMult, getPlayerMoveSpeedMult, isLightningShieldActive, isPlasmaShieldActive, isPlayerShootingLightning } from './player.js';
 import { damageEnforcerWing, shatterThreadTrail } from './enforcers.js';
 import { damageEnemy } from './enemies.js';
+import { tryInfectEnemy } from './mirai.js';
 
 export function spawnArcWaveFromPlayer(game) {
   const p = game.player;
@@ -150,7 +158,7 @@ export function detonateCannonShot(game, x, y, dmg, aoeRadius) {
     if (ei < 0) continue;
     if (Math.hypot(e.x - x, e.y - y) <= aoeRadius + e.hitRadius) {
       cannonHitAny = true;
-      damageEnemy(game, ei, dmg, e.x, e.y, COLORS.purpleBright);
+      damageEnemy(game, ei, dmg, e.x, e.y, COLORS.purpleBright, false, { source: 'PURPLE' });
     }
   }
 
@@ -374,7 +382,8 @@ export function updateContinuousLaserBeams(game, dt = 0) {
             beamX,
             e.y,
             isFluxBoss ? COLORS.nullRed : COLORS.white,
-            quietTick
+            quietTick,
+            { source: 'RED' }
           );
         }
       }
@@ -449,7 +458,15 @@ export function updateArcWavesAndCannon(game, dt) {
   if (aw.auraFade > 0) aw.auraFade = Math.max(0, aw.auraFade - dt);
 
   // Double-tap Cannon Overcharge: 3.0s auto-fire fallback if user doesn't tap a 2nd time
-  if (aw.phase === 'CANNON_CHARGING' && game.player.alive && !game.player.capturedById) {
+  // (paused while fire-jammed or charging Zero-Day Payload!)
+  const zeroDayCharging = !!(game.zeroDayState && game.zeroDayState.phase === 'CHARGING');
+  if (
+    aw.phase === 'CANNON_CHARGING' &&
+    game.player.alive &&
+    !game.player.capturedById &&
+    (game.player.fireJamTimer || 0) <= 0 &&
+    !zeroDayCharging
+  ) {
     aw.cannonTimer -= dt;
     if (Math.random() < 0.35) {
       game.spawnDeleteBurst(
@@ -530,7 +547,7 @@ export function updateArcWavesAndCannon(game, dt) {
       if (ei < 0 || w.hitEnemyIds.has(e.id)) continue;
       if (Math.abs(e.x - w.x) <= w.radius + e.hitRadius * 0.7 && Math.abs(e.y - w.y) <= e.hitRadius + 16) {
         w.hitEnemyIds.add(e.id);
-        damageEnemy(game, ei, w.dmg, e.x, e.y, COLORS.purpleBright);
+        damageEnemy(game, ei, w.dmg, e.x, e.y, COLORS.purpleBright, false, { source: 'PURPLE' });
       }
     }
 
@@ -543,7 +560,7 @@ export function updateArcWavesAndCannon(game, dt) {
     }
   }
 
-  // Update Purple Cannon Shots -> explode in large AOE on hit or upper formation
+  // Update Purple Cannon Shots -> explode in AOE ONLY on hitting an enemy, wing, or capsule (never auto-detonates in midair!)
   for (let i = game.cannonShots.length - 1; i >= 0; i--) {
     const c = game.cannonShots[i];
     c.y += c.vy * dt;
@@ -572,9 +589,6 @@ export function updateArcWavesAndCannon(game, dt) {
           break;
         }
       }
-    }
-    if (!detonated && c.y <= 155) {
-      detonated = true;
     }
 
     if (detonated) {
@@ -641,7 +655,7 @@ export function updatePlayerBullets(game, dt) {
             game.spawnDeleteBurst(b.x, b.y, COLORS.cyan, 4, 55);
           }
         } else {
-          // Crimson Null Threads block regular/purple/laser-bolt shots (6 hits to shatter)
+          // Crimson Null Threads block regular/purple/laser-bolt shots (5 hits to shatter)
           trail.hitsRemaining -= 1;
           trail.flashTimer = 0.14;
           removed = true;
@@ -660,18 +674,23 @@ export function updatePlayerBullets(game, dt) {
       continue;
     }
 
-    // 2) Friendly-fire against Captured Fighter (respect brief capture grace)
-    if (
-      game.capturedFighter &&
-      game.capturedFighter.friendlyFireGrace <= 0 &&
-      Math.hypot(b.x - game.capturedFighter.x, b.y - game.capturedFighter.y) < 15
-    ) {
-      const owner = game.enemies.find(e => e.id === game.capturedFighter.ownerId);
-      if (owner) owner.hasCapturedShip = false;
-      game.spawnDeleteBurst(game.capturedFighter.x, game.capturedFighter.y, '#ffffff', 22, 190);
-      game.spawnPopup(game.capturedFighter.x, game.capturedFighter.y, 'CAPTURED SHIP DESTROYED', COLORS.nullRed, 1.3);
-      game.capturedFighter = null;
-      game.synth.playDeleteBurst(true);
+    // 2) Friendly-fire against Captured Fighter(s) (respect brief capture grace)
+    const capList = Array.isArray(game.capturedFighters) ? game.capturedFighters : [];
+    for (let cfi = capList.length - 1; cfi >= 0; cfi--) {
+      const cf = capList[cfi];
+      if (cf.friendlyFireGrace <= 0 && Math.hypot(b.x - cf.x, b.y - cf.y) < 15) {
+        const owner = game.enemies.find(e => e.id === cf.ownerId);
+        if (owner) owner.hasCapturedShip = false;
+        game.spawnDeleteBurst(cf.x, cf.y, '#ffffff', 22, 190);
+        game.spawnPopup(cf.x, cf.y, 'CAPTURED SHIP DESTROYED', COLORS.nullRed, 1.3);
+        capList.splice(cfi, 1);
+        game.capturedFighter = capList[0] || null;
+        game.synth.playDeleteBurst(true);
+        removed = true;
+        break;
+      }
+    }
+    if (removed) {
       game.playerBullets.splice(i, 1);
       continue;
     }
@@ -716,7 +735,21 @@ export function updatePlayerBullets(game, dt) {
         const finalDmg = b.redLaserBullet
           ? (isNormalTier ? b.dmg * 2.0 : (isFluxBoss ? b.dmg * 1.3 : b.dmg))
           : b.dmg;
-        damageEnemy(game, ei, finalDmg, b.x, b.y, b.redLaserBullet ? COLORS.nullRed : COLORS.white);
+        const sparkCol = b.zeroDayBullet
+          ? COLORS.payloadTeal
+          : (b.redLaserBullet ? COLORS.nullRed : COLORS.white);
+        const bSrc = b.cloneBolt
+          ? 'CLONE'
+          : (b.redLaserBullet
+            ? 'RED'
+            : (b.ricochet
+              ? 'YELLOW'
+              : (b.zeroDayBullet ? 'PAYLOAD' : (b.purple ? 'PURPLE' : 'STANDARD'))));
+        damageEnemy(game, ei, finalDmg, b.x, b.y, sparkCol, false, { source: bSrc });
+        // Zero-Day bullets: 5% chance to infect non-infected entities OR restart the 8s timer on infected entities!
+        if (b.zeroDayBullet && game.enemies.indexOf(e) >= 0 && Math.random() < ZERO_DAY_BULLET_INFECT_CHANCE) {
+          tryInfectEnemy(game, e, 4, false, { allowRefresh: true });
+        }
         removed = true;
         break;
       }
@@ -864,7 +897,7 @@ export function updateHomingMissiles(game, dt) {
         game.shotsHit++;
         const isNullBoss = e.type === 'NULL_ENFORCER' || e.type === 'MASTER_NULL_ENFORCER';
         const finalDmg = isNullBoss ? m.dmg * 1.3 : m.dmg;
-        damageEnemy(game, ei, finalDmg, m.x, m.y, COLORS.cyan);
+        damageEnemy(game, ei, finalDmg, m.x, m.y, COLORS.cyan, false, { source: 'CYAN' });
         removed = true;
         break;
       }
@@ -1122,7 +1155,7 @@ export function fireChainLightning(game, shipOffsets, baseDmg, _weakened, boltId
         if (li >= 0) damageEnforcerWing(game, li, dmg);
       } else if (tgt.kind === 'ENEMY') {
         const ei = game.enemies.indexOf(tgt.ref);
-        if (ei >= 0) damageEnemy(game, ei, dmg, tgt.x, tgt.y, COLORS.yellow);
+        if (ei >= 0) damageEnemy(game, ei, dmg, tgt.x, tgt.y, COLORS.yellow, false, { source: 'YELLOW' });
       }
     }
 
@@ -1234,7 +1267,7 @@ function detonateElectroBallCannon(game, x, y, dmg, aoeRadius, directTarget = nu
     if (e === directTarget || Math.hypot(e.x - x, e.y - y) <= aoeRadius + (e.hitRadius || 16)) {
       aoeHitRefs.add(e);
       electroHitAny = true;
-      damageEnemy(game, ei, dmg, e.x, e.y, COLORS.yellow);
+      damageEnemy(game, ei, dmg, e.x, e.y, COLORS.yellow, false, { source: 'YELLOW' });
     }
   }
 
@@ -1284,7 +1317,7 @@ function detonateElectroBallCannon(game, x, y, dmg, aoeRadius, directTarget = nu
       if (li >= 0) damageEnforcerWing(game, li, dmg);
     } else if (nextTarget.kind === 'ENEMY') {
       const ei = game.enemies.indexOf(nextTarget.ref);
-      if (ei >= 0) damageEnemy(game, ei, dmg, nextTarget.x, nextTarget.y, COLORS.yellow);
+      if (ei >= 0) damageEnemy(game, ei, dmg, nextTarget.x, nextTarget.y, COLORS.yellow, false, { source: 'YELLOW' });
     }
   }
 
@@ -1380,7 +1413,7 @@ export function triggerDeathCrossLightning(game, dx, dy) {
     if (idx < 0) continue;
     crossAnchors.push({ x: e.x, y: e.y, radius: e.hitRadius });
     e.beamShield = 0; // Cross lightning one-shots through tractor capacitor shield too!
-    damageEnemy(game, idx, (e.hp || 1) + 999, e.x, e.y, COLORS.yellow);
+    damageEnemy(game, idx, (e.hp || 1) + 999, e.x, e.y, COLORS.yellow, false, { source: 'YELLOW' });
   }
 
   // 4) Trigger regular-damage Chain Lightning branching from cross-hit targets (or death origin)
@@ -1430,7 +1463,7 @@ export function triggerDeathCrossLightning(game, dx, dy) {
         if (li >= 0) damageEnforcerWing(game, li, regularDmg);
       } else if (nextTarget.kind === 'ENEMY') {
         const ei = game.enemies.indexOf(nextTarget.ref);
-        if (ei >= 0) damageEnemy(game, ei, regularDmg, nextTarget.x, nextTarget.y, COLORS.yellow);
+        if (ei >= 0) damageEnemy(game, ei, regularDmg, nextTarget.x, nextTarget.y, COLORS.yellow, false, { source: 'YELLOW' });
       }
     }
 
@@ -1732,9 +1765,35 @@ export function updateEnemyBullets(game, dt) {
   for (const eb of [...game.enemyBullets]) {
     const curIdx = game.enemyBullets.indexOf(eb);
     if (curIdx < 0) continue;
+
+    // Metamorph signature 1.5x-Botnet-speed Lock-On Lance: actively tracks the user even while moving!
+    if (eb.metamorphLock) {
+      if (!eb.trail) eb.trail = [];
+      eb.trail.push({ x: eb.x, y: eb.y });
+      if (eb.trail.length > 8) eb.trail.shift();
+      eb.life = (eb.life ?? 2.2) - dt;
+      if (eb.life <= 0) {
+        game.enemyBullets.splice(curIdx, 1);
+        continue;
+      }
+      if ((eb.homingTimer || 0) > 0 && p.alive && !p.capturedById && eb.y <= p.y + 18) {
+        eb.homingTimer -= dt;
+        const curAng = Math.atan2(eb.vy, eb.vx);
+        const targetAng = Math.atan2(p.y - eb.y, p.x - eb.x);
+        let diff = targetAng - curAng;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const maxTurn = (eb.turnRate || 2.65) * dt;
+        const nextAng = curAng + clamp(diff, -maxTurn, maxTurn);
+        const spd = eb.speed || METAMORPH_BULLET_SPEED;
+        eb.vx = Math.cos(nextAng) * spd;
+        eb.vy = Math.sin(nextAng) * spd;
+      }
+    }
+
     eb.x += eb.vx * dt;
     eb.y += eb.vy * dt;
-    if (eb.y > LOGICAL_H + 22 || eb.x < -22 || eb.x > LOGICAL_W + 22) {
+    if (eb.y > LOGICAL_H + 28 || eb.y < -28 || eb.x < -28 || eb.x > LOGICAL_W + 28) {
       game.enemyBullets.splice(curIdx, 1);
       continue;
     }
@@ -1824,7 +1883,7 @@ export function updateEnemyBullets(game, dt) {
       // Remove the hitting bullet BEFORE damagePlayer() (which may fire Death Cross Lightning!)
       const rmIdx = game.enemyBullets.indexOf(eb);
       if (rmIdx >= 0) game.enemyBullets.splice(rmIdx, 1);
-      game.damagePlayer();
+      game.damagePlayer(eb.x, eb.y);
     }
   }
 }
@@ -1973,7 +2032,7 @@ export function updatePlasmaRings(game, dt) {
           ring.hitCooldowns.set(key, PLASMA_RING_HIT_COOLDOWN);
           startBorderTimerIfNeeded();
           if (!ring.countedHit) { ring.countedHit = true; game.shotsHit++; }
-          damageEnemy(game, ei, ring.dmg, e.x, e.y, COLORS.centophageAcid);
+          damageEnemy(game, ei, ring.dmg, e.x, e.y, COLORS.centophageAcid, false, { source: 'PLASMA' });
           game.spawnDeleteBurst(e.x, e.y, COLORS.centophageViolet, 4, 110, 'PLAYER');
         }
       }
@@ -2017,6 +2076,135 @@ export function updatePlasmaRings(game, dt) {
           game.synth.playThreadDeflect();
         }
       }
+    }
+  }
+}
+
+/* =========================================================================
+   PULSE BEACON POWER-UP (DEPLOYABLE PULSING ORB: 1 DMG TO ENEMIES / +1 SHIELD TO USER)
+   - 12.0s duration once placed (pauses during banners & wave gaps)
+   - Pulses once every 1.0s: 1 dmg to enemies inside radius, +1 HP shield up to max 3 HP to player!
+   ========================================================================= */
+function triggerBeaconPulse(game, bs) {
+  const bx = bs.x;
+  const by = bs.y;
+  const r = BEACON_PULSE_RADIUS;
+
+  if (!Array.isArray(bs.pulses)) bs.pulses = [];
+  bs.pulses.push({
+    x: bx,
+    y: by,
+    radius: 12,
+    maxRadius: r,
+    life: 0.58,
+    maxLife: 0.58
+  });
+
+  if (game.synth && game.synth.playBeaconPulse) {
+    game.synth.playBeaconPulse();
+  }
+  game.spawnDeleteBurst(bx, by, COLORS.beaconEmerald, 6, 90, 'PLAYER');
+
+  const dmg = BEACON_PULSE_DMG * getPlayerDamageMult(game);
+
+  // 1) Damage all enemies inside the Beacon pulse radius (snapshot-safe!)
+  for (const e of [...game.enemies]) {
+    const ei = game.enemies.indexOf(e);
+    if (ei < 0) continue;
+    if (Math.hypot(e.x - bx, e.y - by) <= r + (e.hitRadius || 16)) {
+      damageEnemy(game, ei, dmg, e.x, e.y, COLORS.beaconEmerald, false, { source: 'BEACON' });
+    }
+  }
+
+  // 2) Damage Enforcer Wings inside the pulse radius
+  for (let li = game.enforcerWings.length - 1; li >= 0; li--) {
+    const ew = game.enforcerWings[li];
+    if (Math.hypot(ew.x - bx, ew.y - by) <= r + 14) {
+      damageEnforcerWing(game, li, dmg);
+    }
+  }
+
+  // 3) Pop floating capsules inside the pulse radius
+  for (let ci = game.capsules.length - 1; ci >= 0; ci--) {
+    const cap = game.capsules[ci];
+    if (Math.hypot(cap.x - bx, cap.y - by) <= r + cap.hitRadius) {
+      destroyAndCollectCapsule(game, ci);
+    }
+  }
+
+  // 4) Grant +1 HP Beacon Shield (up to max 3 HP) if the player fighter is within the pulse radius!
+  const p = game.player;
+  if (p && p.alive && !p.capturedById) {
+    const shipOffsets = p.dual ? [-14, 14] : [0];
+    const inRange = shipOffsets.some(ox => Math.hypot((p.x + ox) - bx, p.y - by) <= r + 18);
+    if (inRange) {
+      const prev = p.beaconShield || 0;
+      if (prev < BEACON_SHIELD_MAX_HP) {
+        p.beaconShield = Math.min(BEACON_SHIELD_MAX_HP, prev + 1);
+        p.beaconShieldFlash = 0.28;
+        if (game.synth && game.synth.playBeaconShield) game.synth.playBeaconShield();
+        game.spawnDeleteBurst(p.x, p.y, COLORS.beaconEmerald, 8, 110, 'PLAYER');
+        game.spawnPopup(p.x, p.y - 30, `BEACON SHIELD ${p.beaconShield}/${BEACON_SHIELD_MAX_HP}`, COLORS.beaconEmerald, 1.05);
+        if (game.updateHUD) game.updateHUD();
+      } else {
+        p.beaconShieldFlash = 0.16;
+      }
+    }
+  }
+}
+
+export function updatePulseBeacon(game, dt) {
+  const bs = game.pulseBeaconState;
+  if (!bs) return;
+
+  // Always animate expanding visual pulse shockwave rings
+  if (Array.isArray(bs.pulses) && bs.pulses.length > 0) {
+    for (let i = bs.pulses.length - 1; i >= 0; i--) {
+      const pr = bs.pulses[i];
+      pr.life -= dt;
+      const prog = clamp(1 - pr.life / Math.max(0.01, pr.maxLife), 0, 1);
+      pr.radius = lerp(12, pr.maxRadius, 1 - Math.pow(1 - prog, 2.3));
+      if (pr.life <= 0) bs.pulses.splice(i, 1);
+    }
+  }
+
+  if (bs.phase !== 'PLACED') return;
+
+  const inPauseWindow =
+    game.sectorPhase === 'PRISM_INTRO' ||
+    game.sectorPhase === 'BANNER' ||
+    game.sectorPhase === 'CHALLENGE_BANNER' ||
+    game.sectorPhase === 'CHALLENGE_REWARD' ||
+    game.sectorPhase === 'CLEARED' ||
+    game.sectorPhase === 'WAVE_GAP';
+
+  if (inPauseWindow) return;
+
+  bs.timer = Math.max(0, bs.timer - dt);
+  if (hasPowerup(game, 'BEACON')) {
+    game.powerup.slots.BEACON = (bs.timer / Math.max(0.1, bs.maxTimer || BEACON_DURATION)) * POWERUP_MAX_ENERGY;
+  }
+
+  const maxPulses = bs.maxPulses || Math.round(BEACON_DURATION / BEACON_PULSE_INTERVAL);
+  bs.pulseCooldown = (bs.pulseCooldown ?? BEACON_PULSE_INTERVAL) - dt;
+  if (bs.pulseCooldown <= 0 && (bs.pulsesEmitted || 0) < maxPulses) {
+    // Strict 1.0s heartbeat cadence — clamp carryover so a frame hitch can never double-fire!
+    bs.pulseCooldown = BEACON_PULSE_INTERVAL + Math.max(-0.05, bs.pulseCooldown);
+    bs.pulsesEmitted = (bs.pulsesEmitted || 0) + 1;
+    triggerBeaconPulse(game, bs);
+  }
+
+  if (bs.timer <= 0.001) {
+    // Emit the exact 12th pulse cleanly on expiry if timing fell a hair short of 12.00s
+    if ((bs.pulsesEmitted || 0) < maxPulses) {
+      bs.pulsesEmitted = maxPulses;
+      triggerBeaconPulse(game, bs);
+    }
+    const leftoverPulses = Array.isArray(bs.pulses) ? bs.pulses : [];
+    removePowerupSlot(game, 'BEACON', false);
+    // Preserve last fading shockwave ring visually after slot expires
+    if (game.pulseBeaconState) {
+      game.pulseBeaconState.pulses = leftoverPulses;
     }
   }
 }

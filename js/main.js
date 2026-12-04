@@ -9,6 +9,7 @@ import {
   LOGICAL_H,
   LOGICAL_W,
   MASTER_DIVE_VOLLEY_CAP,
+  PRISM_SHIELD_HP,
   STANDARD_WAVES_PER_SECTOR,
   STORAGE_KEYS,
   TRACTOR_INITIAL_DELAY
@@ -19,6 +20,7 @@ import {
   createArcWaveState,
   createPlasmaRingState,
   createPowerupState,
+  createPulseBeaconState,
   createZeroDayState,
   getPowerupDisplayName,
   pickRandomCapsuleType,
@@ -48,7 +50,8 @@ import {
   updateHomingMissiles,
   updatePlasmaRings,
   updatePlayerBullets,
-  updatePulsarHazards
+  updatePulsarHazards,
+  updatePulseBeacon
 } from './projectiles.js';
 import { renderFrame } from './renderer.js';
 import { bindSandboxEvents, startSandboxMode, syncSandboxUI } from './sandbox.js';
@@ -62,7 +65,7 @@ import {
   saveEnemySkinId,
   saveRenderMode
 } from './skins.js';
-import { createPixelExplosion, createPowerupPickupFx } from './renderers/saturn_fx.js';
+import { createGlitchBlast, createPixelExplosion, createPowerupPickupFx } from './renderers/saturn_fx.js';
 import { spriteLoader } from './sprite_loader.js';
 import { spawnSpriteEffect, updatePlayerAnimation, updateSpriteEffects } from './animator.js';
 import { startHardModePrismIntro, updatePrismReveal } from './prism_reveal.js';
@@ -205,6 +208,7 @@ export class SzarkkGame {
     this.waveQueue = [];
     this.waveSpawnTimer = 0;
     this.sandboxMode = false;
+    this.sandboxInfiniteLives = true;
     this.sandboxIdle = false;
     this.sandboxPauseAnim = false;
     this.sandboxHideBg = false;
@@ -221,6 +225,10 @@ export class SzarkkGame {
     this.postChallengeAbductionPending = false;
     this.waveEliteAbductionQueued = false;
     this.waveEliteAbductionUsed = false;
+    this.waveMasterAbductionQueued = false;
+    this.waveMasterAbductionUsed = false;
+    this.masterAbductionWaitRespawn = false;
+    this.masterAbductionSawDeath = false;
     this.masterFluxStreak = 0;
     this.masterNullStreak = 0;
     this.masterFluxRewardSpawned = false;
@@ -274,6 +282,7 @@ export class SzarkkGame {
     this.arcWaveState = createArcWaveState();
     this.plasmaRingState = createPlasmaRingState();
     this.zeroDayState = createZeroDayState();
+    this.pulseBeaconState = createPulseBeaconState();
 
     this.capsules = [];
     this.pendingCapsuleDrops = [];
@@ -284,6 +293,7 @@ export class SzarkkGame {
 
     this.player = createPlayerState();
     this.capturedFighter = null;
+    this.capturedFighters = [];
     this.activeBeamBoss = null;
 
     this.playerBullets = [];
@@ -309,6 +319,7 @@ export class SzarkkGame {
     this.threadTrails = [];
     this.particles = [];
     this.pixelExplosions = [];
+    this.glitchBlasts = [];
     this.powerupFx = [];
     this.spriteEffects = [];
     this.popups = [];
@@ -397,8 +408,8 @@ export class SzarkkGame {
     showGameOverOverlay(this);
   }
 
-  damagePlayer() {
-    damagePlayer(this);
+  damagePlayer(hitX = null, hitY = null) {
+    damagePlayer(this, hitX, hitY);
   }
 
   applyThreadDebuff(variant) {
@@ -450,6 +461,26 @@ export class SzarkkGame {
     }
     this.nextExtraLife += 35000;
 
+    // AUREX Fighter Direct Buffs at full 5 lives:
+    // - 5 lives + single fighter -> gain a 2nd fighter (Dual Fighter!)
+    // - 5 lives + Dual Fighter   -> gain Light Prism Aura Shield (8 HP each independently!)
+    let aurexBonus = null;
+    if (prevLives >= 5 && this.player) {
+      if (!hasDual) {
+        this.player.dual = true;
+        this.clampPlayerPosition();
+        aurexBonus = 'DUAL';
+      } else {
+        this.player.prismShieldMain = PRISM_SHIELD_HP;
+        this.player.prismShieldWing = PRISM_SHIELD_HP;
+        this.player.prismShieldMainIframes = 0;
+        this.player.prismShieldWingIframes = 0;
+        this.player.prismShieldMainFlash = 0;
+        this.player.prismShieldWingFlash = 0;
+        aurexBonus = 'PRISM_SHIELD';
+      }
+    }
+
     // Reserve READY power-up trigger:
     // - Dual Fighter active on ANY life gain, OR
     // - Single Fighter with > 3 lives when gaining a life
@@ -464,14 +495,28 @@ export class SzarkkGame {
       }
     }
 
-    if (grantedType) {
-      const shortName = getPowerupDisplayName(grantedType, true);
+    const shortName = grantedType ? getPowerupDisplayName(grantedType, true) : null;
+    if (aurexBonus === 'PRISM_SHIELD') {
+      const msg = shortName ? `PRISM SHIELD + ${shortName}!` : `1UP // PRISM SHIELD (${PRISM_SHIELD_HP} HP x2)!`;
+      this.spawnPopup(this.player.x, this.player.y - 38, msg, '#7efaff', 1.75);
+      if (this.synth && this.synth.playPrismReveal) this.synth.playPrismReveal('CYAN');
+      else this.synth.playRescue();
+    } else if (aurexBonus === 'DUAL') {
+      const msg = shortName ? `DUAL FIGHTER + ${shortName}!` : '1UP // DUAL FIGHTER!';
+      this.spawnPopup(this.player.x, this.player.y - 38, msg, COLORS.emerald, 1.75);
+      this.synth.playRescue();
+    } else if (shortName) {
       this.spawnPopup(this.player.x, this.player.y - 38, `1UP + ${shortName} READY!`, COLORS.gold, 1.65);
+      this.synth.playRescue();
     } else {
       this.spawnPopup(this.player.x, this.player.y - 38, '1UP // EXTRA FIGHTER', COLORS.emerald, 1.5);
+      this.synth.playRescue();
     }
-    this.synth.playRescue();
+    updateHUD(this);
     updateStatusPills(this);
+    if (this.sandboxMode && this.syncSandboxUI) {
+      this.syncSandboxUI();
+    }
   }
 
   addScore(pts, x, y, color = COLORS.cyan) {
@@ -548,7 +593,31 @@ export class SzarkkGame {
     this.powerupFx.push(createPowerupPickupFx(x, y, color, kind, isPixel, extra));
   }
 
+  spawnGlitchBlast(x, y, radius = 56, variant = 'ZERO_DAY_CANNON') {
+    if (!this.glitchBlasts) this.glitchBlasts = [];
+    let extra = null;
+    if (variant === 'PRISM_DISSOLVE' && this.player) {
+      const p = this.player;
+      const isWing = p.dual && x > p.x;
+      extra = {
+        phaseSnap: ((this.clock * 0.29) + (isWing ? 0.05 : 0)) % 1,
+        bankAxis: p.bankAxis || 0,
+        thrustAxis: p.thrustAxis || 0,
+        animClip: p.animClip || 'idle',
+        bankFrame: p.bankFrame || 0
+      };
+    }
+    this.glitchBlasts.push(createGlitchBlast(x, y, radius, variant, extra));
+  }
+
   updateParticlesAndPopups(dt) {
+    if (this.glitchBlasts && this.glitchBlasts.length > 0) {
+      for (let i = this.glitchBlasts.length - 1; i >= 0; i--) {
+        const gb = this.glitchBlasts[i];
+        gb.age += dt;
+        if (gb.age >= gb.maxLife) this.glitchBlasts.splice(i, 1);
+      }
+    }
     if (this.pixelExplosions && this.pixelExplosions.length > 0) {
       for (let i = this.pixelExplosions.length - 1; i >= 0; i--) {
         const ex = this.pixelExplosions[i];
@@ -663,6 +732,7 @@ export class SzarkkGame {
     updateContinuousLaserBeams(this, dt);
     updateArcWavesAndCannon(this, dt);
     updatePlasmaRings(this, dt);
+    updatePulseBeacon(this, dt);
     updateFighterClonesAndBolts(this, dt);
     updatePlayerBullets(this, dt);
     updateHomingMissiles(this, dt);

@@ -2,16 +2,18 @@
    TRAINING / SANDBOX ARENA & TRAINING ROUNDS CONTROLLER
    ========================================================================= */
 
-import { COLORS, HARD_FIELD_DEBUFF_DUR, LOGICAL_H, LOGICAL_W, PLAYER_DEFAULT_Y, PLAYER_MIN_Y } from './config.js';
+import { COLORS, HARD_FIELD_DEBUFF_DUR, LOGICAL_H, LOGICAL_W, MAX_READY_SLOTS, PLAYER_DEFAULT_Y, PLAYER_MIN_Y, PRISM_SHIELD_HP } from './config.js';
 import { clamp } from './utils.js';
 import {
   clearActivePowerup,
   collectCapsule,
   getPausedPowerups,
+  getReadyDistinctTypes,
   hasPowerup,
   queueReadyPowerup,
   removePowerupSlot,
   resetPlasmaRingState,
+  resetPulseBeaconState,
   resetZeroDayState,
   spawnCapsule
 } from './powerups.js';
@@ -47,7 +49,8 @@ export const SANDBOX_ENEMIES = [
   { id: 'MASTER_NULL_ENFORCER', label: 'MASTER NULL', cls: 'sbx-c-red' },
   { id: 'CENTOPHAGE', label: 'CENTOPHAGE', cls: 'sbx-c-acid' },
   { id: 'MIRAI_LEGION_OFFENSE', label: 'MIRAI OFFENSE', cls: 'sbx-c-mirai-off' },
-  { id: 'MIRAI_LEGION_DEFENSE', label: 'MIRAI DEFENSE', cls: 'sbx-c-mirai-def' }
+  { id: 'MIRAI_LEGION_DEFENSE', label: 'MIRAI DEFENSE', cls: 'sbx-c-mirai-def' },
+  { id: 'METAMORPH', label: 'METAMORPH', cls: 'sbx-c-metamorph' }
 ];
 
 export const SANDBOX_CAPSULES = [
@@ -57,7 +60,8 @@ export const SANDBOX_CAPSULES = [
   { id: 'YELLOW', label: 'LIGHTNING', cls: 'sbx-c-yellow' },
   { id: 'CLONE', label: 'CLONES', cls: 'sbx-c-clone' },
   { id: 'PLASMA', label: 'PLASMA', cls: 'sbx-c-plasma' },
-  { id: 'PAYLOAD', label: 'ZERO-DAY', cls: 'sbx-c-payload' }
+  { id: 'PAYLOAD', label: 'ZERO-DAY', cls: 'sbx-c-payload' },
+  { id: 'BEACON', label: 'BEACON', cls: 'sbx-c-beacon' }
 ];
 
 // Extensible registry of Field Buffs / Debuffs for Sandbox toggling
@@ -98,6 +102,8 @@ export function startSandboxMode(game) {
   game.resetGameData();
 
   game.sandboxMode = true;
+  game.sandboxInfiniteLives = true;
+  game.lives = 3;
   game.sandboxIdle = false;
   game.sandboxPauseAnim = false;
   game.sandboxHideBg = false;
@@ -136,10 +142,18 @@ export function clearSandboxArena(game, keepCapsules = false) {
   game.plasmaRings = [];
   game.zeroDayBolts = [];
   game.virusBullets = [];
+  game.glitchBlasts = [];
   resetPlasmaRingState(game);
   resetZeroDayState(game);
+  resetPulseBeaconState(game);
   if (hasPowerup(game, 'PLASMA')) removePowerupSlot(game, 'PLASMA', true);
   if (hasPowerup(game, 'PAYLOAD')) removePowerupSlot(game, 'PAYLOAD', true);
+  if (hasPowerup(game, 'BEACON')) removePowerupSlot(game, 'BEACON', true);
+  if (game.player) {
+    game.player.beaconShield = 0;
+    game.player.beaconShieldIframes = 0;
+    game.player.beaconShieldFlash = 0;
+  }
   game.waveQueue = [];
   game.midWaveSpawns = [];
   game.waveSpawnTimer = 0;
@@ -154,6 +168,7 @@ export function clearSandboxArena(game, keepCapsules = false) {
   game.floatingCapsulePlan = null;
   game.activeBeamBoss = null;
   game.capturedFighter = null;
+  game.capturedFighters = [];
   game.player.capturedById = null;
   game.fieldDebuff = null;
   game.sandboxTrainingRound = false;
@@ -251,7 +266,7 @@ export function startSandboxChallengeTest(game) {
   } else {
     const modeId = key.startsWith('EXTRA:') ? key.slice(6) : key;
     game.isChallengeStage = true;
-    game.sector = 8; // All capsule types unlocked when testing specialist/extra challenges in Sandbox
+    game.sector = 9; // All capsule types unlocked when testing specialist/extra challenges in Sandbox
     game.challengeNum = 4;
     game.challengeHits = 0;
     game.challengeTotal = 0;
@@ -463,6 +478,18 @@ export function syncSandboxPowerupTray(game) {
     btnRuler.classList.toggle('is-on', !!game.sandboxShowRuler);
   }
 
+  const btnQuickPrism = document.getElementById('sbx-btn-quick-prism');
+  if (btnQuickPrism && game.player) {
+    const p = game.player;
+    const mHp = p.prismShieldMain || 0;
+    const wHp = p.dual ? (p.prismShieldWing || 0) : 0;
+    const hasPrism = mHp > 0 || wHp > 0;
+    btnQuickPrism.textContent = hasPrism
+      ? (p.dual ? `PRISM ${mHp}/${wHp}` : `PRISM:${mHp}`)
+      : 'PRISM';
+    btnQuickPrism.classList.toggle('is-on', hasPrism);
+  }
+
   const pausedSet = new Set(getPausedPowerups(game).map(p => p.type));
   document.querySelectorAll('.sbx-pwr-chip').forEach((btn) => {
     const type = btn.dataset.pwr;
@@ -569,6 +596,50 @@ export function syncSandboxUI(game) {
   if (btnDualDrawer) {
     btnDualDrawer.textContent = `DUAL FIGHTER: ${game.player.dual ? 'ON' : 'OFF'}`;
     btnDualDrawer.className = `sbx-action-btn ${game.player.dual ? 'emerald' : 'secondary'}`;
+  }
+
+  // Infinite vs Limited Lives toggle + Gain / Delete Lives + Prism Shield Passive button
+  const isInfLives = game.sandboxInfiniteLives !== false;
+  const btnLivesInf = document.getElementById('sbx-lives-inf');
+  const btnLivesLim = document.getElementById('sbx-lives-lim');
+  if (btnLivesInf) btnLivesInf.classList.toggle('selected', isInfLives);
+  if (btnLivesLim) btnLivesLim.classList.toggle('selected', !isInfLives);
+
+  const kicker = document.getElementById('sbx-drawer-kicker');
+  if (kicker) {
+    kicker.textContent = isInfLives
+      ? '// INFINITE LIVES • LIVE TESTING //'
+      : `// LIMITED LIVES (${game.lives}/5 • AUTO-LOOP) //`;
+  }
+
+  const btnGainLife = document.getElementById('sbx-btn-gain-life');
+  if (btnGainLife) {
+    if (isInfLives) {
+      btnGainLife.textContent = '+1 LIFE (1UP)';
+    } else if (game.lives >= 5 && !game.player.dual) {
+      btnGainLife.textContent = '+1 LIFE -> DUAL!';
+    } else if (game.lives >= 5 && game.player.dual) {
+      btnGainLife.textContent = '+1 LIFE -> PRISM!';
+    } else {
+      btnGainLife.textContent = `+1 LIFE (${game.lives}/5)`;
+    }
+  }
+
+  const btnDelLife = document.getElementById('sbx-btn-del-life');
+  if (btnDelLife) {
+    btnDelLife.textContent = isInfLives ? '-1 LIFE (LIMITED)' : `-1 LIFE (${game.lives}/5)`;
+  }
+
+  const btnPrismDrawer = document.getElementById('sbx-btn-prism-shield');
+  if (btnPrismDrawer && game.player) {
+    const p = game.player;
+    const mHp = p.prismShieldMain || 0;
+    const wHp = p.dual ? (p.prismShieldWing || 0) : 0;
+    const hasPrism = mHp > 0 || wHp > 0;
+    btnPrismDrawer.textContent = hasPrism
+      ? (p.dual ? `PRISM SHIELD: ${mHp}+${wHp} HP` : `PRISM SHIELD: ${mHp}/${PRISM_SHIELD_HP} HP`)
+      : 'PRISM SHIELD: OFF';
+    btnPrismDrawer.className = `sbx-action-btn ${hasPrism ? 'prism-on' : 'secondary'}`;
   }
 
   const btnHardMode = document.getElementById('sbx-btn-hard-mode');
@@ -703,7 +774,7 @@ function populateSandboxDom(game) {
 
   const selTier = document.getElementById('sbx-sel-tier');
   if (selTier && selTier.options.length === 0) {
-    [1, 2, 3, 4, 5, 6, 7, 8].forEach((s) => {
+    [1, 2, 3, 4, 5, 6, 7, 8, 9].forEach((s) => {
       const opt = document.createElement('option');
       opt.value = String(s);
       opt.textContent = `SEC ${String(s).padStart(2, '0')} FLEET`;
@@ -795,10 +866,18 @@ function populateSandboxDom(game) {
           game.sandbox.drawerOpen = false;
           syncSandboxUI(game);
         } else if (game.sandbox.capsuleDeployMode === 'READY') {
+          const beforeTypes = getReadyDistinctTypes(game);
+          const goesToHiddenQueue = beforeTypes.length >= MAX_READY_SLOTS && !beforeTypes.includes(cap.id);
           queueReadyPowerup(game, cap.id);
           game.sandbox.drawerOpen = false;
           game.synth.playRescue();
-          game.spawnPopup(LOGICAL_W * 0.5, 190, `${cap.label} READY!`, COLORS.gold, 1.2);
+          game.spawnPopup(
+            LOGICAL_W * 0.5,
+            190,
+            goesToHiddenQueue ? `${cap.label} QUEUED (${MAX_READY_SLOTS}/${MAX_READY_SLOTS})` : `${cap.label} READY!`,
+            COLORS.gold,
+            1.2
+          );
           updateStatusPills(game);
           syncSandboxUI(game);
         } else {
@@ -954,10 +1033,105 @@ export function bindSandboxEvents(game) {
       COLORS.emerald,
       1.1
     );
+    updateHUD(game);
     syncSandboxUI(game);
   };
   document.getElementById('sbx-btn-dual')?.addEventListener('click', toggleDual);
   document.getElementById('sbx-drawer-dual')?.addEventListener('click', toggleDual);
+
+  // Training Lives Mode (Infinite vs Limited with auto-loop, zero Game Over!) + Gain / Delete Lives
+  const setLivesInfinite = (inf) => (e) => {
+    if (e && e.currentTarget) e.currentTarget.blur();
+    game.synth.unlock();
+    game.sandboxInfiniteLives = !!inf;
+    if (!game.sandboxInfiniteLives) {
+      game.lives = clamp(game.lives || 3, 1, 5);
+      game.spawnPopup(LOGICAL_W * 0.5, 195, `LIMITED LIVES (${game.lives}/5 • AUTO-LOOP)`, COLORS.emerald, 1.25);
+    } else {
+      game.spawnPopup(LOGICAL_W * 0.5, 195, 'INFINITE LIVES ON', COLORS.cyan, 1.15);
+    }
+    updateHUD(game);
+    syncSandboxUI(game);
+  };
+  document.getElementById('sbx-lives-inf')?.addEventListener('click', setLivesInfinite(true));
+  document.getElementById('sbx-lives-lim')?.addEventListener('click', setLivesInfinite(false));
+
+  document.getElementById('sbx-btn-gain-life')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    game.synth.unlock();
+    if (game.sandboxInfiniteLives !== false) {
+      game.sandboxInfiniteLives = false;
+      game.lives = 3;
+    }
+    // Uses real grantExtraLife() so 5 lives -> Dual Fighter and 5 lives + Dual -> Prism Shield work identically to live play!
+    game.grantExtraLife();
+  });
+
+  document.getElementById('sbx-btn-del-life')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    game.synth.unlock();
+    if (game.sandboxInfiniteLives !== false) {
+      game.sandboxInfiniteLives = false;
+      game.lives = 3;
+    }
+    game.lives--;
+    if (game.lives <= 0) {
+      // Training mode never shows Game Over — loops back to default 3 limited lives!
+      game.lives = 3;
+      game.synth.playRescue();
+      game.spawnPopup(game.player.x, game.player.y - 34, 'LIVES LOOPED -> 3', COLORS.emerald, 1.3);
+    } else {
+      game.synth.playArmorPing();
+      game.spawnPopup(game.player.x, game.player.y - 34, `LIFE -1 (${game.lives}/5)`, COLORS.nullRed, 1.15);
+    }
+    updateHUD(game);
+    syncSandboxUI(game);
+  });
+
+  // Light Prism Aura Shield Passive Toggle (8 HP per active fighter independently)
+  const togglePrismShield = (e) => {
+    if (e && e.currentTarget) e.currentTarget.blur();
+    game.synth.unlock();
+    const p = game.player;
+    if (!p) return;
+    const allActive = (p.prismShieldMain || 0) > 0 && (!p.dual || (p.prismShieldWing || 0) > 0);
+    if (allActive) {
+      if ((p.prismShieldMain || 0) > 0 && game.spawnGlitchBlast) {
+        game.spawnGlitchBlast(p.dual ? p.x - 14 : p.x, p.y, 34, 'PRISM_DISSOLVE');
+      }
+      if (p.dual && (p.prismShieldWing || 0) > 0 && game.spawnGlitchBlast) {
+        game.spawnGlitchBlast(p.x + 14, p.y, 34, 'PRISM_DISSOLVE');
+      }
+      p.prismShieldMain = 0;
+      p.prismShieldWing = 0;
+      p.prismShieldMainIframes = 0;
+      p.prismShieldWingIframes = 0;
+      p.prismShieldMainFlash = 0;
+      p.prismShieldWingFlash = 0;
+      if (game.synth && game.synth.playPrismGlitch) game.synth.playPrismGlitch();
+      game.spawnPopup(p.x, p.y - 30, 'PRISM SHIELD OFF', '#ff52c8', 1.1);
+    } else {
+      p.prismShieldMain = PRISM_SHIELD_HP;
+      p.prismShieldWing = p.dual ? PRISM_SHIELD_HP : 0;
+      p.prismShieldMainIframes = 0;
+      p.prismShieldWingIframes = 0;
+      p.prismShieldMainFlash = 0;
+      p.prismShieldWingFlash = 0;
+      if (game.synth && game.synth.playPrismReveal) game.synth.playPrismReveal('CYAN');
+      else game.synth.playRescue();
+      game.spawnPopup(
+        p.x,
+        p.y - 32,
+        p.dual ? `PRISM SHIELD (${PRISM_SHIELD_HP} HP x2)` : `PRISM SHIELD (${PRISM_SHIELD_HP} HP)`,
+        '#7efaff',
+        1.25
+      );
+    }
+    updateHUD(game);
+    syncSandboxUI(game);
+  };
+  document.getElementById('sbx-btn-prism-shield')?.addEventListener('click', togglePrismShield);
+  document.getElementById('sbx-btn-quick-prism')?.addEventListener('click', togglePrismShield);
 
   // Bottom Deploy / Drag / Stop Controls
   document.getElementById('sbx-mode-deploy')?.addEventListener('click', (e) => {

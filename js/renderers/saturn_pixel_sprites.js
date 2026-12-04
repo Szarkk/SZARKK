@@ -11,7 +11,7 @@
      ship skin + live banking + blue-violet hologram scanlines!)
    ========================================================================= */
 
-import { COLORS, SATURN_PALETTE } from '../config.js';
+import { COLORS, PRISM_SHIELD_HP, SATURN_PALETTE } from '../config.js';
 import { spriteLoader } from '../sprite_loader.js';
 
 // Crisp monochrome Titanium-White, Brushed-Silver & Obsidian-Black ramp (no cyan; mostly white!)
@@ -28,6 +28,53 @@ const POWERUP_GLOW_RGB = {
   PAYLOAD: { rim: [255, 59, 154],  sheen: [38, 240, 200],  glow: [255, 42, 133] }
 };
 
+// 8-stop vibrant arcade rainbow wheel for rolling Light Prism Aura (shows ~2 neighboring hues at a time!)
+const PRISM_RAINBOW_STOPS = [
+  [255,  46,  92], // Crimson Red
+  [255, 138,  32], // Solar Orange
+  [255, 224,  52], // Electric Gold
+  [ 45, 255, 122], // Plasma Emerald
+  [  0, 242, 255], // Cyber Cyan
+  [ 66, 128, 255], // Hyper Blue
+  [190,  76, 255], // Arc Violet
+  [255,  54, 178]  // Payload Magenta
+];
+
+function prismHash01(n) {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+export function sampleSmoothPrismRainbow(phase, lift = 0, alpha = 1) {
+  const n = PRISM_RAINBOW_STOPS.length;
+  const wrapped = ((phase % 1) + 1) % 1;
+  const scaled = wrapped * n;
+  const i0 = Math.floor(scaled) % n;
+  const i1 = (i0 + 1) % n;
+  const frac = scaled - Math.floor(scaled);
+  const u = (1 - Math.cos(frac * Math.PI)) * 0.5;
+  const c0 = PRISM_RAINBOW_STOPS[i0];
+  const c1 = PRISM_RAINBOW_STOPS[i1];
+  const r0 = c0[0] + (c1[0] - c0[0]) * u;
+  const g0 = c0[1] + (c1[1] - c0[1]) * u;
+  const b0 = c0[2] + (c1[2] - c0[2]) * u;
+  const r = Math.round(r0 + (255 - r0) * lift);
+  const g = Math.round(g0 + (255 - g0) * lift);
+  const b = Math.round(b0 + (255 - b0) * lift);
+  return alpha >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+export function buildRollingPrismRainbowFill(ctx, scroll, lift, x0, y0, x1, y1, flash = 0, alpha = 1) {
+  if (flash > 0) return alpha >= 1 ? '#ffffff' : `rgba(255, 255, 255, ${alpha})`;
+  const g = ctx.createLinearGradient(x0, y0, x1, y1);
+  const windowSpan = 0.22; // ~1.8 neighboring rainbow hues across the fighter — never all colors at once!
+  for (let s = 0; s <= 4; s++) {
+    const pos = s / 4;
+    g.addColorStop(pos, sampleSmoothPrismRainbow(scroll + pos * windowSpan, lift, alpha));
+  }
+  return g;
+}
+
 // Reusable 96x96 offscreen scratch buffers (handles 32px, 48px & 64px future fighters with zero GC!)
 const SCRATCH_SIZE = 96;
 const SCRATCH_HALF = 48;
@@ -39,6 +86,10 @@ let _auraCanvas = null;
 let _auraCtx = null;
 let _cloneCanvas = null;
 let _cloneCtx = null;
+let _dissCyanCanvas = null;
+let _dissCyanCtx = null;
+let _dissMagCanvas = null;
+let _dissMagCtx = null;
 
 function ensureScratchBuffers() {
   if (_shipCtx) return true;
@@ -57,6 +108,8 @@ function ensureScratchBuffers() {
   [_rimCanvas, _rimCtx] = makeBuf();
   [_auraCanvas, _auraCtx] = makeBuf();
   [_cloneCanvas, _cloneCtx] = makeBuf();
+  [_dissCyanCanvas, _dissCyanCtx] = makeBuf();
+  [_dissMagCanvas, _dissMagCtx] = makeBuf();
   return true;
 }
 
@@ -364,23 +417,42 @@ function drawPurpleAuraRings(ctx, x, y, dual, purpleOvercharge, time) {
   );
 }
 
+function extractFighterPrismState(animState, dual, fighterIdx) {
+  if (!animState) return null;
+  const isWing = dual && fighterIdx === 1;
+  const hp = isWing ? (animState.prismShieldWing || 0) : (animState.prismShieldMain || 0);
+  if (hp <= 0) return null;
+  return {
+    hp,
+    maxHp: PRISM_SHIELD_HP,
+    flash: isWing ? (animState.prismShieldWingFlash || 0) : (animState.prismShieldMainFlash || 0),
+    iframes: isWing ? (animState.prismShieldWingIframes || 0) : (animState.prismShieldMainIframes || 0),
+    phaseOff: isWing ? 0.05 : 0.0
+  };
+}
+
 /**
- * UNIVERSAL POWER-UP GRADIENT GLOW & SMOOTH ENERGY OVERLAY COMPOSITOR
+ * UNIVERSAL POWER-UP GRADIENT GLOW & ROLLING LIGHT PRISM AURA COMPOSITOR
  * Works automatically on ANY ship skin (built-in 32-bit monochrome fighter OR
- * any future PixelLab PNG fighter of any silhouette/size) with ZERO blinking
- * and ZERO single-color alternating:
- *   1. True multi-color radial-feathered ambient aura BEHIND the ship
- *   2. True multi-color blurred neon silhouette bloom AROUND the ship
- *   3. Exact shape-hugging 1px glowing gradient rim hugging the wings & nose
- *   4. Translucent synchronized gradient wash + gliding specular sheen OVER
- *      the ship's exact non-transparent pixels (keeps custom skin art clear!)
+ * any future PixelLab PNG fighter of any silhouette/size):
+ * - Weapon power-ups: full ambient glow halo + blurred bloom + 1px rim + wash + sheen.
+ * - Light Prism Shield (independent 8 HP per fighter): ZERO circular glow/blur —
+ *   crisp 1px rolling rainbow pixel outline + soft translucent rolling rainbow hull
+ *   sheen (gliding ~2 neighboring rainbow hues at a time) + subtle 1px glitch flicks!
  */
-function drawCompositeShipWithPowerupGlow(ctx, drawShipAtCenter, x, y, list, purpleOvercharge, time) {
+function drawCompositeShipWithPowerupGlow(ctx, drawShipAtCenter, x, y, list, purpleOvercharge, time, prismState = null) {
   const rx = Math.round(x);
   const ry = Math.round(y);
 
-  // Fast path: no active power-up -> pure untouched ship skin!
-  if ((!list || list.length === 0) && !purpleOvercharge) {
+  const hasPrism = !!(
+    prismState &&
+    prismState.hp > 0 &&
+    !(prismState.iframes > 0 && Math.floor(time * 28) % 2 === 0)
+  );
+  const hasPower = (list && list.length > 0) || purpleOvercharge;
+
+  // Fast path: no active power-up and no active Prism Shield -> pure untouched ship skin!
+  if (!hasPower && !hasPrism) {
     drawShipAtCenter(ctx, rx, ry);
     return;
   }
@@ -390,11 +462,6 @@ function drawCompositeShipWithPowerupGlow(ctx, drawShipAtCenter, x, y, list, pur
     return;
   }
 
-  const activeTypes = purpleOvercharge ? ['PURPLE'] : list;
-  const breath = purpleOvercharge
-    ? (0.88 + Math.sin(time * 12) * 0.12)
-    : (0.90 + Math.sin(time * 3.6) * 0.10);
-  const scroll = -time * 0.72;
   const ox0 = rx - SCRATCH_HALF;
   const oy0 = ry - SCRATCH_HALF;
 
@@ -405,83 +472,175 @@ function drawCompositeShipWithPowerupGlow(ctx, drawShipAtCenter, x, y, list, pur
   _shipCtx.imageSmoothingEnabled = false;
   drawShipAtCenter(_shipCtx, SCRATCH_HALF, SCRATCH_HALF);
 
-  // 2) True Multi-Color Radial-Feathered Ambient Glow Halo in _auraCanvas (NO alternating!)
-  const auraRadius = (purpleOvercharge ? 31 : 25) * breath;
-  _auraCtx.globalCompositeOperation = 'source-over';
-  _auraCtx.globalAlpha = 1;
-  _auraCtx.clearRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
-  const maskGrad = _auraCtx.createRadialGradient(SCRATCH_HALF, SCRATCH_HALF, 3, SCRATCH_HALF, SCRATCH_HALF, auraRadius);
-  maskGrad.addColorStop(0, `rgba(255, 255, 255, ${(purpleOvercharge ? 0.56 : 0.40) * breath})`);
-  maskGrad.addColorStop(0.52, `rgba(255, 255, 255, ${(purpleOvercharge ? 0.28 : 0.18) * breath})`);
-  maskGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  _auraCtx.fillStyle = maskGrad;
-  _auraCtx.beginPath();
-  _auraCtx.arc(SCRATCH_HALF, SCRATCH_HALF, auraRadius, 0, Math.PI * 2);
-  _auraCtx.fill();
+  // Rolling Light Prism parameters (2.0x lively tempo, ~2 neighboring rainbow hues at once!)
+  const prismRatio = hasPrism ? Math.max(0, Math.min(1, prismState.hp / Math.max(1, prismState.maxHp || 8))) : 0;
+  const prismFlash = hasPrism ? (prismState.flash || 0) : 0;
+  const prismPhaseOff = hasPrism ? (prismState.phaseOff || 0) : 0;
+  const prismScroll = (time * 0.29 + prismPhaseOff) % 1;
+  const prismPulse = 0.88 + Math.sin(time * 7.2) * 0.12;
 
-  _auraCtx.globalCompositeOperation = 'source-in';
-  _auraCtx.fillStyle = buildPowerupFill(
-    _auraCtx, activeTypes, scroll, 'glow', purpleOvercharge, time, 18, 18, 78, 78
-  );
-  _auraCtx.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
-  _auraCtx.globalCompositeOperation = 'source-over';
-  ctx.drawImage(_auraCanvas, ox0, oy0);
+  // 2) Active Weapon Power-Up Aura (if any weapon power-up is active — unchanged!)
+  if (hasPower) {
+    const activeTypes = purpleOvercharge ? ['PURPLE'] : list;
+    const breath = purpleOvercharge
+      ? (0.88 + Math.sin(time * 12) * 0.12)
+      : (0.90 + Math.sin(time * 3.6) * 0.10);
+    const scroll = -time * 0.72;
 
-  // 3) Build exact shape-hugging silhouette gradient in _rimCanvas (synchronized scroll!)
-  _rimCtx.globalCompositeOperation = 'source-over';
-  _rimCtx.globalAlpha = 1;
-  _rimCtx.clearRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
-  _rimCtx.imageSmoothingEnabled = false;
-  _rimCtx.drawImage(_shipCanvas, 0, 0);
-  _rimCtx.globalCompositeOperation = 'source-in';
-  _rimCtx.fillStyle = buildPowerupFill(
-    _rimCtx, activeTypes, scroll, 'rim', purpleOvercharge, time, 22, 22, 74, 74
-  );
-  _rimCtx.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
-  _rimCtx.globalCompositeOperation = 'source-over';
+    // 2a) Radial-Feathered Ambient Glow Halo behind ship
+    const auraRadius = (purpleOvercharge ? 31 : 25) * breath;
+    _auraCtx.globalCompositeOperation = 'source-over';
+    _auraCtx.globalAlpha = 1;
+    _auraCtx.clearRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+    const maskGrad = _auraCtx.createRadialGradient(SCRATCH_HALF, SCRATCH_HALF, 3, SCRATCH_HALF, SCRATCH_HALF, auraRadius);
+    maskGrad.addColorStop(0, `rgba(255, 255, 255, ${(purpleOvercharge ? 0.56 : 0.40) * breath})`);
+    maskGrad.addColorStop(0.52, `rgba(255, 255, 255, ${(purpleOvercharge ? 0.28 : 0.18) * breath})`);
+    maskGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    _auraCtx.fillStyle = maskGrad;
+    _auraCtx.beginPath();
+    _auraCtx.arc(SCRATCH_HALF, SCRATCH_HALF, auraRadius, 0, Math.PI * 2);
+    _auraCtx.fill();
 
-  // 3a) True Multi-Color Per-Pixel Blurred Neon Bloom AROUND the ship (never alternates single color!)
-  ctx.save();
-  ctx.filter = purpleOvercharge ? 'blur(6px)' : 'blur(4px)';
-  ctx.globalAlpha = purpleOvercharge ? 0.92 : (0.78 * breath);
-  ctx.drawImage(_rimCanvas, ox0, oy0);
-  ctx.filter = 'none';
+    _auraCtx.globalCompositeOperation = 'source-in';
+    _auraCtx.fillStyle = buildPowerupFill(
+      _auraCtx, activeTypes, scroll, 'glow', purpleOvercharge, time, 18, 18, 78, 78
+    );
+    _auraCtx.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+    _auraCtx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(_auraCanvas, ox0, oy0);
 
-  // 3b) Crisp 1px Shape-Hugging Gradient Rim Outline directly behind the ship
-  ctx.globalAlpha = purpleOvercharge ? 0.88 : (0.68 * breath);
-  ctx.drawImage(_rimCanvas, ox0 - 1, oy0);
-  ctx.drawImage(_rimCanvas, ox0 + 1, oy0);
-  ctx.drawImage(_rimCanvas, ox0, oy0 - 1);
-  ctx.drawImage(_rimCanvas, ox0, oy0 + 1);
-  ctx.restore();
+    // 2b) Silhouette gradient bloom + 1px weapon rim
+    _rimCtx.globalCompositeOperation = 'source-over';
+    _rimCtx.globalAlpha = 1;
+    _rimCtx.clearRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+    _rimCtx.imageSmoothingEnabled = false;
+    _rimCtx.drawImage(_shipCanvas, 0, 0);
+    _rimCtx.globalCompositeOperation = 'source-in';
+    _rimCtx.fillStyle = buildPowerupFill(
+      _rimCtx, activeTypes, scroll, 'rim', purpleOvercharge, time, 22, 22, 74, 74
+    );
+    _rimCtx.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+    _rimCtx.globalCompositeOperation = 'source-over';
 
-  // 4) Smooth translucent synchronized gradient wash + gliding specular sheen OVER ship pixels
-  _shipCtx.globalCompositeOperation = 'source-atop';
-  _shipCtx.globalAlpha = purpleOvercharge
-    ? (0.34 + 0.16 * (0.5 + 0.5 * Math.sin(time * 14)))
-    : ((activeTypes.length >= 2 ? 0.34 : 0.27) * breath);
-  _shipCtx.fillStyle = buildPowerupFill(
-    _shipCtx, activeTypes, scroll, 'sheen', purpleOvercharge, time, 22, 22, 74, 74
-  );
-  _shipCtx.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+    ctx.save();
+    ctx.filter = purpleOvercharge ? 'blur(6px)' : 'blur(4px)';
+    ctx.globalAlpha = purpleOvercharge ? 0.92 : (0.78 * breath);
+    ctx.drawImage(_rimCanvas, ox0, oy0);
+    ctx.filter = 'none';
 
-  // Soft diagonal specular plasma sheen gliding smoothly across the armor (every ~1.8s)
-  const sweepPhase = ((time * 0.56) % 1 + 1) % 1;
-  const sweepPos = 18 + sweepPhase * 60;
-  const sheenGrad = _shipCtx.createLinearGradient(
-    sweepPos - 14, sweepPos - 14,
-    sweepPos + 14, sweepPos + 14
-  );
-  sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-  sheenGrad.addColorStop(0.5, purpleOvercharge ? 'rgba(255, 255, 255, 0.42)' : 'rgba(255, 255, 255, 0.24)');
-  sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  _shipCtx.globalAlpha = 1;
-  _shipCtx.fillStyle = sheenGrad;
-  _shipCtx.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
-  _shipCtx.globalCompositeOperation = 'source-over';
+    if (!hasPrism) {
+      ctx.globalAlpha = purpleOvercharge ? 0.88 : (0.68 * breath);
+      ctx.drawImage(_rimCanvas, ox0 - 1, oy0);
+      ctx.drawImage(_rimCanvas, ox0 + 1, oy0);
+      ctx.drawImage(_rimCanvas, ox0, oy0 - 1);
+      ctx.drawImage(_rimCanvas, ox0, oy0 + 1);
+    }
+    ctx.restore();
 
-  // 5) Draw finished ship with smooth glowing power-up overlay onto main canvas
+    // 2c) Weapon translucent wash + specular sheen OVER ship pixels
+    _shipCtx.globalCompositeOperation = 'source-atop';
+    _shipCtx.globalAlpha = purpleOvercharge
+      ? (0.34 + 0.16 * (0.5 + 0.5 * Math.sin(time * 14)))
+      : ((activeTypes.length >= 2 ? 0.34 : 0.27) * breath);
+    _shipCtx.fillStyle = buildPowerupFill(
+      _shipCtx, activeTypes, scroll, 'sheen', purpleOvercharge, time, 22, 22, 74, 74
+    );
+    _shipCtx.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+
+    const sweepPhase = ((time * 0.56) % 1 + 1) % 1;
+    const sweepPos = 18 + sweepPhase * 60;
+    const sheenGrad = _shipCtx.createLinearGradient(
+      sweepPos - 14, sweepPos - 14,
+      sweepPos + 14, sweepPos + 14
+    );
+    sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    sheenGrad.addColorStop(0.5, purpleOvercharge ? 'rgba(255, 255, 255, 0.42)' : 'rgba(255, 255, 255, 0.24)');
+    sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    _shipCtx.globalAlpha = 1;
+    _shipCtx.fillStyle = sheenGrad;
+    _shipCtx.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+    _shipCtx.globalCompositeOperation = 'source-over';
+  }
+
+  // 3) Light Prism Passive Overlay: ZERO outer glow cloud / ZERO blur —
+  //    crisp 1px rolling rainbow pixel rim + subtle soft hull sheen + micro glitch flicks!
+  if (hasPrism) {
+    _rimCtx.globalCompositeOperation = 'source-over';
+    _rimCtx.globalAlpha = 1;
+    _rimCtx.clearRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+    _rimCtx.imageSmoothingEnabled = false;
+    _rimCtx.drawImage(_shipCanvas, 0, 0);
+    _rimCtx.globalCompositeOperation = 'source-in';
+    _rimCtx.fillStyle = buildRollingPrismRainbowFill(
+      _rimCtx, prismScroll, 0.18, 22, 22, 74, 74, prismFlash
+    );
+    _rimCtx.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+    _rimCtx.globalCompositeOperation = 'source-over';
+
+    ctx.save();
+    // Crisp 1px pixel-snapped rolling rainbow outline directly around the fighter hull!
+    ctx.globalAlpha = (prismFlash > 0 ? 0.96 : (0.62 + prismRatio * 0.30)) * prismPulse;
+    ctx.drawImage(_rimCanvas, ox0 - 1, oy0);
+    ctx.drawImage(_rimCanvas, ox0 + 1, oy0);
+    ctx.drawImage(_rimCanvas, ox0, oy0 - 1);
+    ctx.drawImage(_rimCanvas, ox0, oy0 + 1);
+
+    // Subtle occasional 2px horizontal pixel glitch slice flicking off the silhouette rim
+    const gTick = Math.floor(time * 15 + prismPhaseOff * 90);
+    const lowBoost = prismState.hp <= 1 ? 0.18 : 0;
+    if (prismHash01(gTick) > (0.74 - lowBoost) || prismFlash > 0) {
+      const sy = Math.floor(32 + prismHash01(gTick * 3.1) * 32);
+      const dx = (prismHash01(gTick * 5.7) > 0.5 ? 1 : -1) * (prismFlash > 0 ? 3 : 2);
+      ctx.globalAlpha = 0.72;
+      ctx.drawImage(_rimCanvas, 0, sy, SCRATCH_SIZE, 2, ox0 + dx, oy0 + sy, SCRATCH_SIZE, 2);
+    }
+    ctx.restore();
+
+    // Soft, restrained rolling rainbow tint strictly over armor when no weapon power-up dominates
+    if (!hasPower) {
+      _shipCtx.globalCompositeOperation = 'source-atop';
+      _shipCtx.globalAlpha = prismFlash > 0 ? 0.78 : ((0.14 + prismRatio * 0.10) * prismPulse);
+      _shipCtx.fillStyle = buildRollingPrismRainbowFill(
+        _shipCtx, prismScroll, 0.08, 22, 22, 74, 74, prismFlash
+      );
+      _shipCtx.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+
+      // Sleek faster diagonal specular sheen gliding cleanly across the hull (~0.96s sweep)
+      const sweepPhase = ((time * 1.04) % 1 + 1) % 1;
+      const sweepPos = 18 + sweepPhase * 60;
+      const sheenGrad = _shipCtx.createLinearGradient(
+        sweepPos - 13, sweepPos - 13,
+        sweepPos + 13, sweepPos + 13
+      );
+      sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      sheenGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.28)');
+      sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      _shipCtx.globalAlpha = 1;
+      _shipCtx.fillStyle = sheenGrad;
+      _shipCtx.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+      _shipCtx.globalCompositeOperation = 'source-over';
+    } else if (prismFlash > 0) {
+      _shipCtx.globalCompositeOperation = 'source-atop';
+      _shipCtx.globalAlpha = 0.62;
+      _shipCtx.fillStyle = '#ffffff';
+      _shipCtx.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+      _shipCtx.globalCompositeOperation = 'source-over';
+    }
+  }
+
+  // 4) Draw finished fighter onto main canvas
   ctx.drawImage(_shipCanvas, ox0, oy0);
+
+  // 5) Rare subtle 1x3px wing-edge rainbow glitch tick
+  if (hasPrism) {
+    const t2 = Math.floor(time * 13 + prismPhaseOff * 70);
+    if (prismHash01(t2) > 0.74) {
+      const side = prismHash01(t2 * 2.3) > 0.5 ? 1 : -1;
+      const gy = Math.round(ry - 8 + prismHash01(t2 * 4.7) * 18);
+      ctx.fillStyle = sampleSmoothPrismRainbow(prismScroll + 0.08, 0.35);
+      ctx.fillRect(Math.round(rx + side * 12), gy, 3, 1);
+    }
+  }
 }
 
 /**
@@ -513,7 +672,9 @@ export function drawSaturnAurexFighter(
   const bankAxis = animState ? (animState.bankAxis || 0) : 0;
   const thrustAxis = animState ? (animState.thrustAxis || 0) : 0;
 
-  for (const ox of offsets) {
+  for (let i = 0; i < offsets.length; i++) {
+    const ox = offsets[i];
+    const prismState = extractFighterPrismState(animState, dual, i);
     drawCompositeShipWithPowerupGlow(
       ctx,
       (targetCtx, cx, cy) => {
@@ -527,7 +688,8 @@ export function drawSaturnAurexFighter(
       y,
       list,
       purpleOvercharge,
-      time
+      time,
+      prismState
     );
   }
 
@@ -539,7 +701,7 @@ export function drawSaturnAurexFighter(
 /**
  * Dedicated renderer for separate PixelLab PNG ship skins (manifestId = 'AUREX_<SKIN_ID>').
  * Each new PixelLab ship skin gets its own card in AUREX_SKINS without replacing 32-BIT SATURN,
- * and AUTOMATICALLY inherits the universal multi-color gradient glow overlay!
+ * and AUTOMATICALLY inherits the universal multi-color gradient glow & Light Prism overlay!
  */
 export function drawPixelLabAurexFighter(
   ctx,
@@ -579,7 +741,9 @@ export function drawPixelLabAurexFighter(
     ? (animState ? animState.bankFrame : 0)
     : Math.floor(time * loadedClip.fps);
 
-  for (const ox of offsets) {
+  for (let i = 0; i < offsets.length; i++) {
+    const ox = offsets[i];
+    const prismState = extractFighterPrismState(animState, dual, i);
     drawCompositeShipWithPowerupGlow(
       ctx,
       (targetCtx, cx, cy) => {
@@ -589,7 +753,8 @@ export function drawPixelLabAurexFighter(
       y,
       list,
       purpleOvercharge,
-      time
+      time,
+      prismState
     );
   }
 
@@ -738,4 +903,190 @@ export function drawSkinMatchedFighterClone(ctx, cl, time, skin) {
     }
     ctx.restore();
   }
+}
+
+/**
+ * UPGRADED 4-STAGE 32-BIT CHROMATIC SILHOUETTE-RIP PRISM SHIELD DISSOLVE
+ * Automatically slices the player's currently equipped fighter silhouette
+ * (32-BIT SATURN, PixelLab PNG skin, OR Alpha Test vector hull!) into 15
+ * RGB-separated scan-strips + white cross-glint fracture + broken glitch
+ * corner brackets + 28 glitch-hopping prism pixel shards + static after-echo!
+ */
+export function drawPrismShieldDissolve(ctx, blast, time = 0, skin = null) {
+  const u = Math.min(1, Math.max(0, blast.age / Math.max(0.01, blast.maxLife || 0.68)));
+  if (u >= 1 || !ensureScratchBuffers()) return;
+
+  const rx = Math.round(blast.x);
+  const ry = Math.round(blast.y);
+  const ox0 = rx - SCRATCH_HALF;
+  const oy0 = ry - SCRATCH_HALF;
+  const seed = blast.seed || 1;
+  const phaseSnap = blast.phaseSnap !== undefined ? blast.phaseSnap : ((time * 0.29) % 1);
+  const tick = Math.floor(time * 32 + seed);
+  const fade = Math.max(0, 1 - Math.pow(u, 1.3));
+
+  // 1) Draw active ship silhouette into _shipCanvas
+  _shipCtx.globalCompositeOperation = 'source-over';
+  _shipCtx.globalAlpha = 1;
+  _shipCtx.clearRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+  _shipCtx.imageSmoothingEnabled = false;
+
+  const desiredClip = blast.animClip || 'idle';
+  const loadedClip = (skin && skin.renderer === 'PIXELLAB_SPRITE' && skin.manifestId)
+    ? spriteLoader.getClip(skin.manifestId, desiredClip)
+    : null;
+
+  if (loadedClip) {
+    const isBank = desiredClip === 'bank_left' || desiredClip === 'bank_right';
+    const frameIdx = isBank ? (blast.bankFrame || 0) : Math.floor(time * loadedClip.fps);
+    spriteLoader.drawFrame(_shipCtx, loadedClip, frameIdx, SCRATCH_HALF, SCRATCH_HALF);
+  } else if (skin && skin.renderer === 'ALPHA_VECTOR') {
+    _shipCtx.save();
+    _shipCtx.translate(SCRATCH_HALF, SCRATCH_HALF);
+    _shipCtx.fillStyle = '#ffffff';
+    _shipCtx.beginPath();
+    _shipCtx.moveTo(0, -15);
+    _shipCtx.lineTo(13, 11);
+    _shipCtx.lineTo(5, 7);
+    _shipCtx.lineTo(0, 13);
+    _shipCtx.lineTo(-5, 7);
+    _shipCtx.lineTo(-13, 11);
+    _shipCtx.closePath();
+    _shipCtx.fill();
+    _shipCtx.restore();
+  } else {
+    drawBuiltInSaturnAurexShip(_shipCtx, SCRATCH_HALF, SCRATCH_HALF, {
+      bankAxis: blast.bankAxis || 0,
+      thrustAxis: blast.thrustAxis || 0,
+      time
+    });
+  }
+
+  // 2) Core rainbow/white silhouette mask in _rimCanvas
+  _rimCtx.globalCompositeOperation = 'source-over';
+  _rimCtx.globalAlpha = 1;
+  _rimCtx.clearRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+  _rimCtx.drawImage(_shipCanvas, 0, 0);
+  _rimCtx.globalCompositeOperation = 'source-in';
+  _rimCtx.fillStyle = u < 0.14
+    ? '#ffffff'
+    : buildRollingPrismRainbowFill(_rimCtx, phaseSnap + u * 0.45, 0.25, 22, 22, 74, 74, 0);
+  _rimCtx.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+  _rimCtx.globalCompositeOperation = 'source-over';
+
+  // 3) Cyan & Magenta chromatic split silhouette ghosts
+  _dissCyanCtx.globalCompositeOperation = 'source-over';
+  _dissCyanCtx.clearRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+  _dissCyanCtx.drawImage(_shipCanvas, 0, 0);
+  _dissCyanCtx.globalCompositeOperation = 'source-in';
+  _dissCyanCtx.fillStyle = '#00f6ff';
+  _dissCyanCtx.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+  _dissCyanCtx.globalCompositeOperation = 'source-over';
+
+  _dissMagCtx.globalCompositeOperation = 'source-over';
+  _dissMagCtx.clearRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+  _dissMagCtx.drawImage(_shipCanvas, 0, 0);
+  _dissMagCtx.globalCompositeOperation = 'source-in';
+  _dissMagCtx.fillStyle = '#ff38c8';
+  _dissMagCtx.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+  _dissMagCtx.globalCompositeOperation = 'source-over';
+
+  ctx.save();
+
+  // STAGE 1 (0.00..0.26): Prism Fracture Cross-Glint + 4 Diagonal Stepped Prism Pips
+  if (u < 0.26) {
+    const fu = u / 0.26;
+    const fAlpha = 1 - fu;
+    const armX = Math.round(12 + fu * 22);
+    const armY = Math.round(8 + fu * 12);
+    const jx = ((tick % 3) - 1) * 2;
+    const dr = Math.round(8 + fu * 18);
+
+    ctx.globalAlpha = fAlpha * 0.88;
+    ctx.fillStyle = '#00f6ff';
+    ctx.fillRect(rx - armX + jx - 2, ry - 1, armX * 2, 2);
+    ctx.fillStyle = '#ff38c8';
+    ctx.fillRect(rx - armX - jx + 2, ry, armX * 2, 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(rx - Math.round(armX * 0.8), ry - 1, Math.round(armX * 1.6), 2);
+    ctx.fillRect(rx - 1, ry - armY, 2, armY * 2);
+
+    ctx.fillStyle = sampleSmoothPrismRainbow(phaseSnap + 0.15, 0.35);
+    ctx.fillRect(rx - dr, ry - 1, 2, 2);
+    ctx.fillRect(rx + dr - 2, ry - 1, 2, 2);
+    ctx.fillRect(rx - 1, ry - dr, 2, 2);
+    ctx.fillRect(rx - 1, ry + dr - 2, 2, 2);
+  }
+
+  // STAGE 2 (0.00..0.74): 15 RGB-Split Ship Silhouette Scan-Strips Violently Ripping Apart!
+  const pStrips = blast.prismStrips || [];
+  if (u < 0.74 && pStrips.length > 0) {
+    const su = u / 0.74;
+    for (let i = 0; i < pStrips.length; i++) {
+      const st = pStrips[i];
+      const localU = Math.max(0, (su - st.delay) / Math.max(0.1, 1 - st.delay));
+      if (localU <= 0) continue;
+      if (localU > 0.32 && prismHash01(tick * 3.1 + st.dropSeed) > (1.18 - localU * 1.05)) continue;
+
+      const ease = 1 - Math.pow(1 - localU, 2.2);
+      const tear = Math.round(st.dir * (2 + ease * st.speed));
+      const chromSplit = Math.round(2 + ease * 5);
+      const sAlpha = Math.max(0, (1 - localU) * 0.92);
+
+      ctx.globalAlpha = sAlpha * 0.56;
+      ctx.drawImage(_dissCyanCanvas, 0, st.sy, SCRATCH_SIZE, st.h, ox0 + tear - chromSplit, oy0 + st.sy, SCRATCH_SIZE, st.h);
+      ctx.drawImage(_dissMagCanvas, 0, st.sy, SCRATCH_SIZE, st.h, ox0 + tear + chromSplit, oy0 + st.sy, SCRATCH_SIZE, st.h);
+
+      ctx.globalAlpha = sAlpha;
+      ctx.drawImage(_rimCanvas, 0, st.sy, SCRATCH_SIZE, st.h, ox0 + tear, oy0 + st.sy, SCRATCH_SIZE, st.h);
+    }
+  }
+
+  // STAGE 3 (0.05..0.54): Broken 32-Bit Glitch Corner Brackets ([ ]) Snapping Outward
+  if (u >= 0.05 && u < 0.54) {
+    const bu = (u - 0.05) / 0.49;
+    const bAlpha = (1 - bu) * 0.86;
+    if (prismHash01(tick * 2.7) > 0.18) {
+      const bx = Math.round(13 + bu * 10);
+      const by = Math.round(16 + bu * 8);
+      const arm = Math.max(3, Math.round(7 - bu * 4));
+      const jit = ((tick % 3) - 1);
+      ctx.globalAlpha = bAlpha;
+      ctx.fillStyle = tick % 2 === 0 ? '#00f6ff' : '#ffffff';
+      ctx.fillRect(rx - bx + jit, ry - by, arm, 1);
+      ctx.fillRect(rx - bx + jit, ry - by, 1, arm);
+      ctx.fillRect(rx + bx - arm - jit, ry + by, arm, 1);
+      ctx.fillRect(rx + bx - 1 - jit, ry + by - arm + 1, 1, arm);
+      ctx.fillStyle = tick % 2 === 0 ? '#ff38c8' : sampleSmoothPrismRainbow(phaseSnap + 0.3, 0.2);
+      ctx.fillRect(rx + bx - arm + jit, ry - by, arm, 1);
+      ctx.fillRect(rx + bx - 1 + jit, ry - by, 1, arm);
+      ctx.fillRect(rx - bx - jit, ry + by, arm, 1);
+      ctx.fillRect(rx - bx - jit, ry + by - arm + 1, 1, arm);
+    }
+  }
+
+  // STAGE 4 (0.00..1.00): 28 Glitch-Hopping 32-Bit Prism Pixel Shards Evaporating Upward!
+  const pShards = blast.prismShards || [];
+  for (let i = 0; i < pShards.length; i++) {
+    const sh = pShards[i];
+    if (u > 0.42 && prismHash01(tick * 4.3 + sh.hopSeed) > fade * 1.45) continue;
+    const move = 1 - Math.pow(1 - u, 1.85);
+    const hop = prismHash01(Math.floor(time * 18) + sh.hopSeed) > 0.80 ? (i % 2 === 0 ? 2 : -2) : 0;
+    const sx = Math.round(rx + sh.ox + sh.vx * move + hop);
+    const sy = Math.round(ry + sh.oy + sh.vy * move);
+
+    ctx.globalAlpha = fade * (sh.white ? 0.96 : 0.85);
+    ctx.fillStyle = sh.white ? '#ffffff' : sampleSmoothPrismRainbow(phaseSnap + sh.hueOff + u * 0.4, 0.2);
+    ctx.fillRect(sx, sy, sh.w, sh.h);
+  }
+
+  // Brief Ghostly Static Chromatic After-Echo (0.74..0.90)
+  if (u > 0.74 && u < 0.90 && (tick % 3 === 0)) {
+    const sy = 36 + (tick % 16);
+    ctx.globalAlpha = 0.35;
+    ctx.drawImage(_dissCyanCanvas, 0, sy, SCRATCH_SIZE, 2, ox0 - 3, oy0 + sy, SCRATCH_SIZE, 2);
+    ctx.drawImage(_dissMagCanvas, 0, sy + 4, SCRATCH_SIZE, 2, ox0 + 3, oy0 + sy + 4, SCRATCH_SIZE, 2);
+  }
+
+  ctx.restore();
 }

@@ -7,9 +7,11 @@ import { clamp } from './utils.js';
 import { getAurexSkinMeta, getEnemySkinMeta } from './skins.js';
 import { spriteLoader } from './sprite_loader.js';
 import {
+  buildRollingPrismRainbowFill,
   drawPixelLabAurexFighter,
   drawSaturnAurexFighter,
-  drawSkinMatchedFighterClone
+  drawSkinMatchedFighterClone,
+  sampleSmoothPrismRainbow
 } from './renderers/saturn_pixel_sprites.js';
 import {
   drawSaturnEnemySprite,
@@ -285,7 +287,7 @@ export function drawAurexFighter(
     return;
   }
   drawAlphaTestAurexFighter(
-    ctx, x, y, dual, invuln, slow, time, activePowerups, purpleAura, purpleOvercharge
+    ctx, x, y, dual, invuln, slow, time, activePowerups, purpleAura, purpleOvercharge, animState
   );
 }
 
@@ -302,7 +304,8 @@ export function drawAlphaTestAurexFighter(
   time = 0,
   activePowerups = null,
   purpleAura = false,
-  purpleOvercharge = false
+  purpleOvercharge = false,
+  animState = null
 ) {
   if (invuln && Math.floor(time * 16) % 2 === 0) return;
   const offsets = dual ? [-14, 14] : [0];
@@ -421,7 +424,15 @@ export function drawAlphaTestAurexFighter(
     ctx.restore();
   }
 
-  for (const ox of offsets) {
+  for (let fi = 0; fi < offsets.length; fi++) {
+    const ox = offsets[fi];
+    const isWing = dual && fi === 1;
+    const prismHp = animState ? (isWing ? (animState.prismShieldWing || 0) : (animState.prismShieldMain || 0)) : 0;
+    const prismFlash = animState ? (isWing ? (animState.prismShieldWingFlash || 0) : (animState.prismShieldMainFlash || 0)) : 0;
+    const prismIframes = animState ? (isWing ? (animState.prismShieldWingIframes || 0) : (animState.prismShieldMainIframes || 0)) : 0;
+    const hasPrism = prismHp > 0 && !(prismIframes > 0 && Math.floor(time * 28) % 2 === 0);
+    const prismScroll = (time * 0.29 + (isWing ? 0.05 : 0)) % 1;
+
     ctx.save();
     ctx.translate(x + ox, y);
 
@@ -438,14 +449,18 @@ export function drawAlphaTestAurexFighter(
       }
       ctx.fillStyle = fillGrad;
       ctx.strokeStyle = strokeGrad;
+    } else if (hasPrism && list.length === 0 && !purpleOvercharge) {
+      // Rolling 2-hue rainbow outline + subtle restrained hull tint (zero heavy glow halo!)
+      ctx.fillStyle = prismFlash > 0 ? 'rgba(255, 255, 255, 0.95)' : 'rgba(232, 242, 255, 0.90)';
+      ctx.strokeStyle = buildRollingPrismRainbowFill(ctx, prismScroll, 0.16, -13, -15, 13, 13, prismFlash);
     } else {
       ctx.strokeStyle = hullStroke;
       ctx.fillStyle = hullFill;
     }
 
-    ctx.shadowColor = glowCol;
-    ctx.shadowBlur = (list.length > 0 || purpleAura) ? 18 : 12;
-    ctx.lineWidth = 2.0;
+    ctx.shadowColor = (hasPrism && list.length === 0 && !purpleOvercharge) ? 'transparent' : glowCol;
+    ctx.shadowBlur = (hasPrism && list.length === 0 && !purpleOvercharge) ? 0 : ((list.length > 0 || purpleAura) ? 18 : 12);
+    ctx.lineWidth = hasPrism ? 2.2 : 2.0;
 
     ctx.beginPath();
     ctx.moveTo(0, -15);
@@ -456,7 +471,26 @@ export function drawAlphaTestAurexFighter(
     ctx.lineTo(-13, 11);
     ctx.closePath();
     ctx.fill();
+
+    // Soft restrained rolling rainbow sheen tint strictly inside the vector hull
+    if (hasPrism && list.length === 0 && !purpleOvercharge) {
+      ctx.save();
+      ctx.fillStyle = buildRollingPrismRainbowFill(ctx, prismScroll, 0.08, -13, -15, 13, 13, prismFlash, 0.22);
+      ctx.fill();
+      ctx.restore();
+    }
+
     ctx.stroke();
+
+    // When stacked with a weapon power-up, add a crisp rolling rainbow outline accent
+    if (hasPrism && (list.length > 0 || purpleOvercharge)) {
+      ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = buildRollingPrismRainbowFill(ctx, prismScroll, 0.2, -13, -15, 13, 13, prismFlash);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Cockpit / energy core highlight
     ctx.strokeStyle = coreStroke;
@@ -472,6 +506,19 @@ export function drawAlphaTestAurexFighter(
       ctx.fillRect(-12, 6, 3, 4);
       ctx.fillStyle = wingtipRight;
       ctx.fillRect(9, 6, 3, 4);
+    }
+
+    // Rare subtle 1x3px wing-edge glitch tick when Prism Shield is active
+    if (hasPrism) {
+      const gt = Math.floor(time * 13 + (isWing ? 7 : 0));
+      const hVal = Math.sin(gt * 127.1 + 311.7) * 43758.5453;
+      if ((hVal - Math.floor(hVal)) > 0.74) {
+        const side = (gt % 2 === 0) ? 1 : -1;
+        const gy = -6 + (gt % 14);
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = sampleSmoothPrismRainbow(prismScroll + 0.08, 0.35);
+        ctx.fillRect(side * 12, gy, 3, 1);
+      }
     }
     ctx.restore();
   }
@@ -581,13 +628,14 @@ export function drawFighterClone(ctx, cl, time = 0, skinId = 'alpha_test') {
 export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySkinId = 'alpha_test') {
   const isMasterEnforcer = e.type === 'MASTER_FLUX_ENFORCER' || e.type === 'MASTER_NULL_ENFORCER';
   const isPolymorph = e.type === 'POLYMORPH';
+  const isMetamorph = e.type === 'METAMORPH';
   const isMiraiMaster = isPolymorph && !!e.miraiLegionId;
-  const isMaster = isMasterEnforcer || isMiraiMaster;
+  const isMaster = isMasterEnforcer || isMiraiMaster || isMetamorph;
   const isPulsar = e.type === 'PULSAR';
   const isElite = isMaster || e.type === 'FLUX_ENFORCER' || e.type === 'NULL_ENFORCER' || isPulsar || isPolymorph;
   const scale = overrideScale !== null
     ? overrideScale
-    : (isPolymorph ? 1.0 : (isMasterEnforcer ? 1.45 : (isPulsar ? 1.25 : (isElite ? 1.3 : 1.0))));
+    : ((isPolymorph || isMetamorph) ? 1.0 : (isMasterEnforcer ? 1.45 : (isPulsar ? 1.25 : (isElite ? 1.3 : 1.0))));
   const flash = (e.hitFlash || 0) > 0;
   const infected = !!e._drawInfected || (e.infectedTimer || 0) > 0;
   const damaged = e.hp < e.maxHp;
@@ -639,18 +687,36 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
         ? COLORS.nullRed
         : ((e.type === 'FLUX_ENFORCER' || e.type === 'MASTER_FLUX_ENFORCER')
           ? COLORS.cyan
-          : (e.type === 'PULSAR'
-            ? COLORS.yellow
-            : (e.type === 'POLYMORPH'
-              ? miraiPal.hexPoly
-              : (e.type === 'BOTNET'
-                ? miraiPal.hexBot
-                : (e.type === 'CENTOPHAGE'
-                  ? COLORS.centophageAcid
-                  : (e.type === 'ALPHA_CENTOID'
-                    ? COLORS.alphaPink
-                    : (e.type === 'CENTOID' ? COLORS.centoidGreen : COLORS.gold)))))));
+          : (e.type === 'METAMORPH'
+            ? (e.absorbedColor || COLORS.metamorphGold)
+            : (e.type === 'PULSAR'
+              ? COLORS.yellow
+              : (e.type === 'POLYMORPH'
+                ? miraiPal.hexPoly
+                : (e.type === 'BOTNET'
+                  ? miraiPal.hexBot
+                  : (e.type === 'CENTOPHAGE'
+                    ? COLORS.centophageAcid
+                    : (e.type === 'ALPHA_CENTOID'
+                      ? COLORS.alphaPink
+                      : (e.type === 'CENTOID' ? COLORS.centoidGreen : COLORS.gold))))))));
       ctx.fillRect(bx, by, Math.round(bw * ratio), 3);
+
+      // Metamorph compact live phase indicator (75% Resistance + Absorbed form!)
+      if (isMetamorph && (e.resistedPowerup || e.absorbedType)) {
+        const resTag = e.resistedPowerup
+          ? `-75% ${e.resistedPowerup === 'STANDARD' ? 'PULSE' : e.resistedPowerup}`
+          : '';
+        const absTag = e.absorbedLabel ? e.absorbedLabel : '';
+        const txt = resTag && absTag ? `${resTag} • ${absTag}` : (resTag || absTag);
+        ctx.font = '400 6.8px "Silkscreen", ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(2, 8, 18, 0.84)';
+        const tw = Math.min(140, Math.ceil(ctx.measureText(txt).width) + 6);
+        ctx.fillRect(Math.round(e.x - tw * 0.5), by - 11, tw, 9);
+        ctx.fillStyle = e.absorbedColor || COLORS.metamorphGold;
+        ctx.fillText(txt, Math.round(e.x), by - 4);
+      }
       ctx.restore();
     }
   };
@@ -1332,6 +1398,63 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
     ctx.beginPath();
     ctx.arc(0, 0, 5, 0, Math.PI * 2);
     ctx.stroke();
+  } else if (e.type === 'METAMORPH') {
+    const rimCol = flash ? '#ffffff' : 'rgba(218, 232, 248, 0.85)';
+    const coreGrad = ctx.createLinearGradient(0, -10, 0, 10);
+    coreGrad.addColorStop(0, COLORS.metamorphAuroraCyan);
+    coreGrad.addColorStop(0.5, COLORS.metamorphAuroraBlue);
+    coreGrad.addColorStop(1, COLORS.metamorphAuroraViolet);
+    const coreCol = flash ? '#ffffff' : (e.absorbedColor || coreGrad);
+    const wingOpen = 2 + Math.sin(time * 3.1 + (e.animPhase || 0)) * 3 + ((e.metamorphLockTelegraph || 0) > 0 ? 3 : 0);
+    ctx.strokeStyle = rimCol;
+    ctx.fillStyle = '#05060b';
+    ctx.shadowColor = COLORS.metamorphAuroraBlue;
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 1.25;
+    // Central crowned hexagonal pitch-black dreadnought hull with thin cool-white outline
+    ctx.beginPath();
+    ctx.moveTo(-7, -18); ctx.lineTo(-4, -12); ctx.lineTo(4, -12); ctx.lineTo(7, -18);
+    ctx.lineTo(13, -7); ctx.lineTo(11, 10); ctx.lineTo(0, 19); ctx.lineTo(-11, 10); ctx.lineTo(-13, -7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Brushed gray metal cheek trims
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#727e94';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-9, -6); ctx.lineTo(-9, 7);
+    ctx.moveTo(9, -6); ctx.lineTo(9, 7);
+    ctx.stroke();
+    // Swept diamond wing-blades
+    for (const sx of [-1, 1]) {
+      const wx = sx * (14 + wingOpen);
+      ctx.strokeStyle = COLORS.metamorphAuroraBlue;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(sx * 9, 0); ctx.lineTo(wx, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#05060b';
+      ctx.strokeStyle = rimCol;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(wx - sx * 2, -15);
+      ctx.lineTo(wx + sx * 9, 0);
+      ctx.lineTo(wx - sx * 2, 15);
+      ctx.lineTo(wx + sx * 2, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Faceted adaptive Aurora prism eye
+    ctx.fillStyle = coreCol;
+    ctx.beginPath();
+    ctx.moveTo(0, -7); ctx.lineTo(6, 0); ctx.lineTo(0, 7); ctx.lineTo(-6, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
   }
 
   // Zero-Day Infected Legacy Gradient Aura + Subtle Glitch Slices
@@ -1400,16 +1523,32 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
       ? COLORS.nullRed
       : ((e.type === 'FLUX_ENFORCER' || e.type === 'MASTER_FLUX_ENFORCER')
         ? COLORS.cyan
-        : (e.type === 'PULSAR'
-          ? COLORS.yellow
-          : (e.type === 'POLYMORPH'
-            ? miraiPal.hexPoly
-            : (e.type === 'BOTNET'
-              ? miraiPal.hexBot
-              : (e.type === 'ALPHA_CENTOID'
-                ? COLORS.alphaPink
-                : (e.type === 'CENTOID' ? COLORS.centoidGreen : COLORS.gold))))));
+        : (e.type === 'METAMORPH'
+          ? (e.absorbedColor || COLORS.metamorphGold)
+          : (e.type === 'PULSAR'
+            ? COLORS.yellow
+            : (e.type === 'POLYMORPH'
+              ? miraiPal.hexPoly
+              : (e.type === 'BOTNET'
+                ? miraiPal.hexBot
+                : (e.type === 'ALPHA_CENTOID'
+                  ? COLORS.alphaPink
+                  : (e.type === 'CENTOID' ? COLORS.centoidGreen : COLORS.gold)))))));
     ctx.fillRect(bx, by, Math.round(bw * ratio), 3);
+    if (isMetamorph && (e.resistedPowerup || e.absorbedType)) {
+      const resTag = e.resistedPowerup
+        ? `-75% ${e.resistedPowerup === 'STANDARD' ? 'PULSE' : e.resistedPowerup}`
+        : '';
+      const absTag = e.absorbedLabel ? e.absorbedLabel : '';
+      const txt = resTag && absTag ? `${resTag} • ${absTag}` : (resTag || absTag);
+      ctx.font = '400 6.8px "Silkscreen", ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(2, 8, 18, 0.84)';
+      const tw = Math.min(140, Math.ceil(ctx.measureText(txt).width) + 6);
+      ctx.fillRect(Math.round(e.x - tw * 0.5), by - 11, tw, 9);
+      ctx.fillStyle = e.absorbedColor || COLORS.metamorphGold;
+      ctx.fillText(txt, Math.round(e.x), by - 4);
+    }
     ctx.restore();
   }
 }
@@ -1462,6 +1601,7 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
   const isClone = type === 'CLONE';
   const isPlasma = type === 'PLASMA';
   const isPayload = type === 'PAYLOAD';
+  const isBeacon = type === 'BEACON';
   const mainCol = isCyan
     ? COLORS.cyan
     : (isPurple
@@ -1472,7 +1612,9 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
           ? COLORS.centophageAcid
           : (isPayload
             ? COLORS.payloadMagenta
-            : (isClone ? COLORS.cloneBlue : COLORS.nullRed)))));
+            : (isBeacon
+              ? '#dce6f7'
+              : (isClone ? COLORS.cloneBlue : COLORS.nullRed))))));
   const glowCol = isCyan
     ? '#9efcff'
     : (isPurple
@@ -1483,7 +1625,9 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
           ? COLORS.centophageViolet
           : (isPayload
             ? COLORS.payloadTeal
-            : (isClone ? COLORS.clonePurple : '#ff8ca0')))));
+            : (isBeacon
+              ? '#727e94'
+              : (isClone ? COLORS.clonePurple : '#ff8ca0'))))));
   const fillCol = isCyan
     ? '#041d2e'
     : (isPurple
@@ -1494,7 +1638,9 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
           ? '#160b34'
           : (isPayload
             ? '#1d071b'
-            : (isClone ? '#0b0c2e' : '#26040b')))));
+            : (isBeacon
+              ? '#05060b'
+              : (isClone ? '#0b0c2e' : '#26040b'))))));
   const px = crisp ? Math.max(1, Math.round(scale)) : (2.6 * scale);
   const half = 4.5 * px;
   const pulse = 0.8 + Math.sin(time * 7) * 0.2;
@@ -1595,6 +1741,18 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
     ctx.fillRect(-px * 1.5, -px * 1.5, px * 3, px * 3);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(-px * 1.5, -px * 0.5, px * 3, px);
+  } else if (isBeacon) {
+    // Beacon 3 — Monolith Diamond Emblem (Palette A Aurora Cyan -> Electric Blue -> Violet + white core!)
+    ctx.fillStyle = COLORS.metamorphAuroraCyan;
+    ctx.fillRect(-px * 0.5, -px * 2.5, px, px);
+    ctx.fillRect(-px * 1.5, -px * 1.5, px * 3, px);
+    ctx.fillStyle = COLORS.metamorphAuroraBlue;
+    ctx.fillRect(-px * 2.5, -px * 0.5, px * 5, px);
+    ctx.fillStyle = COLORS.metamorphAuroraViolet;
+    ctx.fillRect(-px * 1.5, px * 0.5, px * 3, px);
+    ctx.fillRect(-px * 0.5, px * 1.5, px, px);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-px * 0.5, -px * 0.5, px, px);
   } else {
     // Continuous Vertical Laser Beam Pixel Icon
     if (crisp) {

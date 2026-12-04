@@ -10,8 +10,31 @@
      multi-stage 32-bit Sega Saturn fireball explosions + hot pixel shrapnel.
    ========================================================================= */
 
-import { COLORS, LOGICAL_H, LOGICAL_W, PLASMA_RING_RADIUS } from '../config.js';
+import { BEACON_DURATION, BEACON_PULSE_INTERVAL, BEACON_PULSE_RADIUS, BEACON_SHIELD_MAX_HP, COLORS, LOGICAL_H, LOGICAL_W, PLASMA_RING_RADIUS } from '../config.js';
 import { clamp } from '../utils.js';
+
+// Palette A ("Obsidian Aurora") flowing gradient stops shared by Metamorph & Pulse Beacon
+const AURORA_STOPS = [
+  [77, 255, 246],  // #4dfff6 Aurora Cyan
+  [33, 166, 255],  // #21a6ff Electric Blue
+  [108, 92, 255],  // #6c5cff Cyber Indigo
+  [180, 107, 255]  // #b46bff Aurora Violet
+];
+
+function sampleAuroraGradient(t) {
+  const n = AURORA_STOPS.length;
+  const u = ((t % 1) + 1) % 1;
+  const scaled = u * n;
+  const i0 = Math.floor(scaled) % n;
+  const i1 = (i0 + 1) % n;
+  const f = scaled - Math.floor(scaled);
+  const a = AURORA_STOPS[i0];
+  const b = AURORA_STOPS[i1];
+  const r = Math.round(a[0] + (b[0] - a[0]) * f);
+  const g = Math.round(a[1] + (b[1] - a[1]) * f);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * f);
+  return `rgb(${r},${g},${bl})`;
+}
 
 function drawPixelDisc(ctx, cx, cy, r, color) {
   const ir = Math.round(r);
@@ -183,6 +206,20 @@ export function drawPixelPlayerBullet(ctx, b, time = 0) {
     ctx.fillRect(bx - 1, by - (pulse ? 6 : 5), 2, pulse ? 12 : 10);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(bx - 2, by - 2, 4, 4);
+    ctx.restore();
+    return;
+  }
+  if (b.zeroDayBullet) {
+    // Glitch-magenta & signal-teal Zero-Day Payload pulse bolt!
+    const flip = Math.floor(time * 28 + bx) % 2 === 0;
+    const jitter = ((Math.floor(time * 36 + by * 0.25) % 3) - 1);
+    ctx.save();
+    ctx.fillStyle = flip ? COLORS.payloadMagenta : COLORS.payloadTeal;
+    ctx.fillRect(bx - 2 + jitter, by - 7, 4, 14);
+    ctx.fillStyle = flip ? COLORS.payloadTeal : COLORS.payloadMagenta;
+    ctx.fillRect(bx - 3 - jitter, by - 2, 6, 4);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(bx - 1, by - 6, 2, 11);
     ctx.restore();
     return;
   }
@@ -637,6 +674,53 @@ export function drawPixelEnemyBullet(ctx, eb, time = 0) {
   const bx = Math.round(eb.x);
   const by = Math.round(eb.y);
   const pulse = Math.floor(time * 16 + bx * 0.1 + by * 0.1) % 2;
+
+  // Metamorph custom bullet design: Palette A Obsidian Aurora Lock-On Seeker Lance (thin 1px cool-white edge!)
+  if (eb.metamorphLock) {
+    ctx.save();
+    const c1 = sampleAuroraGradient(time * 0.8);
+    const c2 = sampleAuroraGradient(time * 0.8 + 0.35);
+    const tLen = eb.trail ? eb.trail.length : 0;
+    for (let k = 0; k < tLen; k++) {
+      const frac = (k + 1) / Math.max(1, tLen);
+      const sz = frac > 0.65 ? 4 : 2;
+      ctx.globalAlpha = frac * 0.58;
+      ctx.fillStyle = sampleAuroraGradient(time * 0.7 + k * 0.16);
+      ctx.fillRect(Math.round(eb.trail[k].x - sz * 0.5), Math.round(eb.trail[k].y - sz * 0.5), sz, sz);
+    }
+    ctx.globalAlpha = 1;
+    const ang = Math.atan2(eb.vy || 1, eb.vx || 0) - Math.PI * 0.5;
+    ctx.translate(bx, by);
+    ctx.rotate(ang);
+    // Razor-thin 1px cool-white outer silhouette perimeter
+    ctx.fillStyle = 'rgba(216, 230, 248, 0.76)';
+    ctx.fillRect(-5, -8, 10, 12);
+    ctx.fillRect(-4, 4, 8, 5);
+    ctx.fillRect(-2, 9, 4, 4);
+    // Pitch-black arrowhead casing 1px inset inside
+    ctx.fillStyle = '#05060b';
+    ctx.fillRect(-4, -7, 8, 10);
+    ctx.fillRect(-3, 3, 6, 5);
+    ctx.fillRect(-1, 8, 2, 4);
+    // Brushed gray metal side fins + Aurora gradient core
+    ctx.fillStyle = '#727e94';
+    ctx.fillRect(-4, -5, 2, 5);
+    ctx.fillRect(2, -5, 2, 5);
+    ctx.fillStyle = c1;
+    ctx.fillRect(-2, -6, 4, 9);
+    ctx.fillStyle = c2;
+    ctx.fillRect(-2, 2, 4, 5);
+    // Blazing white seeker spine & subtle side glint
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-1, -4, 2, 12);
+    if (pulse) {
+      ctx.fillStyle = '#c9f8ff';
+      ctx.fillRect(-4, -2, 1, 2);
+      ctx.fillRect(3, -2, 1, 2);
+    }
+    ctx.restore();
+    return;
+  }
 
   ctx.save();
   // High-contrast 1px dark rim -> bright colored 32-bit diamond/orb -> pulsing white core!
@@ -1969,6 +2053,486 @@ export function drawPixelElectroAoeBlast(ctx, bl, time = 0) {
         '#ffffff',
         step
       );
+    }
+  }
+  ctx.restore();
+}
+
+/* =========================================================================
+   LIGHT PRISM AURA SHIELD (8 HP INDEPENDENT PER FIGHTER)
+   ========================================================================= */
+const PRISM_AURA_SPECTRUM = [
+  '#00f6ff',
+  '#7efaff',
+  '#e8a6ff',
+  '#ff52c8',
+  '#ffe640',
+  '#2dff7a'
+];
+
+export function drawPrismAuraShield() {
+  // Light Prism Aura Shield now renders directly inside drawAurexFighter
+  // (saturn_pixel_sprites.js & sprites.js) as a crisp 1px rolling rainbow
+  // pixel outline + restrained iridescent hull sheen + subtle glitch ticks!
+}
+
+/* =========================================================================
+   NON-CIRCULAR FRACTURED GLITCH EXPLOSION & PRISM DISSOLVE FX
+   (Zero circles — fractured chromatic scanlines, stepped cross core, data blocks & brackets!)
+   ========================================================================= */
+export function createGlitchBlast(x, y, radius = 56, variant = 'ZERO_DAY_CANNON', extra = null) {
+  const isPrism = variant === 'PRISM_DISSOLVE';
+  const maxLife = isPrism ? 0.68 : (variant === 'INFECTED_DEATH' ? 0.50 : 0.56);
+  const seed = Math.floor(Math.random() * 10000);
+  const blockCount = isPrism ? 16 : 22;
+  const blocks = [];
+  for (let i = 0; i < blockCount; i++) {
+    // Orthogonal + diagonal stepped burst vectors inside the rectangular/diamond AOE envelope
+    const dirIdx = i % 8;
+    const baseAng = (dirIdx / 8) * Math.PI * 2 + ((i * 0.37) % 0.4 - 0.2);
+    blocks.push({
+      ang: baseAng,
+      distFrac: 0.28 + ((i * 0.6180339) % 0.78),
+      w: i % 3 === 0 ? 12 : (i % 2 === 0 ? 7 : 4),
+      h: i % 4 === 0 ? 4 : 2,
+      colIdx: i % 6,
+      phase: (i * 1.7) % 6.28
+    });
+  }
+  const stripCount = isPrism ? 9 : 12;
+  const strips = [];
+  for (let i = 0; i < stripCount; i++) {
+    const fracY = ((i + 0.5) / stripCount) * 2 - 1; // -1..1
+    strips.push({
+      fracY,
+      wFrac: 0.45 + (((i * 7 + seed) % 11) / 11) * 0.65,
+      h: i % 3 === 0 ? 3 : 2,
+      dir: i % 2 === 0 ? 1 : -1,
+      colIdx: i % 6
+    });
+  }
+
+  // Upgraded 4-stage 32-bit Chromatic Silhouette-Rip Dissolve data for PRISM_DISSOLVE
+  let prismStrips = null;
+  let prismShards = null;
+  if (isPrism) {
+    prismStrips = [];
+    for (let i = 0; i < 15; i++) {
+      const sy = 30 + i * 2 + (i % 2 === 0 ? 0 : 1);
+      const h = (i % 3 === 0) ? 3 : 2;
+      const dir = (i % 2 === 0 ? 1 : -1);
+      const speed = 11 + (((i * 17 + seed) % 13) / 13) * 19;
+      const delay = (((i * 7 + seed) % 9) / 9) * 0.14;
+      prismStrips.push({ sy, h, dir, speed, delay, dropSeed: i * 13 + seed });
+    }
+    prismShards = [];
+    for (let i = 0; i < 28; i++) {
+      const ang = (i / 28) * Math.PI * 2 + (((i * 23 + seed) % 10) / 10 - 0.5) * 0.25;
+      const dist = 12 + (((i * 19 + seed) % 17) / 17) * 20;
+      prismShards.push({
+        ox: (((i * 11 + seed) % 19) / 19 - 0.5) * 16,
+        oy: (((i * 29 + seed) % 19) / 19 - 0.5) * 24,
+        vx: Math.cos(ang) * dist,
+        vy: Math.sin(ang) * dist - 9,
+        w: i % 5 === 0 ? 3 : (i % 2 === 0 ? 2 : 1),
+        h: i % 4 === 0 ? 2 : 1,
+        hueOff: (i / 28) * 0.32,
+        white: i % 6 === 0,
+        hopSeed: i * 7 + seed
+      });
+    }
+  }
+
+  return {
+    x: Math.round(x),
+    y: Math.round(y),
+    radius,
+    variant,
+    age: 0,
+    maxLife,
+    seed,
+    blocks,
+    strips,
+    prismStrips,
+    prismShards,
+    phaseSnap: extra && extra.phaseSnap !== undefined ? extra.phaseSnap : undefined,
+    bankAxis: extra ? (extra.bankAxis || 0) : 0,
+    thrustAxis: extra ? (extra.thrustAxis || 0) : 0,
+    animClip: extra ? (extra.animClip || 'idle') : 'idle',
+    bankFrame: extra ? (extra.bankFrame || 0) : 0
+  };
+}
+
+export function drawGlitchBlast(ctx, blast, time = 0) {
+  const u = clamp(blast.age / Math.max(0.01, blast.maxLife), 0, 1);
+  if (u >= 1) return;
+
+  const isPrism = blast.variant === 'PRISM_DISSOLVE';
+  const cx = Math.round(blast.x);
+  const cy = Math.round(blast.y);
+  const R = blast.radius;
+  const fade = clamp(1 - Math.pow(u, 1.35), 0, 1);
+  const expand = 1 - Math.pow(1 - Math.min(1, u * 1.45), 3);
+  const curR = Math.max(8, R * expand);
+  const tick = Math.floor(time * 28 + blast.seed);
+
+  const pal = isPrism
+    ? PRISM_AURA_SPECTRUM
+    : [COLORS.payloadMagenta, COLORS.payloadTeal, '#ffffff', '#ff2a85', '#129e88', '#ffc4e4'];
+
+  ctx.save();
+
+  // 1) Fractured Pixel Cross / Stepped Diamond Core Flash (early burst frames, zero circle!)
+  if (u < 0.55) {
+    const cu = u / 0.55;
+    const arm = Math.round(curR * (0.85 - cu * 0.25));
+    const thick = Math.max(2, Math.round((1 - cu) * 8));
+    const jx = ((tick % 5) - 2) * 2;
+    ctx.globalAlpha = (1 - cu) * 0.92;
+    // Chromatic RGB/Magenta-Teal split cross bars
+    ctx.fillStyle = pal[0];
+    ctx.fillRect(cx - arm + jx - 4, cy - Math.floor(thick * 0.5), arm * 2, thick);
+    ctx.fillStyle = pal[1];
+    ctx.fillRect(cx - arm + jx + 4, cy - Math.floor(thick * 0.5) + 1, arm * 2, Math.max(2, thick - 1));
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx - Math.round(arm * 0.7), cy - 1, Math.round(arm * 1.4), 2);
+    ctx.fillRect(cx - Math.floor(thick * 0.5), cy - Math.round(arm * 0.72), thick, Math.round(arm * 1.44));
+  }
+
+  // 2) Horizontal Chromatic Scanline Tear Strips ripping across the AoE envelope
+  for (let i = 0; i < blast.strips.length; i++) {
+    const st = blast.strips[i];
+    const hash = Math.sin(i * 19.3 + tick * 4.7 + blast.seed) * 43758.5453;
+    const rnd = hash - Math.floor(hash);
+    if (u > 0.65 && rnd > fade * 1.4) continue;
+
+    const sy = Math.round(cy + st.fracY * curR * 0.88);
+    // Envelope narrows slightly toward top/bottom like a fractured pixel diamond, NOT a circle
+    const rowEnv = 1 - Math.abs(st.fracY) * 0.42;
+    const sw = Math.max(8, Math.round(curR * 2 * st.wFrac * rowEnv));
+    const tearOff = Math.round(st.dir * (4 + u * 22 + (rnd - 0.5) * 14));
+    const sx = Math.round(cx - sw * 0.5 + tearOff);
+
+    // Chromatic ghost echoes (-4px / +4px)
+    ctx.globalAlpha = fade * 0.52;
+    ctx.fillStyle = pal[0];
+    ctx.fillRect(sx - 4, sy, sw, st.h);
+    ctx.fillStyle = pal[1];
+    ctx.fillRect(sx + 4, sy, sw, st.h);
+
+    // Crisp central glitch tear strip
+    ctx.globalAlpha = fade * (rnd > 0.65 ? 0.95 : 0.72);
+    ctx.fillStyle = rnd > 0.82 ? '#ffffff' : pal[(st.colIdx + tick) % pal.length];
+    ctx.fillRect(sx, sy, sw, st.h);
+  }
+
+  // 3) Corner Glitch Bracket Frame ([ ]) telegraphing exact AoE reach cleanly without any circle!
+  if (!isPrism && u < 0.82) {
+    const br = Math.round(curR * 0.92);
+    const armLen = Math.max(8, Math.round(br * 0.34));
+    const bJit = ((tick % 3) - 1) * 2;
+    ctx.globalAlpha = clamp(1 - u / 0.82, 0, 1) * 0.92;
+    ctx.fillStyle = (tick % 2 === 0) ? COLORS.payloadTeal : COLORS.payloadMagenta;
+    // Top-left & bottom-right corners
+    ctx.fillRect(cx - br + bJit, cy - br, armLen, 2);
+    ctx.fillRect(cx - br + bJit, cy - br, 2, armLen);
+    ctx.fillRect(cx + br - armLen - bJit, cy + br - 2, armLen, 2);
+    ctx.fillRect(cx + br - 2 - bJit, cy + br - armLen, 2, armLen);
+    // Top-right & bottom-left corners (opposite color)
+    ctx.fillStyle = (tick % 2 === 0) ? COLORS.payloadMagenta : COLORS.payloadTeal;
+    ctx.fillRect(cx + br - armLen + bJit, cy - br, armLen, 2);
+    ctx.fillRect(cx + br - 2 + bJit, cy - br, 2, armLen);
+    ctx.fillRect(cx - br - bJit, cy + br - 2, armLen, 2);
+    ctx.fillRect(cx - br - bJit, cy + br - armLen, 2, armLen);
+  }
+
+  // 4) Scattered Corrupted Pixel Data Blocks flying outward & flickering out
+  for (let i = 0; i < blast.blocks.length; i++) {
+    const b = blast.blocks[i];
+    if ((tick + i) % 5 === 0 && u > 0.35) continue; // Digital dropout flicker!
+    const dist = curR * b.distFrac * (0.42 + u * 0.88);
+    // Snap outward positions onto crisp 2px pixel steps
+    const bx = Math.round((cx + Math.cos(b.ang) * dist) / 2) * 2;
+    const by = Math.round((cy + Math.sin(b.ang) * dist) / 2) * 2;
+    ctx.globalAlpha = fade * (0.65 + (i % 3) * 0.12);
+    ctx.fillStyle = pal[(b.colIdx + Math.floor(u * 6)) % pal.length];
+    ctx.fillRect(bx - Math.floor(b.w * 0.5), by - Math.floor(b.h * 0.5), b.w, b.h);
+    if (i % 4 === 0 && u < 0.6) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(bx - 1, by - 1, 2, 2);
+    }
+  }
+
+  ctx.restore();
+}
+
+/* =========================================================================
+   8) PULSE BEACON — DESIGN 3 (MONOLITH DIAMOND EMITTER, PALETTE A AURORA)
+      Mostly pitch-black faceted diamond with razor-thin 1px cool-white edge,
+      brushed gray metal chevron ribs, vertical Cyan -> Blue -> Violet core,
+      1.0s stepped octagonal gradient shockwaves & matching 3-HP ship shield!
+   ========================================================================= */
+export function drawPulseBeaconFx(ctx, game, isPixel = true) {
+  const bs = game.pulseBeaconState;
+  if (!bs) return;
+  const time = game.clock || 0;
+  const p = game.player;
+  const gradAt = (off) => sampleAuroraGradient(time * 0.55 + off);
+
+  // 1) Expanding 1.0s Octagonal Aurora Pulse Shockwave Waves (damage enemies & grant +1 HP shield!)
+  if (Array.isArray(bs.pulses) && bs.pulses.length > 0) {
+    for (const pr of bs.pulses) {
+      const alpha = clamp(pr.life / Math.max(0.01, pr.maxLife), 0, 1);
+      const ox = Math.round(pr.x);
+      const oy = Math.round(pr.y);
+      const r = pr.radius;
+      ctx.save();
+      if (isPixel) {
+        const sides = 8;
+        const segDots = 6;
+        const sz = alpha > 0.45 ? 3 : 2;
+        const half = Math.floor(sz * 0.5);
+        for (let s = 0; s < sides; s++) {
+          const a0 = (s / sides) * Math.PI * 2 + Math.PI / 8;
+          const a1 = ((s + 1) / sides) * Math.PI * 2 + Math.PI / 8;
+          const segCol = sampleAuroraGradient(time * 0.6 + s / sides);
+          for (let d = 0; d < segDots; d++) {
+            const f = d / segDots;
+            const wx = Math.round(ox + (Math.cos(a0) * (1 - f) + Math.cos(a1) * f) * r);
+            const wy = Math.round(oy + (Math.sin(a0) * (1 - f) + Math.sin(a1) * f) * r);
+            ctx.globalAlpha = alpha * 0.94;
+            ctx.fillStyle = segCol;
+            ctx.fillRect(wx - half, wy - half, sz, sz);
+            // Crisp inner white echo pip
+            if (d % 2 === 0 && r > 16) {
+              const ir = Math.max(6, r - 5);
+              const ix = Math.round(ox + (Math.cos(a0) * (1 - f) + Math.cos(a1) * f) * ir);
+              const iy = Math.round(oy + (Math.sin(a0) * (1 - f) + Math.sin(a1) * f) * ir);
+              ctx.globalAlpha = alpha * 0.72;
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(ix, iy, 1, 1);
+            }
+          }
+        }
+      } else {
+        const sides = 8;
+        ctx.globalAlpha = alpha * 0.88;
+        ctx.strokeStyle = gradAt(0);
+        ctx.shadowColor = COLORS.metamorphAuroraBlue;
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 3.2 * alpha + 1.1;
+        ctx.beginPath();
+        for (let s = 0; s <= sides; s++) {
+          const a = (s / sides) * Math.PI * 2 + Math.PI / 8;
+          const wx = ox + Math.cos(a) * r;
+          const wy = oy + Math.sin(a) * r;
+          if (s === 0) ctx.moveTo(wx, wy);
+          else ctx.lineTo(wx, wy);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fillStyle = `rgba(33, 166, 255, ${(alpha * 0.11).toFixed(3)})`;
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  // Helper: Draw Beacon 3 — Monolith Diamond Emitter at (ox, oy)
+  const drawBeaconOrb = (ox, oy, placed, timerRatio = 1) => {
+    const rx = Math.round(ox);
+    const ry = Math.round(oy);
+    const beatProg = placed
+      ? clamp(1 - (bs.pulseCooldown ?? BEACON_PULSE_INTERVAL) / BEACON_PULSE_INTERVAL, 0, 1)
+      : 0.5;
+    // Brief flare right after a pulse emits (first 0.24s) or right as it triggers
+    const justPulsed = placed && Array.isArray(bs.pulses) && bs.pulses.some(pr => (pr.maxLife - pr.life) < 0.22);
+    const beatPeak = placed && (justPulsed || beatProg > 0.88);
+    const pulseW = beatPeak ? 1 : 0;
+
+    const blk0 = '#05060b';
+    const blk1 = '#0a0d15';
+    const mtl1 = '#485266';
+    const mtl2 = '#727e94';
+    const mtl3 = '#a8b4c9';
+    const mtl4 = '#dfe6f2';
+    // Razor-thin 1px inset cool-white pixel rim (matching Metamorph & Enforcer outline weight!)
+    const rim = 'rgba(214, 228, 248, 0.76)';
+
+    ctx.save();
+    if (isPixel) {
+      if (placed) {
+        // Subtle dotted reach boundary + crisp thin white/aurora duration ring
+        ctx.globalAlpha = 0.22;
+        drawPixelRing(ctx, rx, ry, BEACON_PULSE_RADIUS, 2, COLORS.metamorphAuroraBlue, 42, time * 0.35);
+        ctx.globalAlpha = 0.82;
+        ctx.strokeStyle = 'rgba(214, 228, 248, 0.82)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(rx, ry, 18, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * clamp(timerRatio, 0, 1));
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      const px = (dx, dy, w, h, col) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(rx + dx, ry + dy, w, h);
+      };
+
+      // Strictly 1px outer cool-white faceted diamond silhouette
+      px(-2, -14, 4, 28, rim);
+      px(-5, -11, 10, 22, rim);
+      px(-8, -8, 16, 16, rim);
+      px(-11 - pulseW, -4, 22 + pulseW * 2, 8, rim);
+      px(-13 - pulseW, -2, 26 + pulseW * 2, 4, rim);
+
+      // Pitch-black interior strictly 1px inset inside every diamond step!
+      px(-1, -13, 2, 26, blk0);
+      px(-4, -10, 8, 20, blk0);
+      px(-7, -7, 14, 14, blk0);
+      px(-10 - pulseW, -3, 20 + pulseW * 2, 6, blk0);
+      px(-12 - pulseW, -1, 24 + pulseW * 2, 2, blk0);
+
+      // Brushed gray metal chevron armor ribs & specular side tips
+      px(-1, -12, 2, 24, mtl1);
+      px(-6, -6, 12, 12, blk1);
+      px(-9, -3, 3, 6, mtl2);
+      px(6, -3, 3, 6, mtl2);
+      px(-11, -1, 2, 2, mtl4);
+      px(9, -1, 2, 2, mtl4);
+      px(-4, -9, 8, 2, mtl2);
+      px(-4, 7, 8, 2, mtl2);
+      px(-2, -11, 4, 2, mtl3);
+      px(-2, 9, 4, 2, mtl3);
+
+      // Vertical inner Palette A Aurora gradient prism core
+      for (let r = 0; r < 7; r++) {
+        const cy = -7 + r * 2;
+        const cw = (r === 0 || r === 6) ? 2 : ((r === 1 || r === 5) ? 4 : 6);
+        px(-Math.floor(cw / 2), cy, cw, 2, gradAt(r * 0.14));
+      }
+      // Horizontal pulse emitter vent + crisp white central core
+      px(-7, -1, 14, 2, beatPeak ? '#ffffff' : gradAt(0.48));
+      px(-1, -5, 2, 10, '#ffffff');
+    } else {
+      // Alpha Vector Monolith Diamond Emitter
+      ctx.fillStyle = blk0;
+      ctx.strokeStyle = 'rgba(220, 232, 248, 0.85)';
+      ctx.shadowColor = COLORS.metamorphAuroraBlue;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry - 14);
+      ctx.lineTo(rx + 12 + pulseW, ry);
+      ctx.lineTo(rx, ry + 14);
+      ctx.lineTo(rx - 12 - pulseW, ry);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = gradAt(0.2);
+      ctx.beginPath();
+      ctx.moveTo(rx, ry - 8);
+      ctx.lineTo(rx + 6, ry);
+      ctx.lineTo(rx, ry + 8);
+      ctx.lineTo(rx - 6, ry);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(rx - 1, ry - 4, 2, 8);
+      ctx.fillRect(rx - 5, ry - 1, 10, 2);
+
+      if (placed) {
+        ctx.strokeStyle = 'rgba(33, 166, 255, 0.24)';
+        ctx.setLineDash([6, 6]);
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(rx, ry, BEACON_PULSE_RADIUS, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = 'rgba(220, 232, 248, 0.85)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(rx, ry, 18, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * clamp(timerRatio, 0, 1));
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  };
+
+  // 2) AIMING: vertical tracking rail + sweeping Monolith Diamond + dotted radius preview!
+  if (bs.phase === 'AIMING' && p && p.alive) {
+    ctx.save();
+    // Vertical guide rail from player ship to top of map
+    ctx.strokeStyle = 'rgba(214, 228, 248, 0.32)';
+    ctx.setLineDash([4, 5]);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(bs.orbX, Math.max(30, p.y - 18));
+    ctx.lineTo(bs.orbX, 30);
+    ctx.stroke();
+    // Faint preview circle showing exact pulse reach
+    ctx.strokeStyle = 'rgba(33, 166, 255, 0.30)';
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.arc(bs.orbX, bs.orbY, BEACON_PULSE_RADIUS, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    drawBeaconOrb(bs.orbX, bs.orbY, false, 1);
+  } else if (bs.phase === 'PLACED') {
+    const ratio = clamp((bs.timer || 0) / Math.max(0.1, bs.maxTimer || BEACON_DURATION), 0, 1);
+    drawBeaconOrb(bs.x, bs.y, true, ratio);
+  }
+}
+
+export function drawBeaconShieldAura(ctx, p, time = 0, isPixel = true) {
+  if (!p || !p.alive || (p.beaconShield || 0) <= 0) return;
+  const hp = Math.min(BEACON_SHIELD_MAX_HP, Math.max(0, p.beaconShield));
+  const cx = Math.round(p.x);
+  const cy = Math.round(p.y);
+  const rx = p.dual ? 35 : 23;
+  const ry = p.dual ? 23 : 22;
+  const flash = (p.beaconShieldFlash || 0) > 0;
+  const rot = time * 1.4;
+
+  ctx.save();
+  // Draw 3 equal shield arc segments — Obsidian Aurora gradient + crisp white accent tips for lit HP (1..3)!
+  for (let s = 0; s < BEACON_SHIELD_MAX_HP; s++) {
+    const lit = s < hp;
+    const a0 = rot + (s * Math.PI * 2) / 3 + 0.16;
+    const a1 = rot + ((s + 1) * Math.PI * 2) / 3 - 0.16;
+    if (isPixel) {
+      const steps = 12;
+      for (let i = 0; i <= steps; i++) {
+        const a = a0 + (a1 - a0) * (i / steps);
+        const px = Math.round(cx + Math.cos(a) * rx);
+        const py = Math.round(cy + Math.sin(a) * ry);
+        if (lit) {
+          ctx.fillStyle = '#05060b';
+          ctx.fillRect(px - 1, py - 1, 3, 3);
+          ctx.fillStyle = flash
+            ? '#ffffff'
+            : ((i === 0 || i === steps || i === 6)
+              ? '#e4eefc'
+              : sampleAuroraGradient(time * 0.5 + s * 0.33 + (i / steps) * 0.25));
+          ctx.fillRect(px - 1, py - 1, 2, 2);
+        } else {
+          ctx.fillStyle = 'rgba(180, 210, 245, 0.18)';
+          ctx.fillRect(px, py, 1, 1);
+        }
+      }
+    } else {
+      const arcCol = sampleAuroraGradient(time * 0.5 + s * 0.33);
+      ctx.strokeStyle = lit ? (flash ? '#ffffff' : arcCol) : 'rgba(180, 210, 245, 0.2)';
+      ctx.shadowColor = lit ? COLORS.metamorphAuroraBlue : 'transparent';
+      ctx.shadowBlur = lit ? 10 : 0;
+      ctx.lineWidth = lit ? 2.1 : 1.0;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, a0, a1);
+      ctx.stroke();
     }
   }
   ctx.restore();

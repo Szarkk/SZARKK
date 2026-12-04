@@ -1014,6 +1014,202 @@ function drawPolymorph32(ctx, cx, cy, e, time) {
 }
 
 /* -------------------------------------------------------------------------
+   10d. METAMORPH (Sector 09+ Master — Adaptive 36-HP Evolution Prism)
+        Palette A ("Obsidian Aurora"): mostly pitch-black armor, razor-thin 1px
+        cool-white pixel edge (same hairline weight as Enforcer black outlines),
+        brushed gray metal bevels, and animated Cyan -> Blue -> Violet inner
+        gradient accents replacing pink!
+   ------------------------------------------------------------------------- */
+const METAMORPH_AURORA_STOPS = [
+  [77, 255, 246],  // #4dfff6 Aurora Cyan
+  [33, 166, 255],  // #21a6ff Electric Blue
+  [108, 92, 255],  // #6c5cff Cyber Indigo
+  [180, 107, 255]  // #b46bff Aurora Violet
+];
+
+function sampleAuroraGradient(t) {
+  const n = METAMORPH_AURORA_STOPS.length;
+  const u = ((t % 1) + 1) % 1;
+  const scaled = u * n;
+  const i0 = Math.floor(scaled) % n;
+  const i1 = (i0 + 1) % n;
+  const f = scaled - Math.floor(scaled);
+  const a = METAMORPH_AURORA_STOPS[i0];
+  const b = METAMORPH_AURORA_STOPS[i1];
+  const r = Math.round(a[0] + (b[0] - a[0]) * f);
+  const g = Math.round(a[1] + (b[1] - a[1]) * f);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * f);
+  return `rgb(${r},${g},${bl})`;
+}
+
+function getMetamorphResistColor(src) {
+  if (src === 'CYAN') return COLORS.cyan;
+  if (src === 'RED') return COLORS.nullRed;
+  if (src === 'PURPLE') return COLORS.purpleBright;
+  if (src === 'YELLOW') return COLORS.yellow;
+  if (src === 'CLONE') return COLORS.clonePurple;
+  if (src === 'PLASMA') return COLORS.centophageAcid;
+  if (src === 'PAYLOAD') return COLORS.payloadMagenta;
+  if (src === 'BEACON') return COLORS.beaconEmerald;
+  return '#ffffff';
+}
+
+function drawMetamorph32(ctx, cx, cy, e, time) {
+  const px = makePx(ctx, cx, cy);
+  const blk0 = '#05060b';
+  const blk1 = '#0a0d15';
+  const blk2 = '#131722';
+  const mtl0 = '#2a3140';
+  const mtl1 = '#485266';
+  const mtl2 = '#727e94';
+  const mtl3 = '#a8b4c9';
+  const mtl4 = '#dfe6f2';
+  // Razor-thin 1px cool-white pixel rim (tuned to match Enforcers' crisp 1px dark outline weight!)
+  const rim = 'rgba(214, 228, 248, 0.74)';
+  const gradAt = (off) => sampleAuroraGradient(time * 0.48 + off);
+  const absorbHint = e.absorbedColor || null;
+  const resCol = e.resistedPowerup ? getMetamorphResistColor(e.resistedPowerup) : null;
+  const locking = (e.metamorphLockTelegraph || 0) > 0;
+  const morphPhase = time * 3.1 + (e.animPhase || 0);
+  const wingSlide = Math.round((0.5 + 0.5 * Math.sin(morphPhase)) * 3.5) + (locking ? 2 : 0);
+  const pulse = Math.floor(time * 10 + (e.animPhase || 0) * 3) % 2 === 0;
+
+  // 1) Twin swept adaptive diamond-blade wing arms (pitch-black + 1px white edge + gray metal + Aurora slit)
+  for (const sx of [-1, 1]) {
+    const wx = sx * (13 + wingSlide);
+    const spx = (dx, dy, w, h, col) => {
+      const rx = sx > 0 ? wx + dx : wx - dx - w;
+      px(rx, dy, w, h, col);
+    };
+
+    // Aurora gradient energy tether links (drawn clean without bulky white outline!)
+    for (let k = 0; k < 5; k++) {
+      const tc = gradAt(k * 0.14 + (sx > 0 ? 0.05 : 0.28));
+      px(Math.round(sx * (7 + k * 1.7)), -1, 2, 2, (k + Math.floor(time * 14)) % 4 === 0 ? '#ffffff' : tc);
+    }
+
+    // Razor-thin 1px outer cool-white silhouette perimeter
+    spx(-2, -16, 6, 6, rim);
+    spx(0, -12, 9, 10, rim);
+    spx(2, -4, 10, 9, rim);
+    spx(0, 4, 9, 9, rim);
+    spx(-2, 11, 6, 6, rim);
+
+    // Pitch-black wing armor strictly 1px inset inside the perimeter!
+    spx(-1, -15, 4, 5, blk0);
+    spx(1, -11, 7, 8, blk0);
+    spx(3, -3, 8, 8, blk0);
+    spx(1, 5, 7, 7, blk0);
+    spx(-1, 11, 4, 5, blk0);
+
+    // Subtle dark obsidian inner bevels
+    spx(1, -10, 6, 6, blk1);
+    spx(3, -2, 7, 6, blk1);
+    spx(1, 5, 6, 6, blk1);
+
+    // Brushed gray metal structural ribs & leading edge highlights
+    spx(0, -14, 3, 2, mtl2);
+    spx(1, -14, 2, 1, mtl3);
+    spx(3, -10, 4, 2, mtl1);
+    spx(5, -2, 5, 3, mtl2);
+    spx(7, -1, 3, 1, mtl4);
+    spx(3, 6, 4, 2, mtl1);
+    spx(0, 12, 3, 2, mtl2);
+
+    // Inner vertical Aurora gradient energy slit (Cyan -> Blue -> Violet)
+    for (let y = -5; y < 5; y += 2) {
+      const gc = locking ? '#ffffff' : gradAt((y + 6) / 14);
+      spx(1, y, 2, 2, gc);
+    }
+    spx(0, 14, 2, 2, absorbHint || gradAt(0.75));
+  }
+
+  // 2) Twin crowned dorsal horns (-Y) & lock-on lance muzzle (+Y) — 1px white edge
+  px(-9, -20, 5, 7, rim);
+  px(4, -20, 5, 7, rim);
+  px(-8, -19, 3, 6, blk0);
+  px(5, -19, 3, 6, blk0);
+  // Brushed gray metal horn blades
+  px(-8, -19, 3, 5, mtl1);
+  px(5, -19, 3, 5, mtl1);
+  px(-7, -19, 2, 4, mtl3);
+  px(5, -19, 2, 4, mtl3);
+  px(-7, -19, 1, 2, mtl4);
+  px(6, -19, 1, 2, mtl4);
+
+  // Ventral lock-on lance muzzle (+Y)
+  px(-5, 13, 10, 8, rim);
+  px(-4, 13, 8, 7, blk0);
+  px(-4, 14, 8, 4, mtl0);
+  px(-3, 15, 6, 4, locking ? '#ffffff' : (absorbHint || gradAt(0.62)));
+  px(-1, 17, 2, 3, '#ffffff');
+
+  // 3) Central faceted hexagonal pitch-black dreadnought chassis — exact 1px white perimeter!
+  px(-9, -15, 18, 30, rim);
+  px(-12, -11, 24, 22, rim);
+  px(-14, -7, 28, 14, rim);
+
+  // Strictly 1px inset pitch-black hull fill (joins seamlessly with dorsal horns & ventral muzzle)
+  px(-8, -14, 16, 28, blk0);
+  px(-11, -10, 22, 20, blk0);
+  px(-13, -6, 26, 12, blk0);
+
+  // Deep obsidian armor facets
+  px(-10, -9, 20, 18, blk1);
+  px(-7, -13, 14, 26, blk1);
+  px(-12, -5, 24, 10, blk2);
+
+  // Brushed gray metal armor crown, cheek plates & chin guard
+  px(-7, -13, 14, 3, mtl1);
+  px(-5, -13, 10, 2, mtl2);
+  px(-3, -14, 6, 1, mtl3);
+
+  px(-11, -7, 4, 14, mtl1);
+  px(7, -7, 4, 14, mtl1);
+  px(-10, -6, 2, 12, mtl2);
+  px(8, -6, 2, 12, mtl2);
+  px(-10, -5, 1, 5, mtl4);
+  px(9, -5, 1, 5, mtl4);
+
+  px(-6, 9, 12, 3, mtl1);
+  px(-4, 10, 8, 2, gradAt(0.45));
+
+  // 4) Central Animated Multi-Band Aurora Gradient Core (Cyan -> Electric Blue -> Violet!)
+  px(-6, -7, 12, 14, blk0);
+  px(-5, -6, 10, 12, '#0c1230');
+  for (let row = 0; row < 5; row++) {
+    const gy = -5 + row * 2;
+    const gw = (row === 0 || row === 4) ? 6 : 8;
+    px(-Math.floor(gw / 2), gy, gw, 2, gradAt(row * 0.16));
+  }
+  // Crisp specular diamond core glint (subtly echoes absorbed Elite/Master color once <=12 HP!)
+  px(-2, -2, 4, 4, pulse ? '#ffffff' : (absorbHint || '#c9f8ff'));
+  px(-1, -4, 2, 8, '#ffffff');
+  px(-3, -1, 6, 2, '#ffffff');
+
+  // 5) At <=24 HP (Resistance active): 4 orbiting pixel shield pips colored to the resisted power-up!
+  if (resCol) {
+    for (let k = 0; k < 4; k++) {
+      const a = time * 3.8 + (k * Math.PI * 0.5);
+      const rx = Math.round(Math.cos(a) * 23);
+      const ry = Math.round(Math.sin(a) * 19);
+      px(rx - 2, ry - 2, 4, 4, rim);
+      px(rx - 1, ry - 1, 2, 2, resCol);
+    }
+  }
+
+  // 6) While regenerating 12 HP (+1 HP / 0.5s): rising Aurora pixel sparkles!
+  if ((e.regenRemaining || 0) > 0) {
+    const rt = Math.floor(time * 12);
+    for (let k = 0; k < 3; k++) {
+      const sx = -10 + ((rt * 7 + k * 9) % 20);
+      const sy = 12 - ((rt * 3 + k * 8) % 24);
+      px(sx, sy, 2, 2, k === 0 ? '#ffffff' : gradAt(k * 0.3));
+    }
+  }
+}
+
+/* -------------------------------------------------------------------------
    11. ENFORCER WING (Deployable Flux Cyan / Null Crimson Thread Drone)
    ------------------------------------------------------------------------- */
 export function drawSaturnEnforcerWing(ctx, ew, time = 0) {
@@ -1116,6 +1312,9 @@ function drawEnemyBodyDispatch(ctx, cx, cy, e, time) {
       break;
     case 'POLYMORPH':
       drawPolymorph32(ctx, cx, cy, e, time);
+      break;
+    case 'METAMORPH':
+      drawMetamorph32(ctx, cx, cy, e, time);
       break;
     default:
       drawDrone32(ctx, cx, cy, e, time);
