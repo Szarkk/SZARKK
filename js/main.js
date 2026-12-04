@@ -18,6 +18,7 @@ import { readLS, writeLS } from './utils.js';
 import { SynthEngine } from './audio.js';
 import {
   createArcWaveState,
+  createForcefieldState,
   createPlasmaRingState,
   createPowerupState,
   createPulseBeaconState,
@@ -194,6 +195,7 @@ export class SzarkkGame {
     this.powerupUsage = {};
     this.livesGained = 0;
     this.livesLost = 0;
+    this.prismShieldUsedThisMatch = false;
     this.masterDiveVolleyBudget = MASTER_DIVE_VOLLEY_CAP;
     this.newRecord = false;
     this.gameOverTimer = 0;
@@ -283,6 +285,7 @@ export class SzarkkGame {
     this.plasmaRingState = createPlasmaRingState();
     this.zeroDayState = createZeroDayState();
     this.pulseBeaconState = createPulseBeaconState();
+    this.forcefieldState = createForcefieldState();
 
     this.capsules = [];
     this.pendingCapsuleDrops = [];
@@ -463,14 +466,15 @@ export class SzarkkGame {
 
     // AUREX Fighter Direct Buffs at full 5 lives:
     // - 5 lives + single fighter -> gain a 2nd fighter (Dual Fighter!)
-    // - 5 lives + Dual Fighter   -> gain Light Prism Aura Shield (8 HP each independently!)
+    // - 5 lives + Dual Fighter   -> gain Light Prism Aura Shield (once per match!)
     let aurexBonus = null;
     if (prevLives >= 5 && this.player) {
       if (!hasDual) {
         this.player.dual = true;
         this.clampPlayerPosition();
         aurexBonus = 'DUAL';
-      } else {
+      } else if (!this.prismShieldUsedThisMatch) {
+        this.prismShieldUsedThisMatch = true;
         this.player.prismShieldMain = PRISM_SHIELD_HP;
         this.player.prismShieldWing = PRISM_SHIELD_HP;
         this.player.prismShieldMainIframes = 0;
@@ -487,8 +491,11 @@ export class SzarkkGame {
     // Only picks from currently unlocked power-up types!
     let grantedType = null;
     if (hasDual || prevLives > 3) {
-      const effSec = this.getEffectiveSector ? this.getEffectiveSector() : this.sector;
-      const waveForUnlock = this.isChallengeStage ? 4 : (this.sectorWave || 1);
+      const freeSandbox = !!(this.sandboxMode && !this.sandboxTrainingRound && !this.sandboxChallengeTest);
+      const effSec = freeSandbox
+        ? 99
+        : (this.getEffectiveSector ? this.getEffectiveSector() : this.sector);
+      const waveForUnlock = (freeSandbox || this.isChallengeStage) ? 4 : (this.sectorWave || 1);
       grantedType = pickRandomCapsuleType(effSec, waveForUnlock, this.hardMode, this.isChallengeStage);
       if (grantedType) {
         queueReadyPowerup(this, grantedType);

@@ -2,7 +2,7 @@
    SZARKK — CONSTANTS, LOGICAL PLAYFIELD, COMBAT TUNING & NEXUS ARCHIVE
    ========================================================================= */
 
-export const GAME_VERSION = 'Alpha Test 0.1.5';
+export const GAME_VERSION = 'Alpha Test 0.2.20';
 export const LOGICAL_W = 480;
 export const LOGICAL_H = 640;
 
@@ -94,6 +94,27 @@ export const POLYMORPH_EMPTY_DIVE_DELAY = 6.0;  // Both individual & Mirai Legio
 export const SOLO_POLY_PAYLOAD_DROP = 0.10;     // Solo Polymorphs drop Zero-Day Payload Capsule at 10% chance!
 export const MIRAI_LEGION_START_SECTOR = 5;     // Master Tier: Mirai Legion (Polymorph + Botnet mini-formation) Sec 05+
 
+// SECTOR 6 SENTRY & FORCEFIELD CONSTANTS
+export const SENTRY_START_SECTOR = 6;           // Elite Tier: Sentry debuts in Sector 06+ (and Hard Mode!)
+export const SENTRY_HP = 4;                     // 4 HP armored hull behind its ByteShield
+export const SENTRY_SHIELD_HP = 20;             // 20 HP curved Materialized ByteShield (wider than Master Enforcers)
+export const SENTRY_SHIELD_HALF_W = 37;         // 74px full width (wider than ~52px Master Enforcer)
+export const SENTRY_SHIELD_MAT_DUR = 0.40;      // 0.40s materialize animation (center panel -> flanks)
+export const SENTRY_SHIELD_DEMAT_DUR = 0.35;    // 0.35s dematerialize animation before firing
+export const SENTRY_FIRE_CHECK_INTERVAL = 5.0;  // Every 5.0s rolls 50% chance to drop shield & fire 3-shot burst
+export const SENTRY_FIRE_CHANCE = 0.50;         // 50% chance per 5.0s interval
+export const SENTRY_BURST_COUNT = 3;            // 3 consecutive shots
+export const SENTRY_BURST_INTERVAL = 0.30;      // 0.30s interval between burst shots
+export const SENTRY_DROP_FORCEFIELD = 0.10;     // 10% Forcefield Capsule
+export const SENTRY_DROP_PURPLE = 0.01;         // 1% Arc Wave Capsule
+export const SENTRY_DROP_PLASMA = 0.01;         // 1% Plasma Rings Capsule
+
+export const FORCEFIELD_POWERUP_START_SECTOR = 6; // Forcefield Capsule unlocks Sector 06+ & joins Light Prism pool!
+export const FORCEFIELD_MAX_HP = 10;              // 10 HP personal Aurex Forcefield
+export const FORCEFIELD_MAT_DUR = 0.20;           // Quick 0.20s auto-materialize when not shooting
+export const FORCEFIELD_DEMAT_DUR = 0.18;         // Quick 0.18s dematerialize before firing (must finish before shots fire!)
+export const FORCEFIELD_IFRAMES = 0.35;           // Brief per-hit i-frames so overlapping impacts don't shred multiple HP at once
+
 // SECTOR 9 METAMORPH & PULSE BEACON CONSTANTS
 export const METAMORPH_START_SECTOR = 9;        // Master Tier: Metamorph debuts in Sector 09+ (and Hard Mode!)
 export const METAMORPH_HP = 36;                 // 36 HP adaptive Master core (same size as Polymorph)
@@ -102,8 +123,13 @@ export const METAMORPH_RESIST_MULT = 0.25;      // 75% resistance -> takes 25% d
 export const METAMORPH_ABSORB_HP = 12;          // At <= 12 HP, absorbs random Elite/Master + regenerates 12 HP
 export const METAMORPH_REGEN_TOTAL = 12;        // Regenerates 12 HP total (1 HP every 0.5s over 6.0s)
 export const METAMORPH_REGEN_INTERVAL = 0.5;    // +1 HP every 0.5s
-export const METAMORPH_FIRE_INTERVAL = 3.0;     // Fires lock-on bullet once every 3.0 seconds
-export const METAMORPH_BULLET_SPEED = Math.round(BOTNET_BLITZ_SPEED * 1.5); // 690 px/s (1.5x blitzing botnet speed!)
+export const METAMORPH_FIRE_MIN_INTERVAL = 0.5; // Surprise sniper fire interval min (0.5s)
+export const METAMORPH_FIRE_MAX_INTERVAL = 3.0; // Surprise sniper fire interval max (3.0s)
+export const METAMORPH_FIRE_INTERVAL = 3.0;     // Legacy alias
+export const METAMORPH_SNIPER_TELEGRAPH = 0.24; // Brief laser-sightline flash before sniper shot
+export const METAMORPH_SNIPER_HOMING_DUR = 0.72;// Active gentle homing window (stops once past player)
+export const METAMORPH_SNIPER_TURN_RATE = 1.32; // Half the original 2.65 rad/s turn rate (subtle dodgeable curve!)
+export const METAMORPH_BULLET_SPEED = Math.round(BOTNET_BLITZ_SPEED * 1.5 * 1.2); // 828 px/s (+20% faster!)
 export const METAMORPH_DROP_BEACON = 0.30;      // 30% Pulse Beacon Capsule
 export const METAMORPH_DROP_PAYLOAD = 0.10;     // 10% Zero-Day Payload Capsule
 export const METAMORPH_DROP_PLASMA = 0.04;      // 4% Plasma Rings Capsule
@@ -114,7 +140,9 @@ export const BEACON_DURATION = 12.0;            // 12.0s active duration once pl
 export const BEACON_PULSE_INTERVAL = 1.0;       // Pulses once every 1.0 second
 export const BEACON_PULSE_RADIUS = 116;         // Expanding pulse blast & shield radius (~3 fighter widths)
 export const BEACON_PULSE_DMG = 1.0;            // 1 damage to enemies per pulse
-export const BEACON_SHIELD_MAX_HP = 3;          // +1 HP shield per pulse up to max 3 HP
+export const BEACON_SHIELD_MAX_HP = 3;          // +1 HP shield on 1st pulse then every 2 pulses (max 3 HP)
+export const BEACON_SHIELD_PULSE_STRIDE = 2;    // Shield granted on Pulse 1, 3, 5, 7, 9, 11 (once every 2 pulses starting on pulse 1)
+export const BEACON_SHIELD_POST_DUR = 8.0;      // Beacon shield lasts 8.0s after the deployed Beacon disappears
 export const BEACON_SHIELD_IFRAMES = 0.35;      // Brief per-hit shield i-frames so overlapping hits don't shred all 3 HP
 export const BEACON_ORB_SPEED = 780;            // Quick vertical sweep speed to top of map & back to player while aiming!
 export const MIRAI_LEGION_POLY_HP = 20;         // Mirai Legion [Offense] Polymorph has 20 HP; killing it destroys its Botnets too!
@@ -124,7 +152,9 @@ export const MIRAI_LEGION_DEFENSE_BOTNET_HP = 6; // Mirai Legion [Defense] Botne
 export const MIRAI_LEGION_REPLACE_DELAY = 3.0;  // 3.0s after a Legion Botnet is defeated, Legion can infect eligible entities to replace it
 export const MIRAI_LEGION_MAX_REPLACEMENTS = 4; // Max 4 total defeated-Botnet replacement infections per Mirai Legion
 export const MIRAI_LEGION_EMERGENCY_HP_RATIO = 1 / 3; // At <= 33% Polymorph HP, remaining Botnets rapidly shift frontward to shield the core!
-export const MIRAI_DEFENSE_BLITZ_SPEED_MULT = 0.5; // Defense Mirai Legion launches Botnets at half the blitz speed of Offense (230 px/s)
+export const MIRAI_LEGION_BLITZ_SPEED_MULT = 1.2; // Mirai Legion Botnets blitz 20% faster than solo Botnets (Offense 552 / Defense 276 px/s)
+export const MIRAI_LEGION_TRIPLE_VOLLEY_CHANCE = 0.40; // 40% chance on a Legion attack to throw a 3-Botnet triple spread (otherwise 1 dead-on shot)
+export const MIRAI_DEFENSE_BLITZ_SPEED_MULT = 0.5; // Defense Mirai Legion launches Botnets at half the blitz speed of Offense (276 px/s)
 export const MIRAI_DEFENSE_ENTRY_FIRE_DELAY = 3.0; // 3.0s grace delay after Defense Mirai Legion flies into formation before firing
 export const MIRAI_OFFENSE_MAX_BOTNETS = 9;     // Offensive Mirai Legions: max 9 Botnets (faster blitz launches; 1-shot when launched!)
 export const MIRAI_DEFENSE_MAX_BOTNETS = 15;    // Defensive Mirai Legions: max 15 Botnets (defensive shield formations)
@@ -156,6 +186,7 @@ export const UNIT_META = {
   FLUX_ENFORCER:        { tier: 3, cost: 3, minSec: ELITE_FLUX_START_SECTOR },
   NULL_ENFORCER:        { tier: 3, cost: 3, minSec: ELITE_NULL_START_SECTOR },
   POLYMORPH:            { tier: 3, cost: 3, minSec: POLYMORPH_START_SECTOR },
+  SENTRY:               { tier: 3, cost: 3, minSec: SENTRY_START_SECTOR },
   ALPHA_CENTOID:        { tier: 3, cost: 3, minSec: ALPHA_CENTOID_START_SECTOR },
   PULSAR:               { tier: 3, cost: 3, minSec: PULSAR_START_SECTOR },
   MASTER_FLUX_ENFORCER: { tier: 4, cost: 6, minSec: MASTER_START_SECTOR },
@@ -182,6 +213,7 @@ export const CAPSULE_UNLOCK_SECTORS = {
   RED: RED_POWERUP_START_SECTOR,
   PURPLE: PURPLE_POWERUP_START_SECTOR,
   PAYLOAD: PAYLOAD_POWERUP_START_SECTOR,
+  FORCEFIELD: FORCEFIELD_POWERUP_START_SECTOR,
   YELLOW: YELLOW_POWERUP_START_SECTOR,
   CLONE: CLONE_POWERUP_START_SECTOR,
   PLASMA: PLASMA_POWERUP_START_SECTOR,
@@ -309,14 +341,22 @@ export const COLORS = {
   miraiOffMint: '#2bffaa',
   miraiDefCoral: '#ff6d47',
   miraiDefCobalt: '#4a9bff',
-  metamorphGold: '#4dfff6',
-  metamorphSilver: '#b8c6dc',
-  metamorphCrimson: '#7b5cff',
+  // Flipped Solo Polymorph palette for Metamorph & Pulse Beacon (Signal Teal main + Glitch Magenta accents)
+  metamorphGold: '#26f0c8',
+  metamorphSilver: '#98a4bc',
+  metamorphCrimson: '#ff3b9a',
+  beaconEmerald: '#26f0c8',
+  beaconBright: '#c8fff3',
+  beaconAccent: '#ff3b9a',
+  // Frost Platinum palette for Sentry & Forcefield
+  forcefieldIce: '#8ea4ff',
+  forcefieldBright: '#f5f9ff',
+  forcefieldDeep: '#4b5fd9',
+  forcefieldRose: '#ff6488',
+  // Saved Palette A ("Obsidian Aurora") reserved for upcoming enemy Ghost Process
   metamorphAuroraCyan: '#4dfff6',
   metamorphAuroraBlue: '#21a6ff',
   metamorphAuroraViolet: '#8a5cff',
-  beaconEmerald: '#21a6ff',
-  beaconBright: '#a8f4ff',
   white: '#ecffff'
 };
 
@@ -399,9 +439,9 @@ export const ARCHIVE_ENTRIES = [
       { text: '2D DODGE ZONE', cls: 'emerald' },
       { text: '~6 SHOTS/SEC', cls: '' },
       { text: '5-LIFE 1UP -> DUAL', cls: 'gold' },
-      { text: `PRISM SHIELD (${PRISM_SHIELD_HP} HP x2)`, cls: 'emerald' }
+      { text: `PRISM SHIELD (${PRISM_SHIELD_HP} HP x2 • 1x/MATCH)`, cls: 'emerald' }
     ],
-    desc: `Your AUREX (Adaptive Unified Recursive EXecution) fighter moves freely across the lower 2/5ths of the Nexus for bullet-hell dodging. Rescue a captured fighter — or earn a 1UP at full 5 lives — to deploy a 2nd Dual Fighter! Earning a 1UP at full 5 lives while Dual Fighter is already active wraps EACH fighter independently in a ${PRISM_SHIELD_HP}-HP Light Prism Aura Shield that dissolves in a chromatic glitch burst with brief pilot invincibility when depleted.`
+    desc: `Your AUREX (Adaptive Unified Recursive EXecution) fighter moves freely across the lower 2/5ths of the Nexus for bullet-hell dodging. Rescue a captured fighter — or earn a 1UP at full 5 lives — to deploy a 2nd Dual Fighter! Once per match, earning a 1UP at full 5 lives while Dual Fighter is already active wraps EACH fighter independently in a ${PRISM_SHIELD_HP}-HP Light Prism Aura Shield that dissolves in a chromatic glitch burst with brief pilot invincibility when depleted.`
   },
   {
     id: 'CAPSULE_CYAN',
@@ -512,10 +552,24 @@ export const ARCHIVE_ENTRIES = [
     stats: [
       { text: `${BEACON_DURATION}s DEPLOYED ORB`, cls: 'emerald' },
       { text: `${BEACON_PULSE_INTERVAL}s PULSE (${BEACON_PULSE_DMG} DMG)`, cls: 'warn' },
-      { text: `+1 SHIELD/PULSE (MAX ${BEACON_SHIELD_MAX_HP} HP)`, cls: 'gold' },
+      { text: `+1 SHIELD / ${BEACON_SHIELD_PULSE_STRIDE} PULSES (${BEACON_SHIELD_POST_DUR}s POST)`, cls: 'gold' },
       { text: `${_fmtPct(METAMORPH_DROP_BEACON)} METAMORPH DROP`, cls: '' }
     ],
-    desc: `Emerald-white Pulse Beacon Capsule (${_fmtSec(BEACON_POWERUP_START_SECTOR)}+ • ${_fmtPct(METAMORPH_DROP_BEACON)} Metamorph drop & Light Prism pool) — press Fire once to launch a rapid vertical targeting orb sweeping up and down relative to your ship, move to align it anywhere on the field, and press Fire again to anchor it for ${BEACON_DURATION}s! Emits a pulse ring every ${BEACON_PULSE_INTERVAL}s that deals ${BEACON_PULSE_DMG} damage to enemies inside and grants you +1 HP Beacon Shield per pulse (up to ${BEACON_SHIELD_MAX_HP} HP max)!`
+    desc: `Signal-teal & glitch-magenta Pulse Beacon Capsule (${_fmtSec(BEACON_POWERUP_START_SECTOR)}+ • ${_fmtPct(METAMORPH_DROP_BEACON)} Metamorph drop & Light Prism pool) — press Fire once to launch a rapid vertical targeting Monolith Diamond orb sweeping up and down relative to your ship, move to align it anywhere on the field, and press Fire again to anchor it for ${BEACON_DURATION}s! Emits an octagonal pulse wave every ${BEACON_PULSE_INTERVAL}s that deals ${BEACON_PULSE_DMG} damage to enemies inside and grants +1 HP Beacon Shield on its 1st pulse and once every ${BEACON_SHIELD_PULSE_STRIDE} pulses thereafter (up to ${BEACON_SHIELD_MAX_HP} HP max). When the Beacon disappears, your remaining Pulse Shield lasts for ${BEACON_SHIELD_POST_DUR} seconds!`
+  },
+  {
+    id: 'CAPSULE_FORCEFIELD',
+    name: 'FORCEFIELD',
+    badge: `POWER-UP • ${_fmtSec(FORCEFIELD_POWERUP_START_SECTOR)}+`,
+    badgeClass: 'forcefield',
+    cardClass: 'tier-pwr-forcefield',
+    stats: [
+      { text: `${FORCEFIELD_MAX_HP} HP HARD-LIGHT BARRIER`, cls: 'emerald' },
+      { text: 'AUTO-MAT WHEN IDLE', cls: 'gold' },
+      { text: 'DEMAT BEFORE FIRE', cls: 'warn' },
+      { text: `${_fmtPct(SENTRY_DROP_FORCEFIELD)} SENTRY • PRISM POOL`, cls: '' }
+    ],
+    desc: `Frost Platinum Forcefield Capsule (${_fmtSec(FORCEFIELD_POWERUP_START_SECTOR)}+ • ${_fmtPct(SENTRY_DROP_FORCEFIELD)} Sentry drop & Light Prism pool) — equips Aurex with a ${FORCEFIELD_MAX_HP}-HP 3-Panel Hard-Light Aegis that automatically materializes whenever you are not shooting. Pressing Fire rapidly dematerializes the barrier first (waits for the brief dematerialize animation, then fires cleanly), and releasing Fire snaps the Forcefield right back online!`
   },
   {
     id: 'DRONE',
@@ -614,6 +668,20 @@ export const ARCHIVE_ENTRIES = [
     desc: `Master-tier parasitic Overlord Centoid (${_fmtSec(CENTOPHAGE_START_SECTOR)}+) moving ${CENTOPHAGE_SPEED_MULT}x faster than Centoids & Super Centoids. Every ${CENTOPHAGE_CHECK_INTERVAL}s rolls ${_fmtPct(CENTOPHAGE_CHASE_CHANCE)} to hunt a non-Centoid entity (${CENTOPHAGE_FAIL_COOLDOWN}s cooldown on miss) and devour it to grow: +1 segment for Normal, +2 for Advanced, and +3 for Elite prey! Independent drops: ${_fmtPct(CENTOPHAGE_DROP_PLASMA)} Plasma Rings, ${_fmtPct(CENTOPHAGE_DROP_CLONE)} Clones, ${_fmtPct(CENTOPHAGE_DROP_LIGHTNING)} Chain Lightning.`
   },
   {
+    id: 'SENTRY',
+    name: 'SENTRY',
+    badge: `ELITE • ${_fmtSec(SENTRY_START_SECTOR)}+`,
+    badgeClass: 'sentry',
+    cardClass: 'tier-sentry',
+    stats: [
+      { text: `HULL: ${SENTRY_HP} HP`, cls: '' },
+      { text: `BYTESHIELD: ${SENTRY_SHIELD_HP} HP`, cls: 'emerald' },
+      { text: '2x SLOWER SHIELDED', cls: 'warn' },
+      { text: `DROP: ${_fmtPct(SENTRY_DROP_FORCEFIELD)}F / ${_fmtPct(SENTRY_DROP_PURPLE)}A / ${_fmtPct(SENTRY_DROP_PLASMA)}P`, cls: 'gold' }
+    ],
+    desc: `Front/mid-line Frost Platinum tactical vanguard fighter (${_fmtSec(SENTRY_START_SECTOR)}+, ${SENTRY_HP} HP hull). Flies in unshielded, then projects a wide curved ${SENTRY_SHIELD_HP}-HP 3-Panel ByteShield (moving 2x slower while shielded). ByteShields block Continuous Laser piercing, stop Arc Waves from phasing through, cannot be chained by Chain Lightning, and bounce Plasma Rings off! Every ${SENTRY_FIRE_CHECK_INTERVAL}s rolls ${_fmtPct(SENTRY_FIRE_CHANCE)} to dematerialize its shield, fire ${SENTRY_BURST_COUNT} shots (${SENTRY_BURST_INTERVAL}s apart), and re-materialize. Drops: ${_fmtPct(SENTRY_DROP_FORCEFIELD)} Forcefield, ${_fmtPct(SENTRY_DROP_PURPLE)} Arc Wave, ${_fmtPct(SENTRY_DROP_PLASMA)} Plasma Rings.`
+  },
+  {
     id: 'PULSAR',
     name: 'PULSAR',
     badge: `ELITE • ${_fmtSec(PULSAR_START_SECTOR)}+`,
@@ -649,11 +717,11 @@ export const ARCHIVE_ENTRIES = [
     cardClass: 'tier-metamorph',
     stats: [
       { text: `HP: ${METAMORPH_HP}`, cls: 'warn' },
-      { text: `${METAMORPH_BULLET_SPEED} px/s LOCK-ON (${METAMORPH_FIRE_INTERVAL}s)`, cls: 'gold' },
+      { text: `${METAMORPH_BULLET_SPEED} px/s SNIPER (${METAMORPH_FIRE_MIN_INTERVAL}-${METAMORPH_FIRE_MAX_INTERVAL}s)`, cls: 'gold' },
       { text: `24 HP: -75% TOP PWR • 12 HP: ABSORB +12 HP`, cls: 'emerald' },
       { text: `DROP: ${_fmtPct(METAMORPH_DROP_BEACON)}B / ${_fmtPct(METAMORPH_DROP_PAYLOAD)}Z / ${_fmtPct(METAMORPH_DROP_PLASMA)}P / ${_fmtPct(METAMORPH_DROP_PURPLE)}A`, cls: '' }
     ],
-    desc: `Adaptive Master-tier chrome-gold prism dreadnought (${_fmtSec(METAMORPH_START_SECTOR)}+, ${METAMORPH_HP} HP, Polymorph-sized). Fires custom high-velocity homing lock-on lances at 1.5x blitzing Botnet speed (${METAMORPH_BULLET_SPEED} px/s) every ${METAMORPH_FIRE_INTERVAL}s. At ${METAMORPH_ADAPT_HP} HP, permanently resists the power-up that dealt the most damage to it by 75%. At ${METAMORPH_ABSORB_HP} HP, absorbs a random Elite or Master tier unit's powers, movement & attacks (Centoid family copies movement with no splitting) while regenerating ${METAMORPH_REGEN_TOTAL} HP (1 HP every ${METAMORPH_REGEN_INTERVAL}s)! Drops: ${_fmtPct(METAMORPH_DROP_BEACON)} Pulse Beacon, ${_fmtPct(METAMORPH_DROP_PAYLOAD)} Zero-Day, ${_fmtPct(METAMORPH_DROP_PLASMA)} Plasma Rings, ${_fmtPct(METAMORPH_DROP_PURPLE)} Arc Wave.`
+    desc: `Adaptive Master-tier signal-teal & glitch-magenta prism dreadnought (${_fmtSec(METAMORPH_START_SECTOR)}+, ${METAMORPH_HP} HP, Polymorph-sized). Fires high-velocity gently-homing sniper lances (${METAMORPH_BULLET_SPEED} px/s, reduced turn rate) at unpredictable ${METAMORPH_FIRE_MIN_INTERVAL}–${METAMORPH_FIRE_MAX_INTERVAL}s surprise intervals. At ${METAMORPH_ADAPT_HP} HP, permanently resists the power-up that dealt the most damage to it by 75%. At ${METAMORPH_ABSORB_HP} HP, absorbs a random Elite or Master tier unit's powers, movement & attacks (Centoid family copies movement with no splitting; Mirai Legion form deploys a random Mirai Formation with Botnets and disables its sniper for fairness) while regenerating ${METAMORPH_REGEN_TOTAL} HP (1 HP every ${METAMORPH_REGEN_INTERVAL}s)! Drops: ${_fmtPct(METAMORPH_DROP_BEACON)} Pulse Beacon, ${_fmtPct(METAMORPH_DROP_PAYLOAD)} Zero-Day, ${_fmtPct(METAMORPH_DROP_PLASMA)} Plasma Rings, ${_fmtPct(METAMORPH_DROP_PURPLE)} Arc Wave.`
   },
   {
     id: 'MIRAI_LEGION',
@@ -664,10 +732,10 @@ export const ARCHIVE_ENTRIES = [
     stats: [
       { text: `CORE: ${MIRAI_LEGION_POLY_HP} / ${MIRAI_LEGION_DEFENSE_POLY_HP} HP`, cls: 'warn' },
       { text: `BOTS: ${MIRAI_LEGION_OFFENSE_BOTNET_HP} / ${MIRAI_LEGION_DEFENSE_BOTNET_HP} HP`, cls: 'emerald' },
-      { text: 'BLOCKS RED LASER', cls: 'gold' },
+      { text: '1/3 SPREAD • +20% BLITZ', cls: 'gold' },
       { text: `${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} PAYLOAD / ${_fmtPct(MIRAI_BOTNET_DROP_CHANCE)} BOT`, cls: '' }
     ],
-    desc: `Master-tier Polymorph + Botnet mini-formation (${_fmtSec(MIRAI_LEGION_START_SECTOR)}+, immune to Centophage devour) with 8 formations. Offensive Legions (Chrome-Violet/Mint, ${MIRAI_LEGION_POLY_HP}-HP core, ≤${MIRAI_OFFENSE_MAX_BOTNETS} ${MIRAI_LEGION_OFFENSE_BOTNET_HP}-HP Botnets) launch fast 1-shot blitzers; Defensive Legions (Coral/Cobalt, ${MIRAI_LEGION_DEFENSE_POLY_HP}-HP core, ≤${MIRAI_DEFENSE_MAX_BOTNETS} ${MIRAI_LEGION_DEFENSE_BOTNET_HP}-HP Botnets) wait ${MIRAI_DEFENSE_ENTRY_FIRE_DELAY}s after entering and fire at half speed. At 33% HP, the Polymorph shifts remaining Botnets frontward to shield itself. Defeated Botnets can be replaced ${MIRAI_LEGION_REPLACE_DELAY}s later (max ${MIRAI_LEGION_MAX_REPLACEMENTS} per Legion); if left with nothing to grab for ${POLYMORPH_EMPTY_DIVE_DELAY}s, the Polymorph dives like a regular ship. Legion Botnets block Continuous Laser; killing the Polymorph wipes its Botnets (${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} Payload drop; ${_fmtPct(MIRAI_BOTNET_DROP_CHANCE)} per directly shot Botnet).`
+    desc: `Master-tier Polymorph + Botnet mini-formation (${_fmtSec(MIRAI_LEGION_START_SECTOR)}+, immune to Centophage devour) with 8 formations. Offensive Legions (Chrome-Violet/Mint, ${MIRAI_LEGION_POLY_HP}-HP core, ≤${MIRAI_OFFENSE_MAX_BOTNETS} ${MIRAI_LEGION_OFFENSE_BOTNET_HP}-HP Botnets) launch fast 1-shot blitzers; Defensive Legions (Coral/Cobalt, ${MIRAI_LEGION_DEFENSE_POLY_HP}-HP core, ≤${MIRAI_DEFENSE_MAX_BOTNETS} ${MIRAI_LEGION_DEFENSE_BOTNET_HP}-HP Botnets) wait ${MIRAI_DEFENSE_ENTRY_FIRE_DELAY}s after entering and fire at half speed. Legion Botnets blitz 20% faster (${Math.round(BOTNET_BLITZ_SPEED * MIRAI_LEGION_BLITZ_SPEED_MULT)} / ${Math.round(BOTNET_BLITZ_SPEED * MIRAI_LEGION_BLITZ_SPEED_MULT * MIRAI_DEFENSE_BLITZ_SPEED_MULT)} px/s), and every attack launches either a single aimed Botnet or a simultaneous 3-Botnet triple spread! At 33% HP, the Polymorph shifts remaining Botnets frontward to shield itself. Defeated Botnets can be replaced ${MIRAI_LEGION_REPLACE_DELAY}s later (max ${MIRAI_LEGION_MAX_REPLACEMENTS} per Legion); if left with nothing to grab for ${POLYMORPH_EMPTY_DIVE_DELAY}s, the Polymorph dives like a regular ship. Legion Botnets block Continuous Laser; killing the Polymorph wipes its Botnets (${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} Payload drop; ${_fmtPct(MIRAI_BOTNET_DROP_CHANCE)} per directly shot Botnet).`
   },
   {
     id: 'FLUX_ENFORCER',

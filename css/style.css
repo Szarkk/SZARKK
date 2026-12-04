@@ -4709,85 +4709,85 @@ button.pwr-ready-btn.pwr-payload {
   .life-ship-svg.is-pixel { width: 14px; height: 16px; }
 }
 
-/* 15) SECTOR 9: PULSE BEACON CAPSULE (BEACON 3), 3-HP BEACON SHIELD & METAMORPH (PALETTE A AURORA) */
+/* 15) SECTOR 9: PULSE BEACON CAPSULE (BEACON 3), 3-HP SHIELD & METAMORPH (FLIPPED SOLO POLYMORPH: TEAL + MAGENTA) */
 #powerup-gauge-bar.pwr-beacon {
-  border-top-color: rgba(214, 228, 248, 0.52);
+  border-top-color: rgba(38, 240, 200, 0.62);
 }
 
 .pwr-slot.pwr-beacon .pwr-gauge-name,
 .pwr-slot.pwr-beacon .pwr-gauge-val {
-  color: #dceeff;
-  text-shadow: 0 0 8px rgba(33, 166, 255, 0.78);
+  color: #c8fff3;
+  text-shadow: 0 0 8px rgba(38, 240, 200, 0.78);
 }
 
 .pwr-slot.pwr-beacon .pwr-gauge-track {
-  border-color: rgba(214, 228, 248, 0.68);
-  --px-bdr: rgba(214, 228, 248, 0.76);
-  background: rgba(6, 8, 16, 0.92);
+  border-color: rgba(38, 240, 200, 0.8);
+  --px-bdr: rgba(38, 240, 200, 0.86);
+  background: rgba(7, 36, 32, 0.9);
 }
 
 .pwr-slot.pwr-beacon .pwr-gauge-fill {
-  background: linear-gradient(90deg, #4dfff6, #21a6ff, #6c5cff, #b46bff);
-  box-shadow: 0 0 10px rgba(33, 166, 255, 0.72);
+  background: linear-gradient(90deg, #0d8f79, #26f0c8, #ff3b9a);
+  box-shadow: 0 0 10px rgba(38, 240, 200, 0.72);
 }
 
 .pwr-ready-btn.pwr-beacon {
-  --px-bg: #070912;
-  --px-pip: #85c7ff;
+  --px-bg: #072420;
+  --px-pip: #ff3b9a;
 }
 
-.flt-pwr-slot.pwr-beacon .flt-pwr-val { color: #c9f2ff; }
-.flt-pwr-slot.pwr-beacon .flt-pwr-track { border-color: rgba(214, 228, 248, 0.72); }
-.flt-pwr-slot.pwr-beacon .flt-pwr-fill { background: linear-gradient(90deg, #4dfff6, #21a6ff, #7b5cff); }
+.flt-pwr-slot.pwr-beacon .flt-pwr-val { color: #c8fff3; }
+.flt-pwr-slot.pwr-beacon .flt-pwr-track { border-color: rgba(38, 240, 200, 0.82); }
+.flt-pwr-slot.pwr-beacon .flt-pwr-fill { background: linear-gradient(90deg, #0d8f79, #26f0c8, #ff3b9a); }
 
 .archive-card.tier-pwr-beacon {
-  border-color: rgba(214, 228, 248, 0.52);
-  background: linear-gradient(155deg, rgba(8, 11, 22, 0.95), rgba(14, 18, 38, 0.96));
+  border-color: rgba(38, 240, 200, 0.62);
+  background: linear-gradient(155deg, rgba(7, 36, 32, 0.94), rgba(32, 10, 26, 0.94));
 }
 
 .archive-badge.beacon {
-  color: #c9f2ff;
-  border-color: rgba(108, 178, 255, 0.72);
-  background: linear-gradient(90deg, rgba(77, 255, 246, 0.14), rgba(123, 92, 255, 0.22));
+  color: #c8fff3;
+  border-color: rgba(38, 240, 200, 0.78);
+  background: linear-gradient(90deg, rgba(38, 240, 200, 0.18), rgba(255, 59, 154, 0.22));
 }
 
 .archive-card.tier-metamorph {
-  border-color: rgba(214, 228, 248, 0.56);
-  background: linear-gradient(155deg, rgba(7, 9, 18, 0.96), rgba(18, 16, 38, 0.96));
+  border-color: rgba(38, 240, 200, 0.64);
+  background: linear-gradient(155deg, rgba(7, 36, 32, 0.95), rgba(36, 9, 28, 0.95));
 }
 
 .archive-badge.metamorph {
-  color: #e4f0ff;
-  border-color: rgba(214, 228, 248, 0.68);
-  background: linear-gradient(90deg, rgba(33, 166, 255, 0.22), rgba(140, 92, 255, 0.26));
+  color: #c8fff3;
+  border-color: rgba(38, 240, 200, 0.76);
+  background: linear-gradient(90deg, rgba(38, 240, 200, 0.22), rgba(255, 59, 154, 0.24));
 }
 
 .sbx-chip.sbx-c-beacon,
 .sbx-pwr-item.sbx-c-beacon {
-  border-color: rgba(140, 195, 255, 0.62);
-  color: #d6ecff;
+  border-color: rgba(38, 240, 200, 0.68);
+  color: #c8fff3;
 }
 
 .sbx-chip.sbx-c-beacon.selected,
 .sbx-chip.sbx-c-beacon.is-active,
 .sbx-pwr-item.sbx-c-beacon.is-active {
-  background: linear-gradient(90deg, rgba(77, 255, 246, 0.22), rgba(108, 92, 255, 0.28));
-  border-color: #dce6f7;
+  background: linear-gradient(90deg, rgba(38, 240, 200, 0.24), rgba(255, 59, 154, 0.26));
+  border-color: #26f0c8;
   color: #ffffff;
-  box-shadow: 0 0 10px rgba(33, 166, 255, 0.48);
+  box-shadow: 0 0 10px rgba(38, 240, 200, 0.48);
 }
 
 .sbx-chip.sbx-c-metamorph {
-  border-color: rgba(214, 228, 248, 0.64);
-  color: #e4f0ff;
+  border-color: rgba(38, 240, 200, 0.7);
+  color: #c8fff3;
 }
 
 .sbx-chip.sbx-c-metamorph.selected,
 .sbx-chip.sbx-c-metamorph.is-active {
-  background: linear-gradient(90deg, rgba(33, 166, 255, 0.26), rgba(138, 92, 255, 0.30));
-  border-color: #dce6f7;
+  background: linear-gradient(90deg, rgba(38, 240, 200, 0.26), rgba(255, 59, 154, 0.26));
+  border-color: #26f0c8;
   color: #ffffff;
-  box-shadow: 0 0 10px rgba(108, 92, 255, 0.5);
+  box-shadow: 0 0 10px rgba(38, 240, 200, 0.48);
 }
 
 .hud-beacon-group {
@@ -4795,26 +4795,113 @@ button.pwr-ready-btn.pwr-payload {
   align-items: center;
   gap: 2px;
   padding-left: 5px;
-  border-left: 1px solid rgba(168, 206, 255, 0.38);
+  border-left: 1px solid rgba(38, 240, 200, 0.42);
 }
 
 .beacon-shield-icon {
   font-size: 11px;
   line-height: 1;
-  color: #4dfff6;
-  text-shadow: 1px 1px 0 #02060d, 0 0 8px rgba(33, 166, 255, 0.9);
+  color: #26f0c8;
+  text-shadow: 1px 1px 0 #02060d, 0 0 8px rgba(255, 59, 154, 0.85);
 }
 
 .life-beacon-badge {
   font-family: var(--font-arcade);
   font-size: 11px;
   line-height: 1;
-  color: #dceeff;
-  text-shadow: 1px 1px 0 #02060d, 0 0 7px rgba(108, 92, 255, 0.82);
+  color: #c8fff3;
+  text-shadow: 1px 1px 0 #02060d, 0 0 7px rgba(38, 240, 200, 0.8);
 }
 
 @media (max-width: 430px) {
   .hud-beacon-group { padding-left: 4px; gap: 1px; }
   .beacon-shield-icon,
   .life-beacon-badge { font-size: 9.5px; }
+}
+
+/* 16) SECTOR 6: SENTRY & FORCEFIELD (FROST PLATINUM — CERAMIC PEARL, DEEP NAVY, PERIWINKLE-ICE & ROSE) */
+#powerup-gauge-bar.pwr-forcefield {
+  border-top-color: rgba(154, 176, 255, 0.72);
+}
+
+.pwr-slot.pwr-forcefield .pwr-gauge-name,
+.pwr-slot.pwr-forcefield .pwr-gauge-val {
+  color: #f5f9ff;
+  text-shadow: 0 0 8px rgba(142, 164, 255, 0.85);
+}
+
+.pwr-slot.pwr-forcefield .pwr-gauge-track {
+  border-color: rgba(154, 176, 255, 0.86);
+  --px-bdr: rgba(154, 176, 255, 0.9);
+  background: rgba(12, 17, 46, 0.92);
+}
+
+.pwr-slot.pwr-forcefield .pwr-gauge-fill {
+  background: linear-gradient(90deg, #4b5fd9, #8ea4ff, #f5f9ff);
+  box-shadow: 0 0 10px rgba(142, 164, 255, 0.78);
+}
+
+.pwr-ready-btn.pwr-forcefield {
+  --px-bg: #0c112e;
+  --px-pip: #f5f9ff;
+}
+
+.flt-pwr-slot.pwr-forcefield .flt-pwr-val { color: #f5f9ff; }
+.flt-pwr-slot.pwr-forcefield .flt-pwr-track { border-color: rgba(154, 176, 255, 0.86); }
+.flt-pwr-slot.pwr-forcefield .flt-pwr-fill { background: linear-gradient(90deg, #4b5fd9, #8ea4ff, #f5f9ff); }
+
+.lb-pwr-chip.pwr-forcefield {
+  color: #f5f9ff;
+  border-color: rgba(154, 176, 255, 0.78);
+  background: rgba(18, 25, 64, 0.9);
+}
+
+.archive-card.tier-pwr-forcefield {
+  border-color: rgba(154, 176, 255, 0.72);
+  background: linear-gradient(155deg, rgba(16, 22, 54, 0.95), rgba(34, 43, 84, 0.92));
+}
+
+.archive-badge.forcefield {
+  color: #f5f9ff;
+  border-color: rgba(154, 176, 255, 0.82);
+  background: linear-gradient(90deg, rgba(75, 95, 217, 0.34), rgba(142, 164, 255, 0.24));
+}
+
+.archive-card.tier-sentry {
+  border-color: rgba(154, 176, 255, 0.72);
+  background: linear-gradient(155deg, rgba(16, 22, 54, 0.95), rgba(38, 46, 86, 0.94));
+}
+
+.archive-badge.sentry {
+  color: #f5f9ff;
+  border-color: rgba(154, 176, 255, 0.84);
+  background: linear-gradient(90deg, rgba(75, 95, 217, 0.34), rgba(255, 100, 136, 0.26));
+}
+
+.sbx-chip.sbx-c-forcefield,
+.sbx-pwr-item.sbx-c-forcefield {
+  border-color: rgba(154, 176, 255, 0.78);
+  color: #e6eeff;
+}
+
+.sbx-chip.sbx-c-forcefield.selected,
+.sbx-chip.sbx-c-forcefield.is-active,
+.sbx-pwr-item.sbx-c-forcefield.is-active {
+  background: linear-gradient(90deg, rgba(75, 95, 217, 0.36), rgba(142, 164, 255, 0.32));
+  border-color: #f5f9ff;
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(142, 164, 255, 0.6);
+}
+
+.sbx-chip.sbx-c-sentry {
+  border-color: rgba(154, 176, 255, 0.76);
+  color: #e6eeff;
+}
+
+.sbx-chip.sbx-c-sentry.selected,
+.sbx-chip.sbx-c-sentry.is-active {
+  background: linear-gradient(90deg, rgba(75, 95, 217, 0.36), rgba(255, 100, 136, 0.3));
+  border-color: #f5f9ff;
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(142, 164, 255, 0.58);
 }

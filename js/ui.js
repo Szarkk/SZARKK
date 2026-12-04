@@ -12,6 +12,7 @@ import {
   CHAIN_LIGHTNING_MAX_SHOTS,
   COLORS,
   CYAN_SHOT_ENERGY_COST,
+  FORCEFIELD_MAX_HP,
   GAME_VERSION,
   LOGICAL_H,
   LOGICAL_W,
@@ -48,6 +49,7 @@ import {
   drawEnforcerWingSprite,
   drawPixelCapsule
 } from './sprites.js';
+import { drawSentryByteShield } from './renderers/saturn_fx.js';
 import {
   clearLeaderboard,
   getSavedCallsign,
@@ -522,6 +524,36 @@ export function renderArchivePreviews(game) {
       drawPixelCapsule(c, 34, 29 + bob, 'PLASMA', t, 1.35);
     } else if (p.id === 'CAPSULE_PAYLOAD') {
       drawPixelCapsule(c, 34, 29 + bob, 'PAYLOAD', t, 1.35);
+    } else if (p.id === 'CAPSULE_BEACON') {
+      drawPixelCapsule(c, 34, 29 + bob, 'BEACON', t, 1.35);
+    } else if (p.id === 'CAPSULE_FORCEFIELD') {
+      drawPixelCapsule(c, 34, 29 + bob, 'FORCEFIELD', t, 1.35);
+    } else if (p.id === 'SENTRY') {
+      const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
+      c.imageSmoothingEnabled = !isPixelEnemy;
+      const sx = 34;
+      const sy = 23 + bob * 0.7;
+      const sc = 0.78;
+      const mockSentry = {
+        type: 'SENTRY',
+        x: sx,
+        y: sy,
+        hp: 4,
+        maxHp: 4,
+        shieldHp: 20,
+        shieldMaxHp: 20,
+        shieldProg: 1,
+        shieldFlash: 0,
+        hitFlash: 0,
+        angle: 0,
+        animPhase: 0
+      };
+      drawEnemySprite(c, mockSentry, t, sc, game.enemySkin);
+      c.save();
+      c.translate(sx, sy);
+      c.scale(sc, sc);
+      drawSentryByteShield(c, { ...mockSentry, x: 0, y: 0 }, t, isPixelEnemy);
+      c.restore();
     } else if (p.id === 'MIRAI_LEGION') {
       // Full 8-Swarm live preview smoothly morphing across all 8 Offense <-> Defense Mirai Legion formations!
       const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
@@ -903,6 +935,7 @@ function getLbPowerupChipClass(type) {
   if (type === 'PLASMA') return 'pwr-plasma';
   if (type === 'PAYLOAD') return 'pwr-payload';
   if (type === 'BEACON') return 'pwr-beacon';
+  if (type === 'FORCEFIELD') return 'pwr-forcefield';
   return 'pwr-cyan';
 }
 
@@ -1267,17 +1300,22 @@ function syncHudLivesAndPrism(game, isSandbox) {
   const mHp = p ? Math.max(0, p.prismShieldMain || 0) : 0;
   const wHp = dual ? Math.max(0, p.prismShieldWing || 0) : 0;
   const bHp = p ? Math.min(BEACON_SHIELD_MAX_HP, Math.max(0, p.beaconShield || 0)) : 0;
+  const bSec = (bHp > 0 && p && (p.beaconShieldTimer || 0) > 0) ? Math.ceil(p.beaconShieldTimer) : 0;
   const hasPrism = mHp > 0 || wHp > 0;
   const isInf = isSandbox && game.sandboxInfiniteLives !== false;
   const lives = Math.max(0, game.lives || 0);
 
   // Cache key prevents addScore() HUD refreshes from resetting the Prism plane rainbow CSS animation!
-  const key = `${game.aurexSkin}|${isSandbox ? 1 : 0}|${isInf ? 1 : 0}|${lives}|${dual ? 1 : 0}|${mHp}|${wHp}|${bHp}`;
+  const key = `${game.aurexSkin}|${isSandbox ? 1 : 0}|${isInf ? 1 : 0}|${lives}|${dual ? 1 : 0}|${mHp}|${wHp}|${bHp}|${bSec}`;
   if (game._hudLivesKey === key) return;
   game._hudLivesKey = key;
 
+  const beaconTitle = bSec > 0
+    ? `Pulse Beacon Shield HP (${bHp}/${BEACON_SHIELD_MAX_HP}, ${bSec}s left)`
+    : `Pulse Beacon Shield HP (${bHp}/${BEACON_SHIELD_MAX_HP})`;
+  const beaconText = bSec > 0 ? `${bHp}&middot;${bSec}s` : `${bHp}`;
   const beaconHtml = bHp > 0
-    ? `<span class="hud-beacon-group" title="Pulse Beacon Shield HP (${bHp}/${BEACON_SHIELD_MAX_HP})"><span class="beacon-shield-icon">◈</span><span class="life-beacon-badge">${bHp}</span></span>`
+    ? `<span class="hud-beacon-group" title="${beaconTitle}"><span class="beacon-shield-icon">◈</span><span class="life-beacon-badge">${beaconText}</span></span>`
     : '';
 
   if (hasPrism) {
@@ -1837,6 +1875,23 @@ export function updateStatusPills(game) {
           refs.elVal.textContent = '0.0s';
           refs.fill.style.width = '0%';
         }
+      } else if (type === 'FORCEFIELD') {
+        const ff = game.forcefieldState;
+        const maxHp = (ff && ff.maxHp) || FORCEFIELD_MAX_HP;
+        const hp = ff ? Math.max(0, Math.min(maxHp, ff.hp || 0)) : 0;
+        const phase = ff ? ff.phase : 'OFF';
+        const statusTag = phase === 'DEMATERIALIZING'
+          ? 'DEMAT'
+          : (phase === 'DOWN'
+            ? 'FIRING'
+            : (phase === 'MATERIALIZING' ? 'MAT' : 'SHIELD UP'));
+        if (refs.elName) {
+          refs.elName.textContent = compact
+            ? 'FORCEFIELD'
+            : `FORCEFIELD // ${statusTag}`;
+        }
+        refs.elVal.textContent = compact ? `${hp}/${maxHp}` : `${hp}/${maxHp} HP`;
+        refs.fill.style.width = `${clamp((hp / Math.max(1, maxHp)) * 100, 0, 100)}%`;
       }
     }
   }

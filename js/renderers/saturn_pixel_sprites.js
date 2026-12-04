@@ -23,9 +23,11 @@ const POWERUP_GLOW_RGB = {
   RED:     { rim: [255, 76, 108],  sheen: [255, 36, 74],   glow: [255, 30, 66] },
   PURPLE:  { rim: [228, 148, 255], sheen: [192, 74, 255],  glow: [196, 77, 255] },
   YELLOW:  { rim: [255, 236, 86],  sheen: [255, 206, 38],  glow: [255, 224, 52] },
-  CLONE:   { rim: [176, 136, 255], sheen: [108, 92, 255],  glow: [138, 61, 255] },
-  PLASMA:  { rim: [204, 255, 0],   sheen: [45, 255, 122],  glow: [120, 74, 255] },
-  PAYLOAD: { rim: [255, 59, 154],  sheen: [38, 240, 200],  glow: [255, 42, 133] }
+  CLONE:      { rim: [176, 136, 255], sheen: [108, 92, 255],  glow: [138, 61, 255] },
+  PLASMA:     { rim: [204, 255, 0],   sheen: [45, 255, 122],  glow: [120, 74, 255] },
+  PAYLOAD:    { rim: [255, 59, 154],  sheen: [38, 240, 200],  glow: [255, 42, 133] },
+  BEACON:     { rim: [38, 240, 200],  sheen: [255, 59, 154],  glow: [38, 240, 200] },
+  FORCEFIELD: { rim: [245, 249, 255], sheen: [142, 164, 255], glow: [75, 95, 217] }
 };
 
 // 8-stop vibrant arcade rainbow wheel for rolling Light Prism Aura (shows ~2 neighboring hues at a time!)

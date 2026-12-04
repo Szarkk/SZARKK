@@ -1399,28 +1399,24 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
     ctx.arc(0, 0, 5, 0, Math.PI * 2);
     ctx.stroke();
   } else if (e.type === 'METAMORPH') {
-    const rimCol = flash ? '#ffffff' : 'rgba(218, 232, 248, 0.85)';
-    const coreGrad = ctx.createLinearGradient(0, -10, 0, 10);
-    coreGrad.addColorStop(0, COLORS.metamorphAuroraCyan);
-    coreGrad.addColorStop(0.5, COLORS.metamorphAuroraBlue);
-    coreGrad.addColorStop(1, COLORS.metamorphAuroraViolet);
-    const coreCol = flash ? '#ffffff' : (e.absorbedColor || coreGrad);
+    const col = flash ? '#ffffff' : COLORS.payloadTeal;
+    const coreCol = flash ? '#ffffff' : (e.absorbedColor || COLORS.payloadMagenta);
     const wingOpen = 2 + Math.sin(time * 3.1 + (e.animPhase || 0)) * 3 + ((e.metamorphLockTelegraph || 0) > 0 ? 3 : 0);
-    ctx.strokeStyle = rimCol;
-    ctx.fillStyle = '#05060b';
-    ctx.shadowColor = COLORS.metamorphAuroraBlue;
-    ctx.shadowBlur = 10;
-    ctx.lineWidth = 1.25;
-    // Central crowned hexagonal pitch-black dreadnought hull with thin cool-white outline
+    ctx.strokeStyle = col;
+    ctx.fillStyle = 'rgba(7, 36, 32, 0.94)';
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 14;
+    ctx.lineWidth = 1.8;
+    // Central crowned hexagonal Signal Teal dreadnought hull
     ctx.beginPath();
     ctx.moveTo(-7, -18); ctx.lineTo(-4, -12); ctx.lineTo(4, -12); ctx.lineTo(7, -18);
     ctx.lineTo(13, -7); ctx.lineTo(11, 10); ctx.lineTo(0, 19); ctx.lineTo(-11, 10); ctx.lineTo(-13, -7);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Brushed gray metal cheek trims
+    // Brushed steel cheek trims
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = '#727e94';
+    ctx.strokeStyle = '#98a4bc';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.moveTo(-9, -6); ctx.lineTo(-9, 7);
@@ -1429,14 +1425,14 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
     // Swept diamond wing-blades
     for (const sx of [-1, 1]) {
       const wx = sx * (14 + wingOpen);
-      ctx.strokeStyle = COLORS.metamorphAuroraBlue;
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = coreCol;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(sx * 9, 0); ctx.lineTo(wx, 0);
       ctx.stroke();
-      ctx.fillStyle = '#05060b';
-      ctx.strokeStyle = rimCol;
-      ctx.lineWidth = 1.2;
+      ctx.fillStyle = 'rgba(7, 36, 32, 0.94)';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(wx - sx * 2, -15);
       ctx.lineTo(wx + sx * 9, 0);
@@ -1446,15 +1442,51 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
       ctx.fill();
       ctx.stroke();
     }
-    // Faceted adaptive Aurora prism eye
+    // Faceted adaptive Glitch Magenta prism eye
     ctx.fillStyle = coreCol;
     ctx.beginPath();
     ctx.moveTo(0, -7); ctx.lineTo(6, 0); ctx.lineTo(0, 7); ctx.lineTo(-6, 0);
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.0;
+    ctx.lineWidth = 1.1;
     ctx.stroke();
+  } else if (e.type === 'SENTRY') {
+    // Alpha Vector Frost Platinum "Bastion Fang" forward-swept twin-boom fighter
+    const col = flash ? '#ffffff' : COLORS.forcefieldIce;
+    const shieldLit = (e.shieldProg === undefined ? 1 : e.shieldProg) > 0.1 && (e.shieldHp === undefined || e.shieldHp > 0);
+    ctx.strokeStyle = col;
+    ctx.fillStyle = 'rgba(22, 30, 62, 0.94)';
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 13;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-8, -16);
+    ctx.lineTo(8, -16);
+    ctx.lineTo(21, -5);
+    ctx.lineTo(19, 13);
+    ctx.lineTo(15, 15);
+    ctx.lineTo(12, 2);
+    ctx.lineTo(6, 7);
+    ctx.lineTo(0, 17);
+    ctx.lineTo(-6, 7);
+    ctx.lineTo(-12, 2);
+    ctx.lineTo(-15, 15);
+    ctx.lineTo(-19, 13);
+    ctx.lineTo(-21, -5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Frost Platinum canopy & twin emitter fork lights
+    ctx.fillStyle = COLORS.forcefieldRose;
+    ctx.fillRect(-5, -2, 10, 3);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-2, -1, 4, 2);
+    if (shieldLit) {
+      ctx.fillStyle = COLORS.forcefieldRose;
+      ctx.fillRect(-18, 12, 3, 3);
+      ctx.fillRect(15, 12, 3, 3);
+    }
   }
 
   // Zero-Day Infected Legacy Gradient Aura + Subtle Glitch Slices
@@ -1525,15 +1557,17 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
         ? COLORS.cyan
         : (e.type === 'METAMORPH'
           ? (e.absorbedColor || COLORS.metamorphGold)
-          : (e.type === 'PULSAR'
-            ? COLORS.yellow
-            : (e.type === 'POLYMORPH'
-              ? miraiPal.hexPoly
-              : (e.type === 'BOTNET'
-                ? miraiPal.hexBot
-                : (e.type === 'ALPHA_CENTOID'
-                  ? COLORS.alphaPink
-                  : (e.type === 'CENTOID' ? COLORS.centoidGreen : COLORS.gold)))))));
+          : (e.type === 'SENTRY'
+            ? COLORS.forcefieldIce
+            : (e.type === 'PULSAR'
+              ? COLORS.yellow
+              : (e.type === 'POLYMORPH'
+                ? miraiPal.hexPoly
+                : (e.type === 'BOTNET'
+                  ? miraiPal.hexBot
+                  : (e.type === 'ALPHA_CENTOID'
+                    ? COLORS.alphaPink
+                    : (e.type === 'CENTOID' ? COLORS.centoidGreen : COLORS.gold))))))));
     ctx.fillRect(bx, by, Math.round(bw * ratio), 3);
     if (isMetamorph && (e.resistedPowerup || e.absorbedType)) {
       const resTag = e.resistedPowerup
@@ -1602,6 +1636,7 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
   const isPlasma = type === 'PLASMA';
   const isPayload = type === 'PAYLOAD';
   const isBeacon = type === 'BEACON';
+  const isForcefield = type === 'FORCEFIELD';
   const mainCol = isCyan
     ? COLORS.cyan
     : (isPurple
@@ -1613,8 +1648,10 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
           : (isPayload
             ? COLORS.payloadMagenta
             : (isBeacon
-              ? '#dce6f7'
-              : (isClone ? COLORS.cloneBlue : COLORS.nullRed))))));
+              ? COLORS.payloadTeal
+              : (isForcefield
+                ? '#9AB0FF'
+                : (isClone ? COLORS.cloneBlue : COLORS.nullRed)))))));
   const glowCol = isCyan
     ? '#9efcff'
     : (isPurple
@@ -1626,8 +1663,10 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
           : (isPayload
             ? COLORS.payloadTeal
             : (isBeacon
-              ? '#727e94'
-              : (isClone ? COLORS.clonePurple : '#ff8ca0'))))));
+              ? COLORS.payloadMagenta
+              : (isForcefield
+                ? '#F5F9FF'
+                : (isClone ? COLORS.clonePurple : '#ff8ca0')))))));
   const fillCol = isCyan
     ? '#041d2e'
     : (isPurple
@@ -1639,8 +1678,10 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
           : (isPayload
             ? '#1d071b'
             : (isBeacon
-              ? '#05060b'
-              : (isClone ? '#0b0c2e' : '#26040b'))))));
+              ? '#072420'
+              : (isForcefield
+                ? '#0C112E'
+                : (isClone ? '#0b0c2e' : '#26040b')))))));
   const px = crisp ? Math.max(1, Math.round(scale)) : (2.6 * scale);
   const half = 4.5 * px;
   const pulse = 0.8 + Math.sin(time * 7) * 0.2;
@@ -1742,17 +1783,34 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(-px * 1.5, -px * 0.5, px * 3, px);
   } else if (isBeacon) {
-    // Beacon 3 — Monolith Diamond Emblem (Palette A Aurora Cyan -> Electric Blue -> Violet + white core!)
-    ctx.fillStyle = COLORS.metamorphAuroraCyan;
+    // Beacon 3 — Monolith Diamond Emblem (Flipped Solo Polymorph: Signal Teal frame/tips + Glitch Magenta diamond core!)
+    ctx.fillStyle = COLORS.payloadTeal;
     ctx.fillRect(-px * 0.5, -px * 2.5, px, px);
-    ctx.fillRect(-px * 1.5, -px * 1.5, px * 3, px);
-    ctx.fillStyle = COLORS.metamorphAuroraBlue;
-    ctx.fillRect(-px * 2.5, -px * 0.5, px * 5, px);
-    ctx.fillStyle = COLORS.metamorphAuroraViolet;
-    ctx.fillRect(-px * 1.5, px * 0.5, px * 3, px);
     ctx.fillRect(-px * 0.5, px * 1.5, px, px);
+    ctx.fillRect(-px * 2.5, -px * 0.5, px, px);
+    ctx.fillRect(px * 1.5, -px * 0.5, px, px);
+    ctx.fillStyle = COLORS.payloadMagenta;
+    ctx.fillRect(-px * 1.5, -px * 1.5, px * 3, px * 3);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(-px * 0.5, -px * 0.5, px, px);
+  } else if (isForcefield) {
+    // Capsule B — Curved 3-Panel Aegis Dome protecting mini ship core (Frost Platinum!)
+    const dot = (gx, gy, col) => {
+      ctx.fillStyle = col;
+      ctx.fillRect((gx - 0.5) * px, (gy - 0.5) * px, px, px);
+    };
+    const W = '#F5F9FF';
+    const B = '#8EA4FF';
+    const D = '#4B5FD9';
+    const R = '#FF6488';
+    // Front white bulkhead panel (top arc)
+    dot(-1, -2, W); dot(0, -2, W); dot(1, -2, W);
+    // Left & right canted periwinkle flank panels
+    dot(-2, -1, B); dot(-2, 0, B); dot(-2, 1, D);
+    dot(2, -1, B);  dot(2, 0, B);  dot(2, 1, D);
+    // Mini protected ship core centered inside dome
+    dot(0, 0, W);
+    dot(0, 1, R);
   } else {
     // Continuous Vertical Laser Beam Pixel Icon
     if (crisp) {

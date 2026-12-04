@@ -52,7 +52,9 @@ import {
   drawPlasmaAimGuide,
   drawPlasmaArenaBorder,
   drawPlasmaShieldBubble,
+  drawPlayerForcefield,
   drawPulseBeaconFx,
+  drawSentryByteShield,
   renderPixelExplosions,
   renderPowerupPickupFx
 } from './renderers/saturn_fx.js';
@@ -587,7 +589,9 @@ export function renderFrame(game) {
               ? COLORS.payloadMagenta
               : (cap.type === 'BEACON'
                 ? COLORS.beaconEmerald
-                : (cap.type === 'CLONE' ? COLORS.clonePurple : COLORS.nullRed))))));
+                : (cap.type === 'FORCEFIELD'
+                  ? COLORS.forcefieldIce
+                  : (cap.type === 'CLONE' ? COLORS.clonePurple : COLORS.nullRed)))))));
     const r = 17 + Math.sin(game.clock * 6) * 2;
     const arm = 5;
     ctx.save();
@@ -752,10 +756,10 @@ export function renderFrame(game) {
     }
   }
 
-  // 5c2) Metamorph Brief Lock-On Targeting Sightline & Diamond Reticle (0.28s before firing 690 px/s seeker lance!)
+  // 5c2) Metamorph Brief Sniper Targeting Sightline & Diamond Reticle (0.24s before firing straight 828 px/s sniper lance!)
   for (const e of game.enemies) {
     if (e.type !== 'METAMORPH' || (e.metamorphLockTelegraph || 0) <= 0) continue;
-    const prog = 1 - clamp(e.metamorphLockTelegraph / 0.28, 0, 1);
+    const prog = 1 - clamp(e.metamorphLockTelegraph / Math.max(0.05, e.metamorphLockMax || 0.24), 0, 1);
     const lx = e.metamorphLockX ?? (game.player ? game.player.x : LOGICAL_W * 0.5);
     const ly = e.metamorphLockY ?? (game.player ? game.player.y : LOGICAL_H - 60);
     const col = e.absorbedColor || COLORS.metamorphGold;
@@ -834,6 +838,13 @@ export function renderFrame(game) {
     drawEnemySprite(ctx, head, enemyAnimTime, null, game.enemySkin);
     if ((head.fireDisabledTimer || 0) > 0) {
       drawEnemyFireDisabledSparks(ctx, head, game.clock, isPixelEnemyFx, 'front');
+    }
+  }
+
+  // 5e) Sector 06 Sentry Curved 3-Panel ByteShields (rendered cleanly in front of Sentries!)
+  for (const e of game.enemies) {
+    if (e.type === 'SENTRY' && (e.shieldProg || 0) > 0.02 && (e.shieldHp || 0) > 0) {
+      drawSentryByteShield(ctx, e, enemyAnimTime, isPixelEnemyFx);
     }
   }
 
@@ -1130,6 +1141,11 @@ export function renderFrame(game) {
     // Pulse Beacon 1..3 HP Segmented Emerald-White Tactical Shield Aura!
     if ((game.player.beaconShield || 0) > 0) {
       drawBeaconShieldAura(ctx, game.player, game.clock, isPixelPlayerFx);
+    }
+
+    // Forcefield 10-HP 3-Panel Hard-Light Aegis (auto-materializes when idle, dematerializes before firing!)
+    if (game.forcefieldState && (game.forcefieldState.prog || 0) > 0.02 && (game.forcefieldState.hp || 0) > 0) {
+      drawPlayerForcefield(ctx, game.player, game.forcefieldState, game.clock, isPixelPlayerFx);
     }
 
     // Pulse Beacon on-field prompts when READY or AIMING!
@@ -1761,9 +1777,9 @@ export function renderFrame(game) {
     }
     ctx.save();
     if (eb.metamorphLock) {
-      // Alpha Vector Metamorph Lock-On Seeker Lance (Palette A Obsidian Aurora)
+      // Alpha Vector Metamorph Lock-On Seeker Lance (Flipped Solo Polymorph: Signal Teal + Glitch Magenta)
       if (eb.trail && eb.trail.length > 1) {
-        ctx.strokeStyle = COLORS.metamorphAuroraBlue;
+        ctx.strokeStyle = COLORS.payloadTeal;
         ctx.globalAlpha = 0.52;
         ctx.lineWidth = 2.2;
         ctx.beginPath();
@@ -1775,17 +1791,17 @@ export function renderFrame(game) {
       const ang = Math.atan2(eb.vy || 1, eb.vx || 0) - Math.PI * 0.5;
       ctx.translate(eb.x, eb.y);
       ctx.rotate(ang);
-      ctx.fillStyle = '#05060b';
-      ctx.strokeStyle = 'rgba(218, 232, 248, 0.85)';
-      ctx.shadowColor = COLORS.metamorphAuroraBlue;
-      ctx.shadowBlur = 10;
-      ctx.lineWidth = 1.25;
+      ctx.fillStyle = '#072420';
+      ctx.strokeStyle = COLORS.payloadTeal;
+      ctx.shadowColor = COLORS.payloadTeal;
+      ctx.shadowBlur = 11;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(0, 11); ctx.lineTo(5, -3); ctx.lineTo(0, -8); ctx.lineTo(-5, -3);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = COLORS.metamorphAuroraCyan;
+      ctx.fillStyle = COLORS.payloadMagenta;
       ctx.fillRect(-1.5, -4, 3, 10);
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(-0.7, -3, 1.4, 9);

@@ -43,6 +43,7 @@ export const SANDBOX_ENEMIES = [
   { id: 'FLUX_ENFORCER', label: 'ELITE FLUX', cls: 'sbx-c-cyan' },
   { id: 'NULL_ENFORCER', label: 'ELITE NULL', cls: 'sbx-c-red' },
   { id: 'POLYMORPH', label: 'POLYMORPH', cls: 'sbx-c-payload' },
+  { id: 'SENTRY', label: 'SENTRY', cls: 'sbx-c-sentry' },
   { id: 'ALPHA_CENTOID', label: 'SUPER CENTOID', cls: 'sbx-c-pink' },
   { id: 'PULSAR', label: 'PULSAR', cls: 'sbx-c-yellow' },
   { id: 'MASTER_FLUX_ENFORCER', label: 'MASTER FLUX', cls: 'sbx-c-cyan' },
@@ -61,6 +62,7 @@ export const SANDBOX_CAPSULES = [
   { id: 'CLONE', label: 'CLONES', cls: 'sbx-c-clone' },
   { id: 'PLASMA', label: 'PLASMA', cls: 'sbx-c-plasma' },
   { id: 'PAYLOAD', label: 'ZERO-DAY', cls: 'sbx-c-payload' },
+  { id: 'FORCEFIELD', label: 'FORCEFIELD', cls: 'sbx-c-forcefield' },
   { id: 'BEACON', label: 'BEACON', cls: 'sbx-c-beacon' }
 ];
 
@@ -151,6 +153,7 @@ export function clearSandboxArena(game, keepCapsules = false) {
   if (hasPowerup(game, 'BEACON')) removePowerupSlot(game, 'BEACON', true);
   if (game.player) {
     game.player.beaconShield = 0;
+    game.player.beaconShieldTimer = 0;
     game.player.beaconShieldIframes = 0;
     game.player.beaconShieldFlash = 0;
   }
@@ -619,7 +622,9 @@ export function syncSandboxUI(game) {
     } else if (game.lives >= 5 && !game.player.dual) {
       btnGainLife.textContent = '+1 LIFE -> DUAL!';
     } else if (game.lives >= 5 && game.player.dual) {
-      btnGainLife.textContent = '+1 LIFE -> PRISM!';
+      btnGainLife.textContent = game.prismShieldUsedThisMatch
+        ? '+1 LIFE -> READY (PRISM USED)'
+        : '+1 LIFE -> PRISM!';
     } else {
       btnGainLife.textContent = `+1 LIFE (${game.lives}/5)`;
     }

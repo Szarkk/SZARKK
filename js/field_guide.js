@@ -10,6 +10,8 @@ import {
   BEACON_PULSE_DMG,
   BEACON_PULSE_INTERVAL,
   BEACON_SHIELD_MAX_HP,
+  BEACON_SHIELD_POST_DUR,
+  BEACON_SHIELD_PULSE_STRIDE,
   CENTOID_MAX_SPLITS,
   CHALLENGE_CENTOID_TIME_LIMIT,
   CHALLENGE_ELITE_START,
@@ -20,6 +22,7 @@ import {
   ELITE_ABDUCTION_CHANCE,
   FLOATING_CAPSULE_CHANCE,
   FLUX_THREAD_BULLET_SLOW,
+  FORCEFIELD_MAX_HP,
   HARD_FIELD_DEBUFF_CHANCE,
   HARD_FIELD_DEBUFF_DUR,
   HARD_MODE_CHALLENGE_OFFSET,
@@ -37,6 +40,12 @@ import {
   NULL_FIELD_DMG_MULT,
   NULL_THREAD_HITS,
   PRISM_SHIELD_HP,
+  SENTRY_BURST_COUNT,
+  SENTRY_BURST_INTERVAL,
+  SENTRY_FIRE_CHECK_INTERVAL,
+  SENTRY_HP,
+  SENTRY_SHIELD_HP,
+  SENTRY_START_SECTOR,
   STANDARD_WAVES_PER_SECTOR,
   TRACTOR_POST_CHALLENGE_CHANCE,
   ZERO_DAY_BONUS_DMG_MULT,
@@ -128,12 +137,22 @@ export const FIELD_GUIDE_ENTRIES = [
   },
   {
     section: 'rules',
+    name: 'SENTRY BYTESHIELD & FORCEFIELD',
+    tag: `${sec(SENTRY_START_SECTOR)}+ • ${SENTRY_SHIELD_HP} HP / ${FORCEFIELD_MAX_HP} HP`,
+    accent: 'cyan',
+    lines: [
+      `Sentries (${SENTRY_HP} HP hull) guard the front/middle lines behind a curved ${SENTRY_SHIELD_HP}-HP ByteShield (2x slower while shielded). ByteShields stop Continuous Laser piercing, halt Arc Waves, cannot be chained by Chain Lightning, and bounce Plasma Rings off—wait for their ${SENTRY_FIRE_CHECK_INTERVAL}s / 50% dematerialize window (${SENTRY_BURST_COUNT} shots @ ${SENTRY_BURST_INTERVAL}s) to hit the exposed hull!`,
+      `Forcefield Capsules (${FORCEFIELD_MAX_HP} HP, Sentry drop & Light Prism pool) automatically materialize a 3-Panel barrier around Aurex whenever you stop shooting, and quickly dematerialize first before your weapons fire.`
+    ]
+  },
+  {
+    section: 'rules',
     name: 'PULSE BEACON DEPLOYMENT',
-    tag: `${BEACON_DURATION}s • ${BEACON_SHIELD_MAX_HP} HP SHIELD`,
+    tag: `${BEACON_DURATION}s • ${BEACON_SHIELD_POST_DUR}s POST SHIELD`,
     accent: 'emerald',
     lines: [
       `Press Fire once to launch the oscillating Beacon Orb sweeping up & down relative to your ship; move freely to aim and press Fire again to anchor it for ${BEACON_DURATION}s.`,
-      `Pulses every ${BEACON_PULSE_INTERVAL}s: deals ${BEACON_PULSE_DMG} damage to enemies in range OR grants you +1 HP Beacon Shield per pulse (max ${BEACON_SHIELD_MAX_HP} HP) while standing inside.`
+      `Pulses every ${BEACON_PULSE_INTERVAL}s for ${BEACON_PULSE_DMG} damage to enemies in range; grants +1 HP Beacon Shield (max ${BEACON_SHIELD_MAX_HP} HP) on the 1st pulse and once every ${BEACON_SHIELD_PULSE_STRIDE} pulses thereafter. Once the Beacon disappears, your active Pulse Shield lasts for ${BEACON_SHIELD_POST_DUR}s.`
     ]
   },
   {
@@ -143,7 +162,7 @@ export const FIELD_GUIDE_ENTRIES = [
     accent: 'gold',
     lines: [
       `At ${METAMORPH_ADAPT_HP} HP, Metamorph permanently gains 75% resistance against whichever power-up dealt the most damage to it—switch weapons to break through!`,
-      `At ${METAMORPH_ABSORB_HP} HP, it absorbs a random Elite or Master tier enemy's movement & attacks (Centoids copy movement without splitting) and regenerates ${METAMORPH_REGEN_TOTAL} HP (+1 HP every ${METAMORPH_REGEN_INTERVAL}s).`
+      `At ${METAMORPH_ABSORB_HP} HP, it absorbs a random Elite or Master tier enemy's movement & attacks (Centoids copy movement without splitting; Mirai Legion spawns a random Mirai Formation with Botnets and disables its sniper) and regenerates ${METAMORPH_REGEN_TOTAL} HP (+1 HP every ${METAMORPH_REGEN_INTERVAL}s).`
     ]
   },
   {
@@ -173,7 +192,7 @@ export const FIELD_GUIDE_ENTRIES = [
     accent: 'amber',
     lines: [
       `V1 Enforcers, Elites (${pct(ELITE_ABDUCTION_CHANCE)}/wave), and Masters (${pct(MASTER_ABDUCTION_CHANCE)}/wave) can abduct your fighter with a Tractor Beam.`,
-      `Rescue your captured ship—or earn a 1UP at full 5 lives—for Dual Fighter! Earning a 1UP at 5 lives while Dual wraps EACH fighter in an independent ${PRISM_SHIELD_HP}-HP Light Prism Aura Shield.`
+      `Rescue your captured ship—or earn a 1UP at full 5 lives—for Dual Fighter! Once per match, earning a 1UP at 5 lives while Dual wraps EACH fighter in an independent ${PRISM_SHIELD_HP}-HP Light Prism Aura Shield.`
     ]
   },
 

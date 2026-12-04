@@ -44,11 +44,15 @@ import {
   METAMORPH_ABSORB_HP,
   METAMORPH_ADAPT_HP,
   METAMORPH_BULLET_SPEED,
-  METAMORPH_FIRE_INTERVAL,
+  METAMORPH_FIRE_MAX_INTERVAL,
+  METAMORPH_FIRE_MIN_INTERVAL,
   METAMORPH_HP,
   METAMORPH_REGEN_INTERVAL,
   METAMORPH_REGEN_TOTAL,
   METAMORPH_RESIST_MULT,
+  METAMORPH_SNIPER_HOMING_DUR,
+  METAMORPH_SNIPER_TELEGRAPH,
+  METAMORPH_SNIPER_TURN_RATE,
   METAMORPH_START_SECTOR,
   MIRAI_LEGION_START_SECTOR,
   MIRAI_PALETTES,
@@ -62,6 +66,16 @@ import {
   PULSAR_FIRE_INTERVAL,
   PULSAR_HP,
   PULSAR_START_SECTOR,
+  SENTRY_BURST_COUNT,
+  SENTRY_BURST_INTERVAL,
+  SENTRY_FIRE_CHANCE,
+  SENTRY_FIRE_CHECK_INTERVAL,
+  SENTRY_HP,
+  SENTRY_SHIELD_DEMAT_DUR,
+  SENTRY_SHIELD_HALF_W,
+  SENTRY_SHIELD_HP,
+  SENTRY_SHIELD_MAT_DUR,
+  SENTRY_START_SECTOR,
   STANDARD_WAVES_PER_SECTOR,
   TRACTOR_INITIAL_DELAY,
   TRACTOR_INTERVAL,
@@ -100,6 +114,7 @@ import {
   updatePulsarAttacks
 } from './special_enemies.js';
 import {
+  attachMiraiLegionToMetamorph,
   handleMiraiEnemyDestroyed,
   isEnemyInfected,
   releaseSoloPolymorphBotnets,
@@ -412,7 +427,7 @@ export function beginSector(game, num) {
           : (effSec === 4
             ? 'CENTOIDS & PURPLE ARC WAVE ONLINE'
             : (effSec === MASTER_START_SECTOR
-              ? 'WARNING: MASTER ENFORCERS ONLINE'
+              ? 'MASTERS, SENTRIES & FORCEFIELD ONLINE'
               : (effSec === PULSAR_START_SECTOR
                 ? 'PULSARS, SUPER CENTOIDS & NEW CAPSULES ONLINE'
                 : (effSec === CENTOPHAGE_START_SECTOR
@@ -1368,6 +1383,42 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
     slots = applyCostBasedSwaps(slots, sec, !!game.hardMode);
   }
 
+  // Sector 06+ / Hard Mode Vanguard Positioning for SENTRY:
+  // Sentries protect the Nexus fleet from the front or middle lines (never back-row rowIdx === 0!).
+  const secForSentry = game.hardMode ? Math.max(sec, HARD_MODE_MAX_UNLOCK_SECTOR) : sec;
+  for (const s of slots) {
+    if (s.type === 'SENTRY' && (s.rowIdx === 0 || s.homeY < 168)) {
+      s.rowIdx = 2;
+      s.homeY = clamp(s.homeY + 116, 198, 268);
+    }
+  }
+  if (secForSentry >= SENTRY_START_SECTOR && !opts.skipSwaps) {
+    const existingSentries = slots.filter(s => s.type === 'SENTRY').length;
+    const targetSentries = (fullFormation || waveNum >= 2) ? 2 : 1;
+    const needSentries = Math.max(0, targetSentries - existingSentries);
+    if (needSentries > 0) {
+      // Pick front/middle-line Normal slots (rowIdx >= 2, spaced nicely near center/flanks)
+      const candidates = slots
+        .map((s, idx) => ({ s, idx }))
+        .filter(({ s }) => (s.type === 'INTERCEPTOR' || s.type === 'DRONE') && s.rowIdx >= 2 && s.homeY >= 186);
+      if (candidates.length > 0) {
+        const cx = LOGICAL_W * 0.5;
+        candidates.sort((a, b) => Math.abs(a.s.homeX - cx) - Math.abs(b.s.homeX - cx));
+        const picked = [];
+        for (const c of candidates) {
+          if (picked.length >= needSentries) break;
+          if (picked.every(p => Math.abs(p.s.homeX - c.s.homeX) >= 92)) {
+            picked.push(c);
+          }
+        }
+        if (picked.length === 0) picked.push(candidates[0]);
+        for (const p of picked) {
+          p.s.type = 'SENTRY';
+        }
+      }
+    }
+  }
+
   // Extract any Centoid / Super Centoid / Centophage created by cost swaps into centoidSpawns
   const regularSlots = [];
   for (const s of slots) {
@@ -2080,72 +2131,79 @@ export function spawnEnemyFromItem(game, item) {
 
   const isEnforcer = item.type.endsWith('_ENFORCER');
   const isPulsar = item.type === 'PULSAR';
+  const isSentry = item.type === 'SENTRY';
   const isBotnet = item.type === 'BOTNET';
   const isPolymorph = item.type === 'POLYMORPH';
   const isMetamorph = item.type === 'METAMORPH';
   const isMaster = item.type === 'MASTER_FLUX_ENFORCER' || item.type === 'MASTER_NULL_ENFORCER' || isMetamorph;
-  const isElite = isMaster || item.type === 'FLUX_ENFORCER' || item.type === 'NULL_ENFORCER' || isPulsar || isPolymorph;
+  const isElite = isMaster || item.type === 'FLUX_ENFORCER' || item.type === 'NULL_ENFORCER' || isPulsar || isPolymorph || isSentry;
   const isChallengeElite = !!item.challengeElite;
   const isChallengeExtra = !!item.challengeExtra;
   const isChallengeGuard = !!item.challengeGuard;
 
-  // Metamorph = 36 HP; Master Enforcer = 18 HP; Elite / Pulsar / Solo Polymorph = 6 HP; Botnet = 3 HP; V1 = 3 HP
+  // Metamorph = 36 HP; Master Enforcer = 18 HP; Elite / Pulsar / Solo Polymorph = 6 HP; Sentry = 4 HP (+20 HP ByteShield); Botnet = 3 HP; V1 = 3 HP
   const maxHp = isMetamorph
     ? METAMORPH_HP
     : (isMaster
       ? MASTER_ENFORCER_HP
-      : (isBotnet
-        ? BOTNET_HP
-        : (isPolymorph
-          ? POLYMORPH_HP
-          : (isPulsar
-            ? PULSAR_HP
-            : (isChallengeElite
-              ? ELITE_ENFORCER_HP * 2
-              : (isChallengeGuard
-                ? (item.type === 'INTERCEPTOR' ? 2 : 1)
-                : (isChallengeExtra
-                  ? (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1))
-                  : (item.challenge
-                    ? 1
-                    : (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1))))))))));
+      : (isSentry
+        ? SENTRY_HP
+        : (isBotnet
+          ? BOTNET_HP
+          : (isPolymorph
+            ? POLYMORPH_HP
+            : (isPulsar
+              ? PULSAR_HP
+              : (isChallengeElite
+                ? ELITE_ENFORCER_HP * 2
+                : (isChallengeGuard
+                  ? (item.type === 'INTERCEPTOR' ? 2 : 1)
+                  : (isChallengeExtra
+                    ? (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1))
+                    : (item.challenge
+                      ? 1
+                      : (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1)))))))))));
 
   const ptsForm = isMetamorph
     ? 1600
     : (isMaster
       ? (isChallengeElite ? 2500 : (item.type === 'MASTER_NULL_ENFORCER' ? 850 : 750))
-      : (isPolymorph
+      : (isSentry
         ? 420
-        : (isBotnet
-          ? 90
-          : (isPulsar
-            ? 380
-            : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
-              ? (isElite ? 900 : (isEnforcer ? 350 : 200))
-              : (item.challenge ? 100 : (
-                item.type === 'NULL_ENFORCER' ? 400 :
-                item.type === 'FLUX_ENFORCER' ? 350 :
-                item.type === 'V1_ENFORCER' ? 150 :
-                item.type === 'INTERCEPTOR' ? 80 : 50
-              )))))))));
+        : (isPolymorph
+          ? 420
+          : (isBotnet
+            ? 90
+            : (isPulsar
+              ? 380
+              : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
+                ? (isElite ? 900 : (isEnforcer ? 350 : 200))
+                : (item.challenge ? 100 : (
+                  item.type === 'NULL_ENFORCER' ? 400 :
+                  item.type === 'FLUX_ENFORCER' ? 350 :
+                  item.type === 'V1_ENFORCER' ? 150 :
+                  item.type === 'INTERCEPTOR' ? 80 : 50
+                ))))))))));
   const ptsDive = isMetamorph
     ? 2600
     : (isMaster
       ? (isChallengeElite ? 2500 : (item.type === 'MASTER_NULL_ENFORCER' ? 2000 : 1800))
-      : (isPolymorph
+      : (isSentry
         ? 900
-        : (isBotnet
-          ? 180
-          : (isPulsar
-            ? 950
-            : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
-              ? ptsForm
-              : (item.challenge ? 100 : (
-                item.type === 'NULL_ENFORCER' ? 1000 :
-                item.type === 'FLUX_ENFORCER' ? 900 :
-                item.type === 'V1_ENFORCER' ? 400 :
-                item.type === 'INTERCEPTOR' ? 160 : 100
-              )))))))));
+        : (isPolymorph
+          ? 900
+          : (isBotnet
+            ? 180
+            : (isPulsar
+              ? 950
+              : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
+                ? ptsForm
+                : (item.challenge ? 100 : (
+                  item.type === 'NULL_ENFORCER' ? 1000 :
+                  item.type === 'FLUX_ENFORCER' ? 900 :
+                  item.type === 'V1_ENFORCER' ? 400 :
+                  item.type === 'INTERCEPTOR' ? 160 : 100
+                ))))))))));
 
   const startX = item.instant
     ? item.homeX
@@ -2260,8 +2318,16 @@ export function spawnEnemyFromItem(game, item) {
       : 0,
     infectedTimer: 0,
     infectedFireCooldown: 0,
-    metamorphShotTimer: isMetamorph ? METAMORPH_FIRE_INTERVAL * 0.72 : 0,
+    metamorphShotTimer: isMetamorph
+      ? Math.max(
+        0.05,
+        METAMORPH_FIRE_MIN_INTERVAL +
+          Math.random() * (METAMORPH_FIRE_MAX_INTERVAL - METAMORPH_FIRE_MIN_INTERVAL) -
+          METAMORPH_SNIPER_TELEGRAPH
+      )
+      : 0,
     metamorphLockTelegraph: 0,
+    metamorphLockMax: METAMORPH_SNIPER_TELEGRAPH,
     metamorphLockX: startX,
     metamorphLockY: LOGICAL_H - 64,
     dmgBySource: isMetamorph ? {} : null,
@@ -2273,6 +2339,16 @@ export function spawnEnemyFromItem(game, item) {
     regenRemaining: 0,
     regenTickTimer: 0,
     resistPopupCooldown: 0,
+    shieldHp: isSentry ? SENTRY_SHIELD_HP : 0,
+    shieldMaxHp: isSentry ? SENTRY_SHIELD_HP : 0,
+    shieldState: isSentry ? (item.instant ? 'ACTIVE' : 'NONE') : 'NONE',
+    shieldProg: isSentry ? (item.instant ? 1 : 0) : 0,
+    shieldFlash: 0,
+    sentryFireCheckTimer: isSentry ? SENTRY_FIRE_CHECK_INTERVAL : 0,
+    sentryBurstLeft: 0,
+    sentryBurstTimer: 0,
+    sentryMuzzleFlash: 0,
+    sentrySwayClock: isSentry ? (game.formationClock || 0) : 0,
     extraPattern: item.extraPattern || null,
     extraData: item.extraData ? { ...item.extraData } : null
   });
@@ -2332,9 +2408,11 @@ export function spawnDirectEnemy(game, type, x, y) {
   });
   const col = type === 'METAMORPH'
     ? COLORS.metamorphGold
-    : (type === 'POLYMORPH'
-      ? MIRAI_PALETTES.SOLO.hexPoly
-      : (type === 'BOTNET' ? MIRAI_PALETTES.SOLO.hexBot : COLORS.cyan));
+    : (type === 'SENTRY'
+      ? COLORS.forcefieldIce
+      : (type === 'POLYMORPH'
+        ? MIRAI_PALETTES.SOLO.hexPoly
+        : (type === 'BOTNET' ? MIRAI_PALETTES.SOLO.hexBot : COLORS.cyan)));
   game.spawnDeleteBurst(cx, cy, col, 10, 95);
 }
 
@@ -2605,6 +2683,7 @@ export function launchFormationDiver(game) {
       (e.diveReadyTimer || 0) <= 0 &&
       e.type !== 'BOTNET' &&
       e.type !== 'POLYMORPH' &&
+      !(e.type === 'SENTRY' && (e.shieldHp || 0) > 0) &&
       !(e.type === 'METAMORPH' && (
         !e.absorbedType ||
         e.absorbedType === 'POLYMORPH' ||
@@ -3217,16 +3296,25 @@ function triggerMetamorphAbsorbAndRegen(game, e) {
       swoopDur: 0
     };
   } else if (chosen.type === 'MIRAI_LEGION') {
-    e.state = 'METAMORPH_LEGION';
-    e.infectDelayTimer = 0.85;
-    e.botnetFireTimer = 1.05;
-    e.botnetLaunchCursor = 0;
-    e.absorbedState = {
-      baseX: clamp(e.x, 108, LOGICAL_W - 108),
-      baseY: clamp(e.y, 102, 230),
-      swayClock: 0,
-      swayDir: Math.random() < 0.5 ? 1 : -1
-    };
+    const legInfo = attachMiraiLegionToMetamorph(game, e);
+    e.metamorphLockTelegraph = 0;
+    if (legInfo) {
+      e.absorbedColor = legInfo.pal.hexPoly;
+      e.absorbedLabel = `MIRAI ${legInfo.arch}`;
+      e.absorbedState = {
+        isLegionCopy: true,
+        arch: legInfo.arch,
+        pattern: legInfo.pattern
+      };
+    } else {
+      e.state = 'METAMORPH_LEGION';
+      e.absorbedState = {
+        baseX: clamp(e.x, 108, LOGICAL_W - 108),
+        baseY: clamp(e.y, 102, 230),
+        swayClock: 0,
+        swayDir: Math.random() < 0.5 ? 1 : -1
+      };
+    }
   } else if (chosen.type === 'POLYMORPH') {
     e.infectDelayTimer = 0.85;
     e.botnetFireTimer = POLYMORPH_BOTNET_FIRE_INTERVAL;
@@ -3245,12 +3333,71 @@ function triggerMetamorphAbsorbAndRegen(game, e) {
     };
   }
 
+  const popupColor = e.absorbedColor || chosen.color;
+  const popupLabel = e.absorbedLabel || chosen.label;
   game.synth.playMetamorphAbsorb();
   game.shake = Math.max(game.shake, 0.24);
-  game.spawnDeleteBurst(e.x, e.y, chosen.color, 22, 195);
+  game.spawnDeleteBurst(e.x, e.y, popupColor, 22, 195);
   game.spawnDeleteBurst(e.x, e.y, COLORS.metamorphGold, 12, 145);
-  game.spawnPopup(e.x, Math.max(48, e.y - 42), `ABSORBED ${chosen.label}!`, chosen.color, 1.65);
+  game.spawnPopup(e.x, Math.max(48, e.y - 42), `ABSORBED ${popupLabel}!`, popupColor, 1.65);
   game.spawnPopup(e.x, Math.max(64, e.y - 24), `+${METAMORPH_REGEN_TOTAL} HP REGEN!`, COLORS.emerald, 1.45);
+}
+
+export function isSentryByteShieldActive(e) {
+  return !!(e && e.type === 'SENTRY' && (e.shieldHp || 0) > 0 && (e.shieldProg || 0) >= 0.35);
+}
+
+export function getSentryByteShieldY(e, x) {
+  const u = clamp((x - e.x) / SENTRY_SHIELD_HALF_W, -1, 1);
+  return e.y + 23 + (1 - u * u) * 9;
+}
+
+export function getSentryByteShieldNormal(e, x) {
+  const dx = clamp(x - e.x, -SENTRY_SHIELD_HALF_W, SENTRY_SHIELD_HALF_W);
+  const nxRaw = (18 * dx) / (SENTRY_SHIELD_HALF_W * SENTRY_SHIELD_HALF_W);
+  const nyRaw = 1;
+  const len = Math.hypot(nxRaw, nyRaw) || 1;
+  return { nx: nxRaw / len, ny: nyRaw / len };
+}
+
+export function hitTestSentryByteShield(game, x, y, radius = 0) {
+  let closest = null;
+  let closestY = -Infinity;
+  for (const e of game.enemies) {
+    if (!isSentryByteShieldActive(e)) continue;
+    const halfW = SENTRY_SHIELD_HALF_W * clamp(e.shieldProg || 0, 0, 1);
+    if (Math.abs(x - e.x) > halfW + radius) continue;
+    const arcY = getSentryByteShieldY(e, x);
+    if (y + radius >= arcY - 12 && y - radius <= arcY + 5) {
+      if (arcY > closestY) {
+        closestY = arcY;
+        closest = e;
+      }
+    }
+  }
+  return closest;
+}
+
+export function damageSentryByteShield(game, e, dmg, hitX, hitY, quiet = false) {
+  if (!e || e.type !== 'SENTRY' || (e.shieldHp || 0) <= 0) return false;
+  e.shieldHp = Math.max(0, e.shieldHp - dmg);
+  e.shieldFlash = 0.14;
+  if (e.shieldHp <= 0.001) {
+    e.shieldHp = 0;
+    e.shieldProg = 0;
+    e.shieldState = 'BROKEN';
+    game.shake = Math.max(game.shake, 0.16);
+    game.spawnDeleteBurst(e.x, e.y + 26, COLORS.forcefieldIce, 18, 175);
+    game.spawnDeleteBurst(e.x, e.y + 26, COLORS.forcefieldBright, 10, 140);
+    if (game.synth && game.synth.playByteShieldBreak) game.synth.playByteShieldBreak();
+    else game.synth.playThreadShatter();
+    game.spawnPopup(e.x, e.y + 10, 'BYTESHIELD SHATTERED!', COLORS.forcefieldIce, 1.2);
+  } else if (!quiet) {
+    if (game.synth && game.synth.playByteShieldHit) game.synth.playByteShieldHit();
+    else game.synth.playArmorPing();
+    game.spawnDeleteBurst(hitX, hitY, COLORS.forcefieldIce, 5, 95);
+  }
+  return true;
 }
 
 export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white, quiet = false, opts = null) {
@@ -3421,7 +3568,9 @@ export function destroyEnemy(game, idx, scored = true, opts = null) {
     : (e.miraiArchetype === 'DEFENSE' ? MIRAI_PALETTES.DEFENSE : MIRAI_PALETTES.SOLO);
   const col = (e.type === 'NULL_ENFORCER' || e.type === 'MASTER_NULL_ENFORCER') ? COLORS.nullRed
     : ((e.type === 'FLUX_ENFORCER' || e.type === 'MASTER_FLUX_ENFORCER') ? COLORS.cyan
-      : (e.type === 'METAMORPH'
+      : (e.type === 'SENTRY'
+        ? COLORS.forcefieldIce
+        : (e.type === 'METAMORPH'
         ? (e.absorbedColor || COLORS.metamorphGold)
         : (e.type === 'PULSAR'
           ? COLORS.yellow
@@ -3431,7 +3580,7 @@ export function destroyEnemy(game, idx, scored = true, opts = null) {
               ? miraiPal.hexBot
               : (e.type === 'V1_ENFORCER'
                 ? (e.v1Synergy === 'FLUX' ? COLORS.cyan : (e.v1Synergy === 'NULL' ? COLORS.nullRed : COLORS.v1Orange))
-                : (e.type === 'INTERCEPTOR' ? COLORS.gold : COLORS.cyan)))))));
+                : (e.type === 'INTERCEPTOR' ? COLORS.gold : COLORS.cyan))))))));
 
   game.spawnDeleteBurst(e.x, e.y, col, e.isMaster ? 38 : (e.isElite ? 28 : 16), e.isMaster ? 250 : (e.isElite ? 220 : 165));
   game.synth.playDeleteBurst(e.isElite || e.isEnforcer);
@@ -3481,9 +3630,9 @@ export function destroyEnemy(game, idx, scored = true, opts = null) {
   handleMiraiEnemyDestroyed(game, e, !(opts && opts.chainKilled), destroyEnemy);
 }
 
-function getFormationTarget(game, e) {
+function getFormationTarget(game, e, clockOverride = null) {
   const cx = LOGICAL_W * 0.5;
-  const clk = game.formationClock;
+  const clk = clockOverride !== null ? clockOverride : game.formationClock;
   const mode = game.swayMode || 'SWAY';
 
   if (mode === 'FIGURE8') {
@@ -3772,6 +3921,15 @@ export function updateEnemies(game, dt) {
   // Snapshot-safe iteration: Death Cross Lightning inside damagePlayer() can one-shot
   // and splice multiple enemies out of game.enemies during the same frame!
   const removeEnemyRef = (target) => {
+    if (target && target.type === 'METAMORPH' && target.miraiLegionId && game.miraiLegions) {
+      const legId = target.miraiLegionId;
+      for (let i = game.enemies.length - 1; i >= 0; i--) {
+        if (game.enemies[i] !== target && game.enemies[i].miraiLegionId === legId) {
+          game.enemies.splice(i, 1);
+        }
+      }
+      game.miraiLegions.delete(legId);
+    }
     if (target && ((target.type === 'POLYMORPH' && !target.miraiLegionId) || target.type === 'METAMORPH')) {
       releaseSoloPolymorphBotnets(game, target, true);
     }
@@ -3786,7 +3944,10 @@ export function updateEnemies(game, dt) {
     if (e.fireDisabledTimer > 0) e.fireDisabledTimer = Math.max(0, e.fireDisabledTimer - dt);
     if (e.repelGrace > 0) e.repelGrace = Math.max(0, e.repelGrace - dt);
     if (e.resistPopupCooldown > 0) e.resistPopupCooldown = Math.max(0, e.resistPopupCooldown - dt);
-    const spdMult = e.speedBuffed ? 1.3 : 1.0;
+    if (e.shieldFlash > 0) e.shieldFlash = Math.max(0, e.shieldFlash - dt);
+    if (e.sentryMuzzleFlash > 0) e.sentryMuzzleFlash = Math.max(0, e.sentryMuzzleFlash - dt);
+    const sentryShieldSlow = (e.type === 'SENTRY' && isSentryByteShieldActive(e)) ? 0.5 : 1.0;
+    const spdMult = (e.speedBuffed ? 1.3 : 1.0) * sentryShieldSlow;
 
     if (e.isCentoid) {
       // Centoids already moved via updateCentoids — check clone & player collisions (infected serpents don't hurt player!)
@@ -3833,6 +3994,80 @@ export function updateEnemies(game, dt) {
       updatePulsarAttacks(game, e, dt);
     }
 
+    // Sector 06 Sentry: Materialized 20-HP ByteShield cycle & random 5s / 50% 3-shot burst (0.3s interval)
+    if (e.type === 'SENTRY' && e.state === 'FORMATION') {
+      if (e.shieldState === 'MATERIALIZING') {
+        if ((e.shieldHp || 0) <= 0) {
+          e.shieldState = 'BROKEN';
+          e.shieldProg = 0;
+        } else if (!game.sandboxPauseAnim) {
+          e.shieldProg = Math.min(1, (e.shieldProg || 0) + dt / SENTRY_SHIELD_MAT_DUR);
+          if (e.shieldProg >= 0.999) {
+            e.shieldProg = 1;
+            e.shieldState = 'ACTIVE';
+          }
+        }
+      } else if (e.shieldState === 'DEMATERIALIZING') {
+        if (!game.sandboxPauseAnim) {
+          e.shieldProg = Math.max(0, (e.shieldProg || 0) - dt / SENTRY_SHIELD_DEMAT_DUR);
+          if (e.shieldProg <= 0.001) {
+            e.shieldProg = 0;
+            e.shieldState = 'FIRING';
+            e.sentryBurstTimer = 0.04;
+          }
+        }
+      } else if (e.shieldState === 'FIRING') {
+        if (game.sandboxIdle || infected || (e.fireDisabledTimer > 0) || !p.alive || p.capturedById) {
+          e.sentryBurstLeft = 0;
+          e.shieldState = (e.shieldHp || 0) > 0 ? 'MATERIALIZING' : 'BROKEN';
+        } else {
+          e.sentryBurstTimer = (e.sentryBurstTimer || 0) - dt;
+          if (e.sentryBurstTimer <= 0 && (e.sentryBurstLeft || 0) > 0) {
+            fireAimedBullet(game, e.x, e.y + 16, 345, COLORS.forcefieldRose, 0, 0.22);
+            e.sentryMuzzleFlash = 0.11;
+            if (game.synth && game.synth.playSentryShot) game.synth.playSentryShot();
+            e.sentryBurstLeft--;
+            if (e.sentryBurstLeft > 0) {
+              e.sentryBurstTimer = SENTRY_BURST_INTERVAL;
+            } else {
+              e.sentryFireCheckTimer = SENTRY_FIRE_CHECK_INTERVAL;
+              if ((e.shieldHp || 0) > 0) {
+                e.shieldState = 'MATERIALIZING';
+                if (game.synth && game.synth.playForcefieldMat) game.synth.playForcefieldMat();
+              } else {
+                e.shieldState = 'BROKEN';
+              }
+            }
+          }
+        }
+      } else if (
+        (e.shieldState === 'ACTIVE' || e.shieldState === 'BROKEN') &&
+        !game.sandboxIdle &&
+        !infected &&
+        !(e.fireDisabledTimer > 0) &&
+        p.alive &&
+        !p.capturedById
+      ) {
+        if (e.sentryFireCheckTimer === undefined) {
+          e.sentryFireCheckTimer = SENTRY_FIRE_CHECK_INTERVAL;
+        }
+        e.sentryFireCheckTimer -= dt;
+        if (e.sentryFireCheckTimer <= 0) {
+          e.sentryFireCheckTimer = SENTRY_FIRE_CHECK_INTERVAL;
+          if (Math.random() < SENTRY_FIRE_CHANCE) {
+            e.sentryBurstLeft = SENTRY_BURST_COUNT;
+            if ((e.shieldHp || 0) > 0 && (e.shieldProg || 0) > 0.01) {
+              e.shieldState = 'DEMATERIALIZING';
+              if (game.synth && game.synth.playForcefieldDemat) game.synth.playForcefieldDemat();
+            } else {
+              e.shieldState = 'FIRING';
+              e.sentryBurstTimer = 0.04;
+            }
+          }
+        }
+      }
+    }
+
     // Metamorph 12 HP Regeneration (+1 HP every 0.5s) + 3.0s High-Speed Lock-On Bullet + Absorbed Enforcer Wings!
     if (e.type === 'METAMORPH') {
       if ((e.regenRemaining || 0) > 0 && !game.sandboxIdle) {
@@ -3857,37 +4092,50 @@ export function updateEnemies(game, dt) {
         p.alive &&
         !p.capturedById
       ) {
-        // Metamorph signature 3.0s lock-on bullet (690 px/s = 1.5x blitzing botnets, locks onto moving user!)
-        if ((e.metamorphLockTelegraph || 0) > 0) {
-          e.metamorphLockTelegraph -= dt;
-          e.metamorphLockX = p.x;
-          e.metamorphLockY = p.y;
-          if (e.metamorphLockTelegraph <= 0) {
-            e.metamorphLockTelegraph = 0;
-            const ang = Math.atan2(p.y - (e.y + 14), p.x - e.x);
-            game.enemyBullets.push({
-              x: e.x,
-              y: e.y + 14,
-              vx: Math.cos(ang) * METAMORPH_BULLET_SPEED,
-              vy: Math.sin(ang) * METAMORPH_BULLET_SPEED,
-              color: e.absorbedColor || COLORS.metamorphGold,
-              metamorphLock: true,
-              speed: METAMORPH_BULLET_SPEED,
-              homingTimer: 0.72,
-              turnRate: 2.65,
-              life: 2.2,
-              trail: []
-            });
-            if (game.synth && game.synth.playMetamorphShot) game.synth.playMetamorphShot();
-            e.metamorphShotTimer = METAMORPH_FIRE_INTERVAL;
-          }
-        } else {
-          e.metamorphShotTimer = (e.metamorphShotTimer !== undefined ? e.metamorphShotTimer : METAMORPH_FIRE_INTERVAL) - dt;
-          if (e.metamorphShotTimer <= 0) {
-            e.metamorphLockTelegraph = 0.28;
+        // Metamorph signature surprise sniper shot (828 px/s, gentle half-turn-rate homing, random 0.5s–3.0s cadence!)
+        // Disabled while in Mirai Legion form so fighting the spawned Botnet formation stays fair!
+        if (e.absorbedType !== 'MIRAI_LEGION') {
+          if ((e.metamorphLockTelegraph || 0) > 0) {
+            e.metamorphLockTelegraph -= dt;
             e.metamorphLockX = p.x;
             e.metamorphLockY = p.y;
+            if (e.metamorphLockTelegraph <= 0) {
+              e.metamorphLockTelegraph = 0;
+              const ang = Math.atan2(p.y - (e.y + 14), p.x - e.x);
+              game.enemyBullets.push({
+                x: e.x,
+                y: e.y + 14,
+                vx: Math.cos(ang) * METAMORPH_BULLET_SPEED,
+                vy: Math.sin(ang) * METAMORPH_BULLET_SPEED,
+                color: e.absorbedColor || COLORS.metamorphGold,
+                metamorphLock: true,
+                speed: METAMORPH_BULLET_SPEED,
+                homingTimer: METAMORPH_SNIPER_HOMING_DUR,
+                turnRate: METAMORPH_SNIPER_TURN_RATE,
+                life: 2.2,
+                trail: []
+              });
+              if (game.synth && game.synth.playMetamorphShot) game.synth.playMetamorphShot();
+              const nextInterval = METAMORPH_FIRE_MIN_INTERVAL +
+                Math.random() * (METAMORPH_FIRE_MAX_INTERVAL - METAMORPH_FIRE_MIN_INTERVAL);
+              e.metamorphShotTimer = Math.max(0.05, nextInterval - METAMORPH_SNIPER_TELEGRAPH);
+            }
+          } else {
+            if (e.metamorphShotTimer === undefined) {
+              const initInterval = METAMORPH_FIRE_MIN_INTERVAL +
+                Math.random() * (METAMORPH_FIRE_MAX_INTERVAL - METAMORPH_FIRE_MIN_INTERVAL);
+              e.metamorphShotTimer = Math.max(0.05, initInterval - METAMORPH_SNIPER_TELEGRAPH);
+            }
+            e.metamorphShotTimer -= dt;
+            if (e.metamorphShotTimer <= 0) {
+              e.metamorphLockTelegraph = METAMORPH_SNIPER_TELEGRAPH;
+              e.metamorphLockMax = METAMORPH_SNIPER_TELEGRAPH;
+              e.metamorphLockX = p.x;
+              e.metamorphLockY = p.y;
+            }
           }
+        } else {
+          e.metamorphLockTelegraph = 0;
         }
 
         // If Metamorph absorbed an Elite or Master Flux/Null Enforcer, also launch Enforcer Wings periodically!
@@ -3944,6 +4192,17 @@ export function updateEnemies(game, dt) {
         if (e.type === 'BOTNET' && !e.miraiLegionId && !e.selfOwnerId) {
           e.blitzCooldown = BOTNET_POST_ENTRY_MIN_DELAY +
             Math.random() * (BOTNET_POST_ENTRY_MAX_DELAY - BOTNET_POST_ENTRY_MIN_DELAY);
+        }
+        if (e.type === 'SENTRY') {
+          e.sentrySwayClock = game.formationClock;
+          if ((e.shieldHp || 0) > 0) {
+            e.shieldState = 'MATERIALIZING';
+            e.shieldProg = 0;
+            if (game.synth && game.synth.playForcefieldMat) game.synth.playForcefieldMat();
+          } else {
+            e.shieldState = 'BROKEN';
+            e.shieldProg = 0;
+          }
         }
       }
     } else if (e.state === 'METAMORPH_CENTOID' && e.absorbedState) {
@@ -4028,9 +4287,20 @@ export function updateEnemies(game, dt) {
       if (!game.sandboxIdle && e.diveReadyTimer > 0) {
         e.diveReadyTimer = Math.max(0, e.diveReadyTimer - dt);
       }
-      const target = getFormationTarget(game, e);
-      e.x = target.x;
-      e.y = target.y;
+      if (e.type === 'SENTRY') {
+        // Shielded Sentries move 2x slower (0.5x sway speed); unshielded/broken Sentries move at 1.0x speed!
+        if (!game.sandboxPauseAnim) {
+          e.sentrySwayClock = (e.sentrySwayClock !== undefined ? e.sentrySwayClock : game.formationClock) +
+            dt * (isSentryByteShieldActive(e) ? 0.5 : 1.0);
+        }
+        const target = getFormationTarget(game, e, e.sentrySwayClock);
+        e.x += (target.x - e.x) * Math.min(1, dt * 10);
+        e.y += (target.y - e.y) * Math.min(1, dt * 10);
+      } else {
+        const target = getFormationTarget(game, e);
+        e.x = target.x;
+        e.y = target.y;
+      }
       e.angle = 0;
     } else if (e.state === 'DIVING') {
       const effSec = game.getEffectiveSector ? game.getEffectiveSector() : game.sector;
@@ -4090,9 +4360,11 @@ export function updateEnemies(game, dt) {
       }
 
       const metaIsPulsarDive = e.type === 'METAMORPH' && e.absorbedType === 'PULSAR';
+      const metaIsMiraiDive = e.type === 'METAMORPH' && (e.absorbedType === 'POLYMORPH' || e.absorbedType === 'MIRAI_LEGION');
       if (
         e.type !== 'PULSAR' &&
         !metaIsPulsarDive &&
+        !metaIsMiraiDive &&
         e.type !== 'BOTNET' &&
         e.type !== 'POLYMORPH' &&
         !e.diveNoShoot &&
@@ -4231,6 +4503,8 @@ export function updateEnemies(game, dt) {
         e.angle = 0;
         if (e.type === 'METAMORPH' && (e.absorbedType === 'ALPHA_CENTOID' || e.absorbedType === 'CENTOPHAGE')) {
           e.state = 'METAMORPH_CENTOID';
+        } else if (e.type === 'METAMORPH' && e.miraiLegionId && game.miraiLegions && game.miraiLegions.has(e.miraiLegionId)) {
+          e.state = 'RETURNING';
         } else if (e.type === 'METAMORPH' && e.absorbedType === 'MIRAI_LEGION') {
           e.state = 'METAMORPH_LEGION';
         } else {
@@ -4273,6 +4547,17 @@ export function updateEnemies(game, dt) {
         if (e.type === 'BOTNET' && !e.miraiLegionId && !e.selfOwnerId) {
           e.blitzCooldown = BOTNET_POST_ENTRY_MIN_DELAY +
             Math.random() * (BOTNET_POST_ENTRY_MAX_DELAY - BOTNET_POST_ENTRY_MIN_DELAY);
+        }
+        if (e.type === 'SENTRY') {
+          e.sentrySwayClock = game.formationClock;
+          if ((e.shieldHp || 0) > 0) {
+            e.shieldState = 'MATERIALIZING';
+            e.shieldProg = 0;
+            if (game.synth && game.synth.playForcefieldMat) game.synth.playForcefieldMat();
+          } else {
+            e.shieldState = 'BROKEN';
+            e.shieldProg = 0;
+          }
         }
       } else {
         e.x += (dx / dist) * step;

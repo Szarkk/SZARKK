@@ -19,6 +19,10 @@ import {
   COLORS,
   CYAN_SHOT_ENERGY_COST,
   FIRE_COOLDOWN,
+  FORCEFIELD_DEMAT_DUR,
+  FORCEFIELD_IFRAMES,
+  FORCEFIELD_MAT_DUR,
+  FORCEFIELD_MAX_HP,
   LOGICAL_H,
   LOGICAL_W,
   NULL_FIELD_DMG_MULT,
@@ -72,6 +76,7 @@ export function createPlayerState() {
     prismShieldMainFlash: 0,
     prismShieldWingFlash: 0,
     beaconShield: 0,
+    beaconShieldTimer: 0,
     beaconShieldIframes: 0,
     beaconShieldFlash: 0,
     fireCooldown: 0,
@@ -138,6 +143,53 @@ export function isLightningShieldActive(game) {
   const p = game.player;
   if (!p || !p.alive) return false;
   return (p.lightningShieldTimer || 0) > 0;
+}
+
+/**
+ * True while Aurex's 10-HP Forcefield power-up barrier is materialized & ready to block hits.
+ */
+export function isForcefieldShieldActive(game) {
+  const p = game.player;
+  const ff = game.forcefieldState;
+  if (!p || !p.alive || !ff) return false;
+  if (!hasPowerup(game, 'FORCEFIELD')) return false;
+  return (ff.hp || 0) > 0 && (ff.prog || 0) >= 0.45;
+}
+
+export function absorbForcefieldHit(game, sx, sy) {
+  if (!isForcefieldShieldActive(game)) return false;
+  const p = game.player;
+  const ff = game.forcefieldState;
+  if ((ff.iframes || 0) > 0) return true;
+
+  ff.hp = Math.max(0, ff.hp - 1);
+  ff.iframes = FORCEFIELD_IFRAMES;
+  ff.flashTimer = 0.22;
+  game.shake = Math.max(game.shake, 0.10);
+  game.powerup.slots.FORCEFIELD = (ff.hp / Math.max(1, ff.maxHp || FORCEFIELD_MAX_HP)) * POWERUP_MAX_ENERGY;
+
+  if (ff.hp <= 0) {
+    ff.iframes = 0;
+    ff.flashTimer = 0;
+    ff.prog = 0;
+    ff.phase = 'OFF';
+    p.invulnTimer = Math.max(p.invulnTimer || 0, 0.75);
+    game.spawnDeleteBurst(sx, sy, COLORS.forcefieldIce, 16, 165, 'PLAYER');
+    game.spawnDeleteBurst(sx, sy, COLORS.forcefieldBright, 10, 130, 'PLAYER');
+    if (game.synth && game.synth.playByteShieldBreak) game.synth.playByteShieldBreak();
+    else game.synth.playThreadShatter();
+    removePowerupSlot(game, 'FORCEFIELD', true);
+    game.spawnPopup(sx, sy - 28, 'FORCEFIELD SHATTERED!', COLORS.forcefieldIce, 1.3);
+  } else {
+    game.spawnDeleteBurst(sx, sy, COLORS.forcefieldIce, 7, 110, 'PLAYER');
+    game.spawnDeleteBurst(sx, sy, COLORS.forcefieldBright, 4, 85, 'PLAYER');
+    if (game.synth && game.synth.playByteShieldHit) game.synth.playByteShieldHit();
+    else game.synth.playArmorPing();
+  }
+  if (game.updateHUD) game.updateHUD();
+  if (game.updateStatusPills) game.updateStatusPills();
+  if (game.sandboxMode && game.syncSandboxUI) game.syncSandboxUI();
+  return true;
 }
 
 /**
@@ -293,6 +345,7 @@ function absorbBeaconShieldHit(game, sx, sy) {
   game.shake = Math.max(game.shake, 0.11);
 
   if (p.beaconShield <= 0) {
+    p.beaconShieldTimer = 0;
     p.beaconShieldIframes = 0;
     p.beaconShieldFlash = 0;
     p.invulnTimer = Math.max(p.invulnTimer || 0, 0.85);
@@ -314,6 +367,9 @@ export function damagePlayer(game, hitX = null, hitY = null) {
   if (!p.alive || p.invulnTimer > 0) return;
   if (isPlasmaShieldActive(game) || isLightningShieldActive(game)) return;
 
+  // Personal 10-HP Forcefield (when materialized) absorbs hits BEFORE Beacon Shield, Prism Shield, Wingman, or Lives!
+  if (absorbForcefieldHit(game, hitX !== null ? hitX : p.x, hitY !== null ? hitY : p.y)) return;
+
   // Pulse Beacon 3-HP tactical shield absorbs hits BEFORE Prism Shield, Wingman, or Lives!
   if (absorbBeaconShieldHit(game, p.x, p.y)) return;
 
@@ -331,7 +387,9 @@ export function damagePlayer(game, hitX = null, hitY = null) {
             ? COLORS.payloadMagenta
             : (lead === 'BEACON'
               ? COLORS.beaconEmerald
-              : (lead === 'CLONE' ? COLORS.clonePurple : (lead === 'CYAN' ? COLORS.cyan : '#ffffff')))))));
+              : (lead === 'FORCEFIELD'
+                ? COLORS.forcefieldIce
+                : (lead === 'CLONE' ? COLORS.clonePurple : (lead === 'CYAN' ? COLORS.cyan : '#ffffff'))))))));
 
   if (p.dual) {
     // Each fighter has its own independent 8 HP Prism Shield (main at p.x - 14, wingman at p.x + 14)
@@ -393,6 +451,7 @@ export function damagePlayer(game, hitX = null, hitY = null) {
   p.prismShieldMainFlash = 0;
   p.prismShieldWingFlash = 0;
   p.beaconShield = 0;
+  p.beaconShieldTimer = 0;
   p.beaconShieldIframes = 0;
   p.beaconShieldFlash = 0;
   p.vibrateAmp = 0;
@@ -495,6 +554,41 @@ export function updatePlayer(game, dt) {
   if (p.prismShieldWingFlash > 0) p.prismShieldWingFlash = Math.max(0, p.prismShieldWingFlash - dt);
   if (p.beaconShieldIframes > 0) p.beaconShieldIframes = Math.max(0, p.beaconShieldIframes - dt);
   if (p.beaconShieldFlash > 0) p.beaconShieldFlash = Math.max(0, p.beaconShieldFlash - dt);
+  const beaconCurrentlyPlaced = !!(game.pulseBeaconState && game.pulseBeaconState.phase === 'PLACED');
+  const inBeaconPauseWindow =
+    game.sectorPhase === 'PRISM_INTRO' ||
+    game.sectorPhase === 'BANNER' ||
+    game.sectorPhase === 'CHALLENGE_BANNER' ||
+    game.sectorPhase === 'CHALLENGE_REWARD' ||
+    game.sectorPhase === 'CLEARED' ||
+    game.sectorPhase === 'WAVE_GAP';
+  if (beaconCurrentlyPlaced) {
+    if ((p.beaconShieldTimer || 0) > 0) {
+      p.beaconShieldTimer = 0;
+      if (game.updateHUD) game.updateHUD();
+    }
+  } else if ((p.beaconShield || 0) > 0 && (p.beaconShieldTimer || 0) > 0 && !inBeaconPauseWindow) {
+    const prevSec = Math.ceil(p.beaconShieldTimer);
+    p.beaconShieldTimer = Math.max(0, p.beaconShieldTimer - dt);
+    if (p.beaconShieldTimer <= 0.001) {
+      p.beaconShieldTimer = 0;
+      p.beaconShield = 0;
+      p.beaconShieldIframes = 0;
+      p.beaconShieldFlash = 0;
+      if (p.alive) {
+        game.spawnDeleteBurst(p.x, p.y, COLORS.beaconEmerald, 10, 120, 'PLAYER');
+        game.spawnPopup(p.x, p.y - 28, 'BEACON SHIELD EXPIRED', COLORS.beaconEmerald, 1.1);
+      }
+      if (game.updateHUD) game.updateHUD();
+      if (game.sandboxMode && game.syncSandboxUI) game.syncSandboxUI();
+    } else if (Math.ceil(p.beaconShieldTimer) !== prevSec) {
+      if (game.updateHUD) game.updateHUD();
+    }
+  }
+  if (game.forcefieldState) {
+    if (game.forcefieldState.iframes > 0) game.forcefieldState.iframes = Math.max(0, game.forcefieldState.iframes - dt);
+    if (game.forcefieldState.flashTimer > 0) game.forcefieldState.flashTimer = Math.max(0, game.forcefieldState.flashTimer - dt);
+  }
   if (game.pulseBeaconState && game.pulseBeaconState.tapGrace > 0) {
     game.pulseBeaconState.tapGrace = Math.max(0, game.pulseBeaconState.tapGrace - dt);
   }
@@ -521,6 +615,13 @@ export function updatePlayer(game, dt) {
     p.lightningBurstLeft = 0;
     p.lightningBurstTimer = 0;
     p.lightningBurstExclude = null;
+    if (game.forcefieldState && hasPowerup(game, 'FORCEFIELD')) {
+      game.forcefieldState.prog = 0;
+      game.forcefieldState.phase = 'DOWN';
+      game.forcefieldState.fireHoldGrace = 0;
+      game.forcefieldState.pendingTapFire = false;
+      game.forcefieldState.pendingFreshPress = false;
+    }
     game.redLaserActive = false;
     game.activeLaserBeams = [];
     game.freshFirePress = false;
@@ -751,6 +852,10 @@ export function updatePlayer(game, dt) {
       bs.maxPulses = Math.round(BEACON_DURATION / BEACON_PULSE_INTERVAL);
       bs.waitReleaseAfterPlace = true;
       bs.placeSuppressTimer = 0.22;
+      if ((p.beaconShieldTimer || 0) > 0) {
+        p.beaconShieldTimer = 0;
+        if (game.updateHUD) game.updateHUD();
+      }
       beaconConsumedFire = true;
       game.freshFirePress = false;
       game.tapFireBuffer = 0;
@@ -779,7 +884,85 @@ export function updatePlayer(game, dt) {
     game.activeLaserBeams = [];
   }
 
-  const fireSuppressed = zeroDayBlocksFire || beaconBlocksFire;
+  // Forcefield Auto-Materialize / Quick Dematerialize-Before-Fire State Machine:
+  // - Automatically materializes quickly when NOT shooting.
+  // - When user fires, quickly dematerializes FIRST (waits for demat animation to hit 0, then allows firing!).
+  const ff = game.forcefieldState;
+  let forcefieldBlocksFire = false;
+  if (hasPowerup(game, 'FORCEFIELD') && ff && ff.hp > 0) {
+    const playerIntentsFire =
+      !fireJammed &&
+      !zeroDayBlocksFire &&
+      !beaconBlocksFire &&
+      (
+        manualHold ||
+        autoActive ||
+        game.tapFireBuffer > 0 ||
+        game.freshFirePress ||
+        ff.pendingTapFire ||
+        p.lightningBurstLeft > 0 ||
+        aw.phase === 'CANNON_CHARGING'
+      );
+
+    if (playerIntentsFire) {
+      if ((game.freshFirePress || game.tapFireBuffer > 0) && ff.prog > 0.001) {
+        ff.pendingTapFire = true;
+        if (game.freshFirePress) ff.pendingFreshPress = true;
+      }
+      ff.fireHoldGrace = 0.14;
+      if (ff.prog > 0.001) {
+        if (ff.phase !== 'DEMATERIALIZING' && game.synth && game.synth.playForcefieldDemat) {
+          game.synth.playForcefieldDemat();
+        }
+        ff.phase = 'DEMATERIALIZING';
+        ff.prog = Math.max(0, ff.prog - dt / Math.max(0.05, FORCEFIELD_DEMAT_DUR));
+        if (ff.prog > 0.001) {
+          forcefieldBlocksFire = true;
+        }
+      }
+      if (ff.prog <= 0.001) {
+        ff.prog = 0;
+        ff.phase = 'DOWN';
+        forcefieldBlocksFire = false;
+        if (ff.pendingTapFire) {
+          game.tapFireBuffer = Math.max(game.tapFireBuffer, 0.12);
+          if (ff.pendingFreshPress) game.freshFirePress = true;
+          ff.pendingTapFire = false;
+          ff.pendingFreshPress = false;
+        }
+      }
+    } else {
+      ff.pendingTapFire = false;
+      ff.pendingFreshPress = false;
+      if (ff.fireHoldGrace > 0) {
+        ff.fireHoldGrace = Math.max(0, ff.fireHoldGrace - dt);
+      } else {
+        if (ff.prog < 1) {
+          if (ff.phase !== 'MATERIALIZING' && ff.prog <= 0.05 && game.synth && game.synth.playForcefieldMat) {
+            game.synth.playForcefieldMat();
+          }
+          ff.phase = 'MATERIALIZING';
+          ff.prog = Math.min(1, ff.prog + dt / Math.max(0.05, FORCEFIELD_MAT_DUR));
+        }
+        if (ff.prog >= 0.999) {
+          ff.prog = 1;
+          ff.phase = 'ACTIVE';
+        }
+      }
+    }
+    if (forcefieldBlocksFire) {
+      game.redLaserPulseTimer = 0;
+      game.redLaserActive = false;
+      game.activeLaserBeams = [];
+    }
+  } else if (ff && ff.phase !== 'OFF') {
+    ff.phase = 'OFF';
+    ff.prog = 0;
+    ff.pendingTapFire = false;
+    ff.pendingFreshPress = false;
+  }
+
+  const fireSuppressed = zeroDayBlocksFire || beaconBlocksFire || forcefieldBlocksFire;
   const wantsFire = !fireJammed && !fireSuppressed && (manualHold || autoActive || game.tapFireBuffer > 0);
 
   // Double-Tap / Double-Click Purple Cannon Finisher State Machine (paused while fire-jammed, charging Zero-Day, or aiming Beacon!)

@@ -98,13 +98,23 @@ export const CAPSULE_PRISM_STYLES = {
   },
   BEACON: {
     cls: 'pwr-beacon',
-    main: '#00ffaa',
-    top: '#e0fff5',
-    sides: '#00ffaa',
-    bot: '#0a9c72',
-    bg: '#04241c',
-    pip: '#b8ffe8',
-    halo: 'rgba(0, 255, 170, 0.58)'
+    main: '#26f0c8',
+    top: '#c8fff3',
+    sides: '#26f0c8',
+    bot: '#ff3b9a',
+    bg: '#072420',
+    pip: '#ff3b9a',
+    halo: 'rgba(38, 240, 200, 0.58)'
+  },
+  FORCEFIELD: {
+    cls: 'pwr-forcefield',
+    main: '#9ab0ff',
+    top: '#f5f9ff',
+    sides: '#8ea4ff',
+    bot: '#4b5fd9',
+    bg: '#0c112e',
+    pip: '#f5f9ff',
+    halo: 'rgba(142, 164, 255, 0.60)'
   }
 };
 

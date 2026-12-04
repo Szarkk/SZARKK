@@ -105,6 +105,8 @@ function getAbsorbedTintForPrey(preyType) {
       return { outer: '#072420', mid: '#26f0c8', bright: '#c8fff3' };
     case 'POLYMORPH':
       return { outer: '#2d0821', mid: '#ff3b9a', bright: '#ffc4e4' };
+    case 'SENTRY':
+      return { outer: '#1a2142', mid: '#8ea4ff', bright: '#f5f9ff' };
     default:
       return { outer: '#2e4700', mid: '#ccff00', bright: '#edff8f' };
   }

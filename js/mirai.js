@@ -21,6 +21,7 @@ import {
   MIRAI_DEFENSE_BLITZ_SPEED_MULT,
   MIRAI_DEFENSE_ENTRY_FIRE_DELAY,
   MIRAI_DEFENSE_MAX_BOTNETS,
+  MIRAI_LEGION_BLITZ_SPEED_MULT,
   MIRAI_LEGION_DEFENSE_BOTNET_HP,
   MIRAI_LEGION_DEFENSE_POLY_HP,
   MIRAI_LEGION_EMERGENCY_HP_RATIO,
@@ -28,6 +29,7 @@ import {
   MIRAI_LEGION_OFFENSE_BOTNET_HP,
   MIRAI_LEGION_POLY_HP,
   MIRAI_LEGION_REPLACE_DELAY,
+  MIRAI_LEGION_TRIPLE_VOLLEY_CHANCE,
   MIRAI_OFFENSE_MAX_BOTNETS,
   MIRAI_PALETTES,
   POLYMORPH_BOTNET_FIRE_INTERVAL,
@@ -51,6 +53,7 @@ import {
 } from './config.js';
 import { clamp, lerp } from './utils.js';
 import { removePowerupSlot } from './powerups.js';
+import { damageSentryByteShield, hitTestSentryByteShield } from './enemies.js';
 
 export function getEnemyRankTier(e) {
   if (!e) return 1;
@@ -743,6 +746,122 @@ export function spawnMiraiLegion(game, archetype = 'OFFENSE', cx = LOGICAL_W * 0
   return legion;
 }
 
+export function attachMiraiLegionToMetamorph(game, meta) {
+  if (!game || !meta) return null;
+  if (!game.miraiLegions) game.miraiLegions = new Map();
+
+  // Random Mirai Formation (any of the 8 Offense/Defense formations) with real Botnets!
+  const arch = Math.random() < 0.5 ? 'OFFENSE' : 'DEFENSE';
+  const pool = arch === 'OFFENSE' ? OFFENSE_PATTERNS : DEFENSE_PATTERNS;
+  const pattern = pool[Math.floor(Math.random() * pool.length)];
+  const pal = arch === 'OFFENSE' ? MIRAI_PALETTES.OFFENSE : MIRAI_PALETTES.DEFENSE;
+
+  const legionId = (game.miraiLegionIdSeq = (game.miraiLegionIdSeq || 0) + 1);
+  const targetX = clamp(meta.x, 108, LOGICAL_W - 108);
+  const targetY = clamp(meta.y, 102, 232);
+  const slots = buildLegionSlots(arch, pattern);
+
+  const legion = {
+    id: legionId,
+    archetype: arch,
+    pattern,
+    isMetamorphLegion: true,
+    x: targetX,
+    y: targetY,
+    baseX: targetX,
+    baseY: targetY,
+    startY: targetY,
+    entering: false,
+    entryT: 1,
+    clock: 0,
+    swayClock: 0,
+    swayDir: Math.random() < 0.5 ? 1 : -1,
+    blitzTimer: arch === 'OFFENSE' ? 1.45 : MIRAI_DEFENSE_ENTRY_FIRE_DELAY,
+    launchCursor: 0,
+    polyId: meta.id,
+    botnetIds: [],
+    deadSlots: [],
+    replacementsUsed: 0,
+    emergencyShieldActive: false,
+    challenge: false,
+    challengeTimer: 0,
+    exiting: false
+  };
+  game.miraiLegions.set(legionId, legion);
+
+  meta.miraiLegionId = legionId;
+  meta.miraiArchetype = arch;
+  meta.state = 'MIRAI_CORE';
+  meta.x = targetX;
+  meta.y = targetY;
+  meta.homeX = targetX;
+  meta.homeY = targetY;
+  meta.angle = 0;
+
+  const botHp = arch === 'DEFENSE' ? MIRAI_LEGION_DEFENSE_BOTNET_HP : MIRAI_LEGION_OFFENSE_BOTNET_HP;
+  const playerX = game.player ? game.player.x : LOGICAL_W * 0.5;
+  slots.forEach((slot, idx) => {
+    const pos = getLegionSlotPosition(legion, slot, playerX);
+    const botId = game.enemyIdSeq++;
+    legion.botnetIds.push(botId);
+    game.enemies.push({
+      id: botId,
+      type: 'BOTNET',
+      isEnforcer: false,
+      isElite: false,
+      isMaster: false,
+      isCentoid: false,
+      isChallengeElite: false,
+      isChallengeExtra: false,
+      isChallengeGuard: false,
+      miraiLegionId: legionId,
+      miraiArchetype: arch,
+      miraiSlotIdx: idx,
+      miraiSlot: slot,
+      selfOwnerId: null,
+      hitRadius: 15,
+      maxHp: botHp,
+      hp: botHp,
+      ptsForm: 90,
+      ptsDive: 180,
+      x: pos.x,
+      y: pos.y,
+      homeX: pos.x,
+      homeY: pos.y,
+      rowIdx: 1,
+      angle: 0,
+      state: 'MIRAI_FORMATION',
+      path: null,
+      pathT: 1,
+      pathDur: 1,
+      hitFlash: 0.18,
+      animPhase: idx * 0.65,
+      diveReadyTimer: 99,
+      shotCooldown: 99,
+      wingSurgeQueue: 0,
+      wingSurgeTimer: 0,
+      surgePulse: 0,
+      v1Synergy: null,
+      speedBuffed: false,
+      hpBuffed: false,
+      blitzLockTimer: 0,
+      blitzVx: 0,
+      blitzVy: 0,
+      blitzTargetX: pos.x,
+      blitzTargetY: LOGICAL_H,
+      blitzTrail: [],
+      blitzCooldown: 1.5 + idx * 0.25,
+      challengeRejoinActive: false,
+      challengeRejoinTimer: 0,
+      infectedTimer: 0,
+      infectedFireCooldown: 0
+    });
+    game.spawnDeleteBurst(pos.x, pos.y, pal.hexBot, 5, 85);
+  });
+
+  return { legion, arch, pattern, pal, botCount: slots.length };
+}
+
 function findBotnetLockTarget(game, b) {
   const candidates = [];
   const p = game.player;
@@ -785,18 +904,29 @@ function isBotnetLockedTargetInvalid(game, b) {
   return false;
 }
 
-export function startBotnetBlitz(game, b) {
+export function startBotnetBlitz(game, b, opts = null) {
   if (!b || b.type !== 'BOTNET') return false;
   if (game.sandboxIdle || isEnemyInfected(game, b) || (b.fireDisabledTimer || 0) > 0) return false;
-  const target = findBotnetLockTarget(game, b);
+  const target = (opts && opts.target) || findBotnetLockTarget(game, b);
   if (!target) return false;
 
   const dx = target.x - b.x;
   const dy = target.y - b.y;
   const dist = Math.hypot(dx, dy);
+  const angleOffset = (opts && typeof opts.angleOffset === 'number') ? opts.angleOffset : 0;
+  const hasBaseAngle = !!(opts && typeof opts.baseAngle === 'number');
+  const quiet = !!(opts && opts.quiet);
+
   let ux = 0;
   let uy = 1;
-  if (dist > 4) {
+  if (hasBaseAngle || angleOffset !== 0) {
+    const baseAng = hasBaseAngle
+      ? opts.baseAngle
+      : (dist > 4 ? Math.atan2(dy, dx) : Math.PI * 0.5);
+    const aimAng = baseAng + angleOffset;
+    ux = Math.cos(aimAng);
+    uy = Math.sin(aimAng);
+  } else if (dist > 4) {
     ux = dx / dist;
     uy = dy / dist;
   }
@@ -806,26 +936,32 @@ export function startBotnetBlitz(game, b) {
     uy = 1;
   }
 
-  const isDefLegion = !!(b.miraiLegionId && b.miraiArchetype === 'DEFENSE');
-  const blitzSpeed = isDefLegion
-    ? (BOTNET_BLITZ_SPEED * MIRAI_DEFENSE_BLITZ_SPEED_MULT)
+  const isLegionBot = !!b.miraiLegionId;
+  const isDefLegion = isLegionBot && b.miraiArchetype === 'DEFENSE';
+  const baseSpeed = isLegionBot
+    ? (BOTNET_BLITZ_SPEED * MIRAI_LEGION_BLITZ_SPEED_MULT)
     : BOTNET_BLITZ_SPEED;
+  const blitzSpeed = isDefLegion
+    ? (baseSpeed * MIRAI_DEFENSE_BLITZ_SPEED_MULT)
+    : baseSpeed;
 
+  const sightDist = Math.max(dist, 220);
   b.blitzPrevState = b.state;
   b.state = 'BOTNET_LOCK';
   b.blitzLockTimer = BOTNET_LOCK_DUR;
   b.blitzLockTargetKind = target.kind;
   b.blitzLockTargetRef = target.ref;
-  b.blitzTargetX = target.x;
-  b.blitzTargetY = target.y;
+  b.blitzTargetX = (hasBaseAngle || angleOffset !== 0) ? (b.x + ux * sightDist) : target.x;
+  b.blitzTargetY = (hasBaseAngle || angleOffset !== 0) ? (b.y + uy * sightDist) : target.y;
   b.blitzDirX = ux;
   b.blitzDirY = uy;
   b.blitzVx = ux * blitzSpeed;
   b.blitzVy = uy * blitzSpeed;
   b.angle = Math.atan2(uy, ux) - Math.PI * 0.5;
   b.blitzTrail = [];
+  b._quietBlitzSfx = quiet;
   if (b.isChallengeBotnet) b.challengeBlitzUsed = true;
-  game.synth.playBotnetLock();
+  if (!quiet) game.synth.playBotnetLock();
   return true;
 }
 
@@ -862,8 +998,8 @@ function getBotnetReturnAnchor(game, b) {
 export function handleMiraiEnemyDestroyed(game, e, directKill = true, destroyEnemyFn = null) {
   if (!e) return;
 
-  // 1) Mirai Legion Polymorph destroyed -> ALL Botnets in that Legion die with it!
-  if (e.type === 'POLYMORPH' && e.miraiLegionId && game.miraiLegions) {
+  // 1) Mirai Legion core (Polymorph or Metamorph mimicking Mirai Legion) destroyed -> ALL Botnets in that Legion die with it!
+  if ((e.type === 'POLYMORPH' || e.type === 'METAMORPH') && e.miraiLegionId && game.miraiLegions) {
     const legion = game.miraiLegions.get(e.miraiLegionId);
     const pal = e.miraiArchetype === 'OFFENSE' ? MIRAI_PALETTES.OFFENSE : MIRAI_PALETTES.DEFENSE;
     if (legion) {
@@ -1020,8 +1156,16 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
 
     if (poly.magnetPulseTimer > 0) poly.magnetPulseTimer = Math.max(0, poly.magnetPulseTimer - dt);
 
-    // 33% HP Emergency Shield Shift: quickly pulls all remaining Legion Botnets frontward to protect the Polymorph!
-    if (!leg.emergencyShieldActive && poly.hp <= poly.maxHp * MIRAI_LEGION_EMERGENCY_HP_RATIO + 0.001) {
+    // 33% HP Emergency Shield Shift: quickly pulls all remaining Legion Botnets frontward to protect the core!
+    // (For Metamorph Mirai Legion form, wait until its +12 HP regen finishes so the random Mirai Formation stays intact first!)
+    const emerThresh = leg.isMetamorphLegion
+      ? (poly.maxHp * 0.25)
+      : (poly.maxHp * MIRAI_LEGION_EMERGENCY_HP_RATIO);
+    if (
+      !leg.emergencyShieldActive &&
+      !(leg.isMetamorphLegion && (poly.regenRemaining || 0) > 0) &&
+      poly.hp <= emerThresh + 0.001
+    ) {
       leg.emergencyShieldActive = true;
       poly.magnetPulseTimer = 1.05;
       const pal = leg.archetype === 'OFFENSE' ? MIRAI_PALETTES.OFFENSE : MIRAI_PALETTES.DEFENSE;
@@ -1140,15 +1284,53 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
             e => e.type === 'BOTNET' && e.miraiLegionId === legId && !isEnemyInfected(game, e)
           );
           const busyCount = myBots.filter(b => b.state === 'BOTNET_LOCK' || b.state === 'BOTNET_BLITZ').length;
-          const maxConcurrent = leg.archetype === 'OFFENSE' ? 3 : 1;
+          const canStartVolley = leg.archetype === 'OFFENSE' ? (busyCount < 3) : (busyCount === 0);
           const readyBots = myBots.filter(b => b.state === 'MIRAI_FORMATION' && !(b.fireDisabledTimer > 0));
           let launched = false;
-          if (readyBots.length > 0 && busyCount < maxConcurrent) {
-            // Offense prioritizes front/outer blitzers; Defense prefers outer shell slots
+          if (readyBots.length > 0 && canStartVolley) {
+            // Every Mirai Legion attack throws either 1 dead-on Botnet or a 3-Botnet triple spread (never 2!)
+            const maxAdd = leg.archetype === 'OFFENSE' ? Math.max(1, 5 - busyCount) : 3;
+            const wantsTriple = Math.random() < MIRAI_LEGION_TRIPLE_VOLLEY_CHANCE;
+            const volleyCount = (wantsTriple && readyBots.length >= 3 && maxAdd >= 3) ? 3 : 1;
+
             const sorted = [...readyBots].sort((a, b) => (a.miraiSlotIdx || 0) - (b.miraiSlotIdx || 0));
-            const chosen = sorted[leg.launchCursor % sorted.length];
-            launched = startBotnetBlitz(game, chosen);
-            if (launched) leg.launchCursor++;
+            const picked = [];
+            const startIdx = leg.launchCursor % sorted.length;
+            for (let k = 0; k < volleyCount; k++) {
+              picked.push(sorted[(startIdx + k) % sorted.length]);
+            }
+            // Order picked Botnets left-to-right so triple spreads fan cleanly around the aimed center shot!
+            picked.sort((a, b) => a.x - b.x);
+
+            const sharedTarget = findBotnetLockTarget(game, poly) || findBotnetLockTarget(game, picked[0]);
+            if (sharedTarget) {
+              const baseAngle = Math.atan2(sharedTarget.y - leg.y, sharedTarget.x - leg.x);
+              let launchedCount = 0;
+              if (picked.length === 1) {
+                if (startBotnetBlitz(game, picked[0], { target: sharedTarget })) {
+                  launchedCount = 1;
+                }
+              } else {
+                // Triple spread: left fans left (+0.23 rad), center aims straight at player, right fans right (-0.23 rad)
+                for (let vi = 0; vi < picked.length; vi++) {
+                  const blitzOpts = vi === 1
+                    ? { target: sharedTarget, quiet: launchedCount > 0 }
+                    : {
+                        target: sharedTarget,
+                        baseAngle,
+                        angleOffset: vi === 0 ? 0.23 : -0.23,
+                        quiet: launchedCount > 0
+                      };
+                  if (startBotnetBlitz(game, picked[vi], blitzOpts)) {
+                    launchedCount++;
+                  }
+                }
+              }
+              if (launchedCount > 0) {
+                launched = true;
+                leg.launchCursor += launchedCount;
+              }
+            }
           }
           leg.blitzTimer = launched
             ? (leg.archetype === 'OFFENSE' ? (1.15 + Math.random() * 0.45) : (2.75 + Math.random() * 0.85))
@@ -1168,7 +1350,7 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
   // -------------------------------------------------------------------------
   for (const poly of [...game.enemies]) {
     const isSoloPoly = poly.type === 'POLYMORPH' && !poly.miraiLegionId;
-    const isMetaPoly = poly.type === 'METAMORPH' && (poly.absorbedType === 'POLYMORPH' || poly.absorbedType === 'MIRAI_LEGION');
+    const isMetaPoly = poly.type === 'METAMORPH' && poly.absorbedType === 'POLYMORPH' && !poly.miraiLegionId;
     if (!isSoloPoly && !isMetaPoly) continue;
     if (poly.magnetPulseTimer > 0) poly.magnetPulseTimer = Math.max(0, poly.magnetPulseTimer - dt);
 
@@ -1434,7 +1616,8 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
       if (e.blitzLockTimer <= 0) {
         e.state = 'BOTNET_BLITZ';
         e.blitzTrail = [];
-        game.synth.playBotnetBlitz();
+        if (!e._quietBlitzSfx) game.synth.playBotnetBlitz();
+        e._quietBlitzSfx = false;
       }
     } else if (e.state === 'BOTNET_BLITZ') {
       if (isEnemyInfected(game, e)) {
@@ -1663,6 +1846,21 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
     bolt.trail.push({ x: bolt.x, y: bolt.y });
     if (bolt.trail.length > 8) bolt.trail.shift();
     bolt.y += bolt.vy * dt;
+
+    const bsHitBolt = hitTestSentryByteShield(game, bolt.x, bolt.y, bolt.radius);
+    if (bsHitBolt) {
+      game.zeroDayBolts.splice(i, 1);
+      game.shotsHit++;
+      damageSentryByteShield(game, bsHitBolt, 2.0, bolt.x, bolt.y, false);
+      game.spawnDeleteBurst(bolt.x, bolt.y, COLORS.payloadMagenta, 8, 125, 'PLAYER');
+      game.spawnPopup(bolt.x, Math.max(46, bolt.y - 24), 'BLOCKED BY BYTESHIELD!', COLORS.forcefieldIce, 1.2);
+      const zd = game.zeroDayState;
+      if (game.zeroDayBolts.length === 0 && zd && zd.phase === 'FIRED') {
+        removePowerupSlot(game, 'PAYLOAD', true);
+      }
+      if (game.updateStatusPills) game.updateStatusPills();
+      continue;
+    }
 
     let hitEnemy = null;
     for (const e of game.enemies) {

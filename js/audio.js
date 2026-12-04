@@ -126,7 +126,9 @@ export class SynthEngine {
               ? [392.0, 587.33, 880.0, 1318.5]
               : (type === 'PAYLOAD'
                 ? [349.23, 523.25, 783.99, 1244.51]
-                : [392.0, 523.25, 783.99, 1046.5])))));
+                : (type === 'FORCEFIELD'
+                  ? [493.88, 659.25, 987.77, 1318.5]
+                  : [392.0, 523.25, 783.99, 1046.5]))))));
     notes.forEach((f, i) => this.tone(f, f * 1.04, 0.11, 'square', 0.18, i * 0.055));
   }
 
@@ -343,6 +345,31 @@ export class SynthEngine {
   playBeaconShield() {
     this.tone(660, 990, 0.1, 'triangle', 0.17, 0);
     this.tone(990, 1320, 0.12, 'sine', 0.14, 0.04);
+  }
+
+  playForcefieldMat() {
+    this.tone(360, 820, 0.11, 'triangle', 0.14, 0);
+    this.tone(720, 1180, 0.09, 'sine', 0.11, 0.03);
+  }
+
+  playForcefieldDemat() {
+    this.tone(860, 340, 0.09, 'triangle', 0.12, 0);
+  }
+
+  playByteShieldHit() {
+    this.tone(780, 1240, 0.065, 'triangle', 0.16, 0);
+    this.tone(1180, 880, 0.055, 'sine', 0.11, 0.015);
+  }
+
+  playByteShieldBreak() {
+    this.noise(0.24, 0.24, 1750);
+    this.tone(1120, 260, 0.22, 'sawtooth', 0.22, 0);
+    this.tone(740, 180, 0.19, 'triangle', 0.16, 0.04);
+  }
+
+  playSentryShot() {
+    this.tone(920, 380, 0.09, 'square', 0.14, 0);
+    this.tone(640, 280, 0.07, 'triangle', 0.10, 0.02);
   }
 
   startTractorBeam() {
