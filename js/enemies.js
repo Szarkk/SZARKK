@@ -9,6 +9,7 @@ import {
   BOTNET_POST_ENTRY_MIN_DELAY,
   BOTNET_START_SECTOR,
   CAPSULE_BOUNDS,
+  CENTOID_ARC_DMG_MULT,
   CENTOID_START_SECTOR,
   CENTOPHAGE_SPEED_MULT,
   CENTOPHAGE_START_SECTOR,
@@ -54,6 +55,7 @@ import {
   METAMORPH_SNIPER_TELEGRAPH,
   METAMORPH_SNIPER_TURN_RATE,
   METAMORPH_START_SECTOR,
+  MIRAI_LASER_DMG_MULT,
   MIRAI_LEGION_START_SECTOR,
   MIRAI_PALETTES,
   PLAYER_MAX_Y,
@@ -65,6 +67,7 @@ import {
   POLYMORPH_START_SECTOR,
   PULSAR_FIRE_INTERVAL,
   PULSAR_HP,
+  PULSAR_LIGHTNING_DMG_MULT,
   PULSAR_START_SECTOR,
   SENTRY_BURST_COUNT,
   SENTRY_BURST_INTERVAL,
@@ -3324,7 +3327,8 @@ function triggerMetamorphAbsorbAndRegen(game, e) {
     e.pulsarTimer = 1.2;
     e.absorbedState = { isPulsarCopy: true };
   } else {
-    // Elite or Master Flux / Null Enforcer
+    // Elite or Master Flux / Null Enforcer (sniper disabled while mimicking Enforcers!)
+    e.metamorphLockTelegraph = 0;
     e.absorbedState = {
       isEnforcerCopy: true,
       isNull: chosen.type.includes('NULL'),
@@ -3415,8 +3419,11 @@ export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white,
     return;
   }
 
+  const isFriendlyFire = !!(opts && opts.friendlyFire);
+
   // Zero-Day 16.0s Damage Bonus: 1.5x damage to infected enemies across ALL active power-ups & player shots!
   if (
+    !isFriendlyFire &&
     game.zeroDayState &&
     game.zeroDayState.phase === 'BONUS' &&
     game.zeroDayState.bonusTimer > 0 &&
@@ -3426,20 +3433,35 @@ export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white,
     dmg *= ZERO_DAY_BONUS_DMG_MULT;
   }
 
-  // Metamorph 24 HP Resistance (-75% damage from the power-up that dealt the most damage to it!)
+  // Innate Enemy Type Resistances:
+  // - All Centoids (Centoid, Super Centoid, Centophage): 50% resistance to Arc Wave + Arc Cannon ('PURPLE')
+  // - Pulsars: 50% resistance to Chain Lightning + Lightning Cannon ('YELLOW')
+  // - Mirai Legion Polymorphs, Mirai Legion Botnets & Solo Polymorphs: 33% resistance to Continuous Laser ('RED')
   const dmgSource = (opts && opts.source) || (opts && opts.fromVirusBullet ? 'PAYLOAD' : 'STANDARD');
+  if (e.isCentoid && dmgSource === 'PURPLE') {
+    dmg *= CENTOID_ARC_DMG_MULT;
+  } else if (e.type === 'PULSAR' && dmgSource === 'YELLOW') {
+    dmg *= PULSAR_LIGHTNING_DMG_MULT;
+  } else if ((e.type === 'POLYMORPH' || (e.type === 'BOTNET' && !!e.miraiLegionId)) && dmgSource === 'RED') {
+    dmg *= MIRAI_LASER_DMG_MULT;
+  }
+
+  // Metamorph 24 HP Resistance (-75% damage from the power-up that dealt the most damage to it; NEVER normal Aurex shots!)
   let resistedHit = false;
-  if (e.type === 'METAMORPH') {
-    if (e.resistedPowerup && dmgSource === e.resistedPowerup) {
+  if (e.type === 'METAMORPH' && !isFriendlyFire) {
+    if (e.resistedPowerup && e.resistedPowerup !== 'STANDARD' && dmgSource === e.resistedPowerup) {
       dmg *= METAMORPH_RESIST_MULT;
       resistedHit = true;
     }
-    if (!e.dmgBySource) e.dmgBySource = {};
-    e.dmgBySource[dmgSource] = (e.dmgBySource[dmgSource] || 0) + dmg;
+    if (dmgSource !== 'STANDARD' && dmgSource !== 'FRIENDLY_FIRE') {
+      if (!e.dmgBySource) e.dmgBySource = {};
+      e.dmgBySource[dmgSource] = (e.dmgBySource[dmgSource] || 0) + dmg;
+    }
   }
 
   // Botnets being shot out from Offense Mirai Legions can be one-shot by any player attack!
   if (
+    !isFriendlyFire &&
     e.type === 'BOTNET' &&
     e.miraiLegionId &&
     e.miraiArchetype === 'OFFENSE' &&
@@ -3451,6 +3473,7 @@ export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white,
 
   // Shooting an individual Polymorph that holds corrupted Botnets releases & restores them back to normal!
   if (
+    !isFriendlyFire &&
     e.type === 'POLYMORPH' &&
     !e.miraiLegionId &&
     !(opts && opts.fromVirusBullet)
@@ -3461,14 +3484,13 @@ export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white,
   e.hp -= dmg;
   e.hitFlash = 0.12;
   if (e.hp <= 0.001) {
-    destroyEnemy(game, idx, true, opts);
+    destroyEnemy(game, idx, !isFriendlyFire, opts);
   } else {
     checkV1SynergyShift(game, e);
 
-    // Metamorph Phase Thresholds: 24 HP -> 75% Resistance; 12 HP -> Absorb random Elite/Master + 12 HP Regen!
+    // Metamorph Phase Thresholds: 24 HP -> 75% Resistance (power-ups ONLY, never normal Aurex shots!); 12 HP -> Absorb + 12 HP Regen!
     if (e.type === 'METAMORPH') {
       if (!e.adaptTriggered24 && e.hp <= METAMORPH_ADAPT_HP + 0.001) {
-        e.adaptTriggered24 = true;
         const pwrKeys = ['CYAN', 'RED', 'PURPLE', 'YELLOW', 'CLONE', 'PLASMA', 'PAYLOAD', 'BEACON'];
         let bestSrc = null;
         let bestDmg = 0;
@@ -3479,12 +3501,14 @@ export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white,
             bestSrc = k;
           }
         }
-        if (!bestSrc) bestSrc = 'STANDARD';
-        e.resistedPowerup = bestSrc;
-        const resistLabel = bestSrc === 'STANDARD' ? 'PULSE' : getPowerupDisplayName(bestSrc, true);
-        game.synth.playMetamorphAdapt();
-        game.spawnDeleteBurst(e.x, e.y, COLORS.metamorphGold, 16, 165);
-        game.spawnPopup(e.x, Math.max(46, e.y - 38), `ADAPTED: -75% ${resistLabel}!`, COLORS.metamorphGold, 1.55);
+        if (bestSrc) {
+          e.adaptTriggered24 = true;
+          e.resistedPowerup = bestSrc;
+          const resistLabel = getPowerupDisplayName(bestSrc, true);
+          game.synth.playMetamorphAdapt();
+          game.spawnDeleteBurst(e.x, e.y, COLORS.metamorphGold, 16, 165);
+          game.spawnPopup(e.x, Math.max(46, e.y - 38), `ADAPTED: -75% ${resistLabel}!`, COLORS.metamorphGold, 1.55);
+        }
       }
       if (!e.absorbTriggered12 && e.hp <= METAMORPH_ABSORB_HP + 0.001) {
         e.absorbTriggered12 = true;
@@ -3516,7 +3540,7 @@ export function destroyEnemy(game, idx, scored = true, opts = null) {
   const wasInfected = isEnemyInfected(game, e);
   const killedByUser = scored && !(opts && opts.fromVirusBullet) && !(opts && opts.chainKilled);
 
-  handleEnforcerDestroyed(game, e);
+  handleEnforcerDestroyed(game, e, scored);
 
   // Pulsar (or Metamorph mimicking Pulsar!) explodes on death into 3-4 omnidirectional downward-trailing spark lines!
   if (e.type === 'PULSAR' || (e.type === 'METAMORPH' && e.absorbedType === 'PULSAR')) {
@@ -3627,7 +3651,7 @@ export function destroyEnemy(game, idx, scored = true, opts = null) {
     triggerInfectedDeathGlitchExplosion(game, e.x, e.y);
   }
 
-  handleMiraiEnemyDestroyed(game, e, !(opts && opts.chainKilled), destroyEnemy);
+  handleMiraiEnemyDestroyed(game, e, !(opts && opts.chainKilled), destroyEnemy, scored);
 }
 
 function getFormationTarget(game, e, clockOverride = null) {
@@ -4092,9 +4116,15 @@ export function updateEnemies(game, dt) {
         p.alive &&
         !p.capturedById
       ) {
-        // Metamorph signature surprise sniper shot (828 px/s, gentle half-turn-rate homing, random 0.5s–3.0s cadence!)
-        // Disabled while in Mirai Legion form so fighting the spawned Botnet formation stays fair!
-        if (e.absorbedType !== 'MIRAI_LEGION') {
+        // Metamorph signature surprise sniper shot (828 px/s, gentle 0.66 rad/s homing, random 1.0s–6.0s cadence!)
+        // Disabled while in Mirai Legion form OR after absorbing any Flux/Null Enforcer of any kind!
+        const metaSniperDisabled =
+          e.absorbedType === 'MIRAI_LEGION' ||
+          e.absorbedType === 'FLUX_ENFORCER' ||
+          e.absorbedType === 'NULL_ENFORCER' ||
+          e.absorbedType === 'MASTER_FLUX_ENFORCER' ||
+          e.absorbedType === 'MASTER_NULL_ENFORCER';
+        if (!metaSniperDisabled) {
           if ((e.metamorphLockTelegraph || 0) > 0) {
             e.metamorphLockTelegraph -= dt;
             e.metamorphLockX = p.x;
@@ -4109,6 +4139,11 @@ export function updateEnemies(game, dt) {
                 vy: Math.sin(ang) * METAMORPH_BULLET_SPEED,
                 color: e.absorbedColor || COLORS.metamorphGold,
                 metamorphLock: true,
+                sourceEnemyId: e.id,
+                hitAllyIds: new Set(),
+                hitShieldIds: new Set(),
+                hitWingIds: new Set(),
+                hitThreadIds: new Set(),
                 speed: METAMORPH_BULLET_SPEED,
                 homingTimer: METAMORPH_SNIPER_HOMING_DUR,
                 turnRate: METAMORPH_SNIPER_TURN_RATE,

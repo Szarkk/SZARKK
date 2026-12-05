@@ -995,7 +995,7 @@ function getBotnetReturnAnchor(game, b) {
   };
 }
 
-export function handleMiraiEnemyDestroyed(game, e, directKill = true, destroyEnemyFn = null) {
+export function handleMiraiEnemyDestroyed(game, e, directKill = true, destroyEnemyFn = null, scored = true) {
   if (!e) return;
 
   // 1) Mirai Legion core (Polymorph or Metamorph mimicking Mirai Legion) destroyed -> ALL Botnets in that Legion die with it!
@@ -1016,7 +1016,7 @@ export function handleMiraiEnemyDestroyed(game, e, directKill = true, destroyEne
         // Mark as chainKilled so linked Botnets do NOT drop 3% individual capsules when core dies!
         bot._chainKilledByPoly = true;
         if (destroyEnemyFn) {
-          destroyEnemyFn(game, bi, true, { skipDrop: true, chainKilled: true });
+          destroyEnemyFn(game, bi, scored, { skipDrop: true, chainKilled: true });
         } else {
           game.spawnDeleteBurst(bot.x, bot.y, pal.hexBot, 10, 145);
           game.enemies.splice(bi, 1);

@@ -7,6 +7,7 @@ import {
   ARC_WAVE_MANUAL_COOLDOWN,
   ARC_WAVE_MAX,
   BEACON_DURATION,
+  BEACON_MAX_ACTIVE,
   BEACON_ORB_SPEED,
   BEACON_PULSE_INTERVAL,
   BEACON_SHIELD_IFRAMES,
@@ -554,7 +555,11 @@ export function updatePlayer(game, dt) {
   if (p.prismShieldWingFlash > 0) p.prismShieldWingFlash = Math.max(0, p.prismShieldWingFlash - dt);
   if (p.beaconShieldIframes > 0) p.beaconShieldIframes = Math.max(0, p.beaconShieldIframes - dt);
   if (p.beaconShieldFlash > 0) p.beaconShieldFlash = Math.max(0, p.beaconShieldFlash - dt);
-  const beaconCurrentlyPlaced = !!(game.pulseBeaconState && game.pulseBeaconState.phase === 'PLACED');
+  const beaconCurrentlyPlaced = !!(
+    game.pulseBeaconState &&
+    Array.isArray(game.pulseBeaconState.beacons) &&
+    game.pulseBeaconState.beacons.length > 0
+  );
   const inBeaconPauseWindow =
     game.sectorPhase === 'PRISM_INTRO' ||
     game.sectorPhase === 'BANNER' ||
@@ -842,14 +847,29 @@ export function updatePlayer(game, dt) {
       bs.orbDir = -1;
     }
     if (!fireJammed && !zeroDayBlocksFire && game.freshFirePress && bs.tapGrace <= 0) {
+      if (!Array.isArray(bs.beacons)) bs.beacons = [];
+      if (bs.beacons.length >= BEACON_MAX_ACTIVE) {
+        bs.beacons.shift();
+      }
+      const newBeacon = {
+        id: (bs.nextBeaconId = (bs.nextBeaconId || 0) + 1),
+        x: bs.orbX,
+        y: bs.orbY,
+        timer: BEACON_DURATION,
+        maxTimer: BEACON_DURATION,
+        pulseCooldown: BEACON_PULSE_INTERVAL, // Strictly emits once every 1.0s (16 pulses total over 16s)!
+        pulsesEmitted: 0,
+        maxPulses: Math.round(BEACON_DURATION / BEACON_PULSE_INTERVAL)
+      };
+      bs.beacons.push(newBeacon);
       bs.phase = 'PLACED';
-      bs.x = bs.orbX;
-      bs.y = bs.orbY;
+      bs.x = newBeacon.x;
+      bs.y = newBeacon.y;
       bs.timer = BEACON_DURATION;
       bs.maxTimer = BEACON_DURATION;
-      bs.pulseCooldown = BEACON_PULSE_INTERVAL; // Strictly emits once every 1.0s (12 pulses total over 12s)!
+      bs.pulseCooldown = BEACON_PULSE_INTERVAL;
       bs.pulsesEmitted = 0;
-      bs.maxPulses = Math.round(BEACON_DURATION / BEACON_PULSE_INTERVAL);
+      bs.maxPulses = newBeacon.maxPulses;
       bs.waitReleaseAfterPlace = true;
       bs.placeSuppressTimer = 0.22;
       if ((p.beaconShieldTimer || 0) > 0) {
@@ -861,7 +881,8 @@ export function updatePlayer(game, dt) {
       game.tapFireBuffer = 0;
       game.redLaserPulseTimer = 0;
       if (game.synth && game.synth.playBeaconPlace) game.synth.playBeaconPlace();
-      game.spawnPopup(bs.x, Math.max(46, bs.y - 26), 'PULSE BEACON ACTIVE!', COLORS.beaconEmerald, 1.35);
+      const placeLabel = bs.beacons.length >= 2 ? 'PULSE BEACON x2 ACTIVE!' : 'PULSE BEACON ACTIVE!';
+      game.spawnPopup(newBeacon.x, Math.max(46, newBeacon.y - 26), placeLabel, COLORS.beaconEmerald, 1.35);
     }
   } else if (bs && bs.phase === 'PLACED') {
     if ((bs.placeSuppressTimer || 0) > 0) {

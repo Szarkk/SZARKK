@@ -7,6 +7,8 @@
 
 import {
   BEACON_DURATION,
+  BEACON_MAX_ACTIVE,
+  BEACON_METAMORPH_DMG_MULT,
   BEACON_PULSE_DMG,
   BEACON_PULSE_INTERVAL,
   BEACON_SHIELD_MAX_HP,
@@ -148,11 +150,11 @@ export const FIELD_GUIDE_ENTRIES = [
   {
     section: 'rules',
     name: 'PULSE BEACON DEPLOYMENT',
-    tag: `${BEACON_DURATION}s • ${BEACON_SHIELD_POST_DUR}s POST SHIELD`,
+    tag: `${BEACON_DURATION}s • MAX ${BEACON_MAX_ACTIVE} • ${BEACON_SHIELD_POST_DUR}s POST`,
     accent: 'emerald',
     lines: [
-      `Press Fire once to launch the oscillating Beacon Orb sweeping up & down relative to your ship; move freely to aim and press Fire again to anchor it for ${BEACON_DURATION}s.`,
-      `Pulses every ${BEACON_PULSE_INTERVAL}s for ${BEACON_PULSE_DMG} damage to enemies in range; grants +1 HP Beacon Shield (max ${BEACON_SHIELD_MAX_HP} HP) on the 1st pulse and once every ${BEACON_SHIELD_PULSE_STRIDE} pulses thereafter. Once the Beacon disappears, your active Pulse Shield lasts for ${BEACON_SHIELD_POST_DUR}s.`
+      `Press Fire once to launch the oscillating Beacon Orb sweeping up & down relative to your ship; move freely to aim and press Fire again to anchor it for ${BEACON_DURATION}s (up to ${BEACON_MAX_ACTIVE} Beacons can exist at once!).`,
+      `Pulses every ${BEACON_PULSE_INTERVAL}s for ${BEACON_PULSE_DMG} damage (${BEACON_METAMORPH_DMG_MULT}x vs Metamorphs!) and grants +1 HP Beacon Shield (max ${BEACON_SHIELD_MAX_HP} HP) on the 1st pulse and once every ${BEACON_SHIELD_PULSE_STRIDE} pulses thereafter. Once your last Beacon disappears, your active Pulse Shield lasts for ${BEACON_SHIELD_POST_DUR}s.`
     ]
   },
   {
@@ -161,18 +163,18 @@ export const FIELD_GUIDE_ENTRIES = [
     tag: `${METAMORPH_HP} HP MASTER`,
     accent: 'gold',
     lines: [
-      `At ${METAMORPH_ADAPT_HP} HP, Metamorph permanently gains 75% resistance against whichever power-up dealt the most damage to it—switch weapons to break through!`,
-      `At ${METAMORPH_ABSORB_HP} HP, it absorbs a random Elite or Master tier enemy's movement & attacks (Centoids copy movement without splitting; Mirai Legion spawns a random Mirai Formation with Botnets and disables its sniper) and regenerates ${METAMORPH_REGEN_TOTAL} HP (+1 HP every ${METAMORPH_REGEN_INTERVAL}s).`
+      `At ${METAMORPH_ADAPT_HP} HP, Metamorph permanently gains 75% resistance against whichever power-up dealt the most damage to it (cannot resist normal Aurex shots)—switch weapons or deploy Pulse Beacons (${BEACON_METAMORPH_DMG_MULT}x dmg) to break through!`,
+      `At ${METAMORPH_ABSORB_HP} HP, it absorbs a random Elite or Master tier enemy's movement & attacks (disables sniper in Mirai Legion & Flux/Null Enforcer forms) and regenerates ${METAMORPH_REGEN_TOTAL} HP (+1 HP every ${METAMORPH_REGEN_INTERVAL}s). Its sniper shots can rip through allies & shields for 0.5 dmg (0 score on ally kills).`
     ]
   },
   {
     section: 'rules',
-    name: 'FLUX VS. NULL COUNTERS',
-    tag: '1.3x MATCHUPS',
+    name: 'FLUX VS. NULL & RESISTANCES',
+    tag: 'COUNTERS & RESISTS',
     accent: 'cyan',
     lines: [
-      `Homing Missiles shatter crimson Null Threads (${NULL_THREAD_HITS}-hit walls) in 1 hit and deal 1.3x to Null Enforcers.`,
-      `Continuous Laser deals 1.3x to Flux Enforcers and 2x vs Normal ships—Flux Threads slow shots ${FLUX_THREAD_BULLET_SLOW}x without dissolving refracted Red Laser bolts, while Null Threads and Mirai Legion Botnets block piercing.`
+      `Homing Missiles shatter crimson Null Threads (${NULL_THREAD_HITS}-hit walls) in 1 hit and deal 1.3x to Null Enforcers; Continuous Laser deals 1.3x to Flux Enforcers, 2x vs Normal ships, and pierces straight through Cyan Flux Threads without dissolving (blocked by Null Threads, ByteShields & Mirai Legions).`,
+      `Innate resistances: All Centoids resist Arc Wave/Cannon by 50%, Pulsars resist Chain Lightning/Cannon by 50% (and cannot be chained), and Mirai Legion Polymorphs/Botnets + Solo Polymorphs resist Continuous Laser by 33%.`
     ]
   },
   {

@@ -4340,6 +4340,7 @@ button.pwr-ready-btn.is-prism-reveal:active {
 .archive-card.tier-mirai-solo {
   border-color: rgba(255, 59, 154, 0.58);
   --px-bdr: rgba(255, 59, 154, 0.65);
+  background: linear-gradient(180deg, rgba(28, 8, 26, 0.94), rgba(6, 28, 28, 0.94));
 }
 
 .archive-card.tier-mirai-legion {
@@ -4351,6 +4352,7 @@ button.pwr-ready-btn.is-prism-reveal:active {
   color: #ffc4e4;
   background: rgba(122, 17, 75, 0.62);
   border-color: rgba(38, 240, 200, 0.6);
+  --px-bdr: rgba(38, 240, 200, 0.6);
 }
 
 .tier-badge.mirai-legion {
@@ -4740,26 +4742,21 @@ button.pwr-ready-btn.pwr-payload {
 .flt-pwr-slot.pwr-beacon .flt-pwr-track { border-color: rgba(38, 240, 200, 0.82); }
 .flt-pwr-slot.pwr-beacon .flt-pwr-fill { background: linear-gradient(90deg, #0d8f79, #26f0c8, #ff3b9a); }
 
-.archive-card.tier-pwr-beacon {
-  border-color: rgba(38, 240, 200, 0.62);
-  background: linear-gradient(155deg, rgba(7, 36, 32, 0.94), rgba(32, 10, 26, 0.94));
-}
-
-.archive-badge.beacon {
-  color: #c8fff3;
-  border-color: rgba(38, 240, 200, 0.78);
-  background: linear-gradient(90deg, rgba(38, 240, 200, 0.18), rgba(255, 59, 154, 0.22));
-}
-
+.archive-card.tier-pwr-beacon,
 .archive-card.tier-metamorph {
-  border-color: rgba(38, 240, 200, 0.64);
-  background: linear-gradient(155deg, rgba(7, 36, 32, 0.95), rgba(36, 9, 28, 0.95));
+  border-color: rgba(38, 240, 200, 0.62);
+  --px-bdr: rgba(38, 240, 200, 0.65);
+  background: linear-gradient(180deg, rgba(6, 28, 28, 0.94), rgba(28, 8, 26, 0.94));
 }
 
+.tier-badge.beacon,
+.tier-badge.metamorph,
+.archive-badge.beacon,
 .archive-badge.metamorph {
   color: #c8fff3;
-  border-color: rgba(38, 240, 200, 0.76);
-  background: linear-gradient(90deg, rgba(38, 240, 200, 0.22), rgba(255, 59, 154, 0.24));
+  background: rgba(13, 87, 76, 0.62);
+  border-color: rgba(255, 59, 154, 0.62);
+  --px-bdr: rgba(255, 59, 154, 0.62);
 }
 
 .sbx-chip.sbx-c-beacon,
@@ -4858,23 +4855,29 @@ button.pwr-ready-btn.pwr-payload {
 
 .archive-card.tier-pwr-forcefield {
   border-color: rgba(154, 176, 255, 0.72);
-  background: linear-gradient(155deg, rgba(16, 22, 54, 0.95), rgba(34, 43, 84, 0.92));
+  --px-bdr: rgba(154, 176, 255, 0.78);
+  background: linear-gradient(180deg, rgba(16, 22, 54, 0.95), rgba(34, 43, 84, 0.92));
 }
 
+.tier-badge.forcefield,
 .archive-badge.forcefield {
   color: #f5f9ff;
   border-color: rgba(154, 176, 255, 0.82);
+  --px-bdr: rgba(154, 176, 255, 0.82);
   background: linear-gradient(90deg, rgba(75, 95, 217, 0.34), rgba(142, 164, 255, 0.24));
 }
 
 .archive-card.tier-sentry {
   border-color: rgba(154, 176, 255, 0.72);
-  background: linear-gradient(155deg, rgba(16, 22, 54, 0.95), rgba(38, 46, 86, 0.94));
+  --px-bdr: rgba(154, 176, 255, 0.78);
+  background: linear-gradient(180deg, rgba(16, 22, 54, 0.95), rgba(38, 46, 86, 0.94));
 }
 
+.tier-badge.sentry,
 .archive-badge.sentry {
   color: #f5f9ff;
   border-color: rgba(154, 176, 255, 0.84);
+  --px-bdr: rgba(154, 176, 255, 0.84);
   background: linear-gradient(90deg, rgba(75, 95, 217, 0.34), rgba(255, 100, 136, 0.26));
 }
 

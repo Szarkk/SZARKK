@@ -126,6 +126,7 @@ export function updateEnforcerBeaming(game, e, dt) {
       p.prismShieldMainFlash = 0;
       p.prismShieldWingFlash = 0;
       p.beaconShield = 0;
+      p.beaconShieldTimer = 0;
       p.beaconShieldIframes = 0;
       p.beaconShieldFlash = 0;
       if (game.masterAbductionWaitRespawn) {
@@ -189,7 +190,7 @@ export function updateCapturedFighterTether(game, e, dt) {
   cf.spin = p.capturedById === e.id ? cf.spin + dt * 10 : 0;
 }
 
-export function handleEnforcerDestroyed(game, e) {
+export function handleEnforcerDestroyed(game, e, scored = true) {
   if (game.activeBeamBoss && game.activeBeamBoss.id === e.id) {
     game.activeBeamBoss = null;
     game.synth.stopTractorBeam();
@@ -215,8 +216,9 @@ export function handleEnforcerDestroyed(game, e) {
       game.dualRescues++;
       game.spawnPopup(e.x, e.y - 22, 'DUAL-FIGHTER RESCUED!', COLORS.emerald, 1.5);
       game.synth.playRescue();
-    } else {
-      // Already Dual Fighter (second captured ship rescued) -> grant Light Prism Aura Shield!
+    } else if (!game.prismShieldUsedThisMatch) {
+      // Already Dual Fighter (second captured ship rescued) -> grant Light Prism Aura Shield (once per match!)
+      game.prismShieldUsedThisMatch = true;
       game.player.prismShieldMain = PRISM_SHIELD_HP;
       game.player.prismShieldWing = PRISM_SHIELD_HP;
       game.player.prismShieldMainIframes = 0;
@@ -224,10 +226,16 @@ export function handleEnforcerDestroyed(game, e) {
       game.player.prismShieldMainFlash = 0;
       game.player.prismShieldWingFlash = 0;
       game.dualRescues++;
-      game.addScore(2500, e.x, e.y - 6, '#7efaff');
+      if (scored) game.addScore(2500, e.x, e.y - 6, '#7efaff');
       game.spawnPopup(e.x, e.y - 26, 'PRISM SHIELD RESCUE!', '#7efaff', 1.55);
       if (game.synth && game.synth.playPrismReveal) game.synth.playPrismReveal('CYAN');
       else game.synth.playRescue();
+      if (game.updateHUD) game.updateHUD();
+    } else {
+      game.dualRescues++;
+      if (scored) game.addScore(2500, e.x, e.y - 6, COLORS.emerald);
+      game.spawnPopup(e.x, e.y - 26, 'FIGHTER RESCUED!', COLORS.emerald, 1.45);
+      game.synth.playRescue();
       if (game.updateHUD) game.updateHUD();
     }
   }
@@ -473,13 +481,15 @@ export function shatterThreadTrail(game, trailIdx, fx, fy, color) {
   game.threadTrails.splice(trailIdx, 1);
 }
 
-export function damageEnforcerWing(game, idx, dmg, quiet = false) {
+export function damageEnforcerWing(game, idx, dmg, quiet = false, scored = true) {
   const ew = game.enforcerWings[idx];
   if (!ew) return;
   ew.hp -= dmg;
   if (ew.hp <= 0.001) {
     const col = ew.variant === 'NULL' ? COLORS.nullRed : COLORS.cyan;
-    game.addScore(150, ew.x, ew.y, col);
+    if (scored) {
+      game.addScore(150, ew.x, ew.y, col);
+    }
     game.spawnDeleteBurst(ew.x, ew.y, col, 14, 150);
     game.synth.playDeleteBurst(false);
     game.enforcerWings.splice(idx, 1);

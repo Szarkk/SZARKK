@@ -6,10 +6,12 @@ import {
   ARC_WAVE_DMG,
   ARC_WAVE_SPEED,
   BEACON_DURATION,
+  BEACON_METAMORPH_DMG_MULT,
   BEACON_PULSE_DMG,
   BEACON_PULSE_INTERVAL,
   BEACON_PULSE_RADIUS,
   BEACON_SHIELD_MAX_HP,
+  BEACON_SHIELD_POST_DUR,
   BEACON_SHIELD_PULSE_STRIDE,
   CANNON_AOE_RADIUS,
   CANNON_SHOT_SPEED,
@@ -33,6 +35,8 @@ import {
   LOGICAL_H,
   LOGICAL_W,
   METAMORPH_BULLET_SPEED,
+  METAMORPH_SNIPER_ALLY_DMG,
+  METAMORPH_SNIPER_NULL_THREAD_DMG,
   METAMORPH_SNIPER_TURN_RATE,
   PLASMA_RING_DMG,
   PLASMA_RING_HIT_COOLDOWN,
@@ -298,9 +302,11 @@ export function updateContinuousLaserBeams(game, dt = 0) {
     let stopY = 0;
     let threadBlock = null; // { y, kind: 'NULL_THREAD' | 'FLUX_THREAD', idx, trailId }
 
-    // 1) Find the closest Thread blocking or refracting this glider's beam
+    // 1) Find the closest crimson Null Thread blocking this glider's beam
+    //    (Continuous Laser now pierces straight through cyan Flux Threads without dissolving into bullets!)
     for (let ti = game.threadTrails.length - 1; ti >= 0; ti--) {
       const trail = game.threadTrails[ti];
+      if (trail.variant !== 'NULL') continue;
       let hitSegY = null;
       for (const seg of trail.segments) {
         const yCross = verticalRaySegIntersectY(beamX, beamBottomY, seg.x1, seg.y1, seg.x2, seg.y2);
@@ -311,7 +317,7 @@ export function updateContinuousLaserBeams(game, dt = 0) {
       if (hitSegY !== null && (!threadBlock || hitSegY > threadBlock.y)) {
         threadBlock = {
           y: hitSegY,
-          kind: trail.variant === 'NULL' ? 'NULL_THREAD' : 'FLUX_THREAD',
+          kind: 'NULL_THREAD',
           idx: ti,
           trailId: trail.id
         };
@@ -322,11 +328,14 @@ export function updateContinuousLaserBeams(game, dt = 0) {
       stopY = threadBlock.y;
     }
 
-    // 1b) Botnets inside a Mirai Legion CANNOT be pierced by Continuous Laser!
-    // Find the closest Mirai Legion Botnet along [stopY .. beamBottomY] and stop the beam on it.
+    // 1b) Mirai Legion Botnets AND Mirai Legion Polymorphs CANNOT be pierced by Continuous Laser!
+    // Find the closest Mirai Legion blocker along [stopY .. beamBottomY] and stop the beam on it.
     let botnetBlock = null;
     for (const e of game.enemies) {
-      if (e.type !== 'BOTNET' || !e.miraiLegionId) continue;
+      const isMiraiBlocker =
+        (e.type === 'BOTNET' && !!e.miraiLegionId) ||
+        (e.type === 'POLYMORPH' && !!e.miraiLegionId);
+      if (!isMiraiBlocker) continue;
       const beamHalfW = e.hitRadius + 5;
       if (e.y <= beamBottomY && e.y >= stopY && Math.abs(e.x - beamX) <= beamHalfW) {
         if (!botnetBlock || e.y > botnetBlock.y) {
@@ -425,45 +434,30 @@ export function updateContinuousLaserBeams(game, dt = 0) {
       }
     }
 
-    // 5) Resolve Thread interaction:
-    //    - Null Red Thread chips proportionally on every rapid tick (same ~1s / 6-hit shatter)
-    //    - Flux Cyan Thread refracts slowed red bolts on the normal FX cadence (no bullet spam)
+    // 5) Resolve Null Thread interaction (Flux Threads are pierced straight through without refracting!)
     if (shouldFxTick) {
       game.shotsFired++;
       if (beamHitAny) game.shotsHit++;
     }
-    if (threadBlock) {
-      if (threadBlock.kind === 'NULL_THREAD' && shouldDamageTick) {
-        const trail = game.threadTrails[threadBlock.idx];
-        if (trail && trail.id === threadBlock.trailId) {
-          trail.hitsRemaining -= RED_LASER_THREAD_CHIP * tickMult;
-          trail.flashTimer = 0.14;
-          if (trail.hitsRemaining <= 0.001) {
-            shatterThreadTrail(game, threadBlock.idx, beamX, stopY, COLORS.nullRed);
-          } else if (shouldFxTick) {
-            game.synth.playThreadDeflect();
-            game.spawnDeleteBurst(beamX, stopY, COLORS.amber, 5, 95);
-          }
+    if (threadBlock && threadBlock.kind === 'NULL_THREAD' && shouldDamageTick) {
+      const trail = game.threadTrails[threadBlock.idx];
+      if (trail && trail.id === threadBlock.trailId) {
+        trail.hitsRemaining -= RED_LASER_THREAD_CHIP * tickMult;
+        trail.flashTimer = 0.14;
+        if (trail.hitsRemaining <= 0.001) {
+          shatterThreadTrail(game, threadBlock.idx, beamX, stopY, COLORS.nullRed);
+        } else if (shouldFxTick) {
+          game.synth.playThreadDeflect();
+          game.spawnDeleteBurst(beamX, stopY, COLORS.amber, 5, 95);
         }
-      } else if (threadBlock.kind === 'FLUX_THREAD' && shouldFxTick) {
-        // Flux Thread Nerf: Continuous Laser refracts into slowed red bolts that DO NOT dissolve (dissolve is regular bullets only!)
-        game.playerBullets.push({
-          x: beamX,
-          y: stopY - 6,
-          vy: -PLAYER_BULLET_SPEED / FLUX_THREAD_BULLET_SLOW,
-          dmg: refractBoltDmg,
-          weakened,
-          purple: false,
-          redLaserBullet: true,
-          skipAccuracyHit: true,
-          slowedByFlux: true,
-          dissolveTimer: 0,
-          dissolveMax: 0
-        });
-        game.synth.playShotSlow();
-        game.spawnDeleteBurst(beamX, stopY, COLORS.nullRed, 4, 68);
       }
     }
+
+    const miraiHitCol = botnetBlock
+      ? (botnetBlock.enemy.type === 'POLYMORPH'
+        ? (botnetBlock.enemy.miraiArchetype === 'DEFENSE' ? COLORS.miraiDefCoral : COLORS.miraiOffViolet)
+        : (botnetBlock.enemy.miraiArchetype === 'DEFENSE' ? COLORS.miraiDefCobalt : COLORS.miraiOffMint))
+      : COLORS.nullRed;
 
     game.activeLaserBeams.push({
       offsetX: ox,
@@ -474,9 +468,7 @@ export function updateContinuousLaserBeams(game, dt = 0) {
       hit: !!(threadBlock || botnetBlock || byteShieldBlock),
       hitColor: byteShieldBlock
         ? COLORS.forcefieldIce
-        : (botnetBlock
-          ? (botnetBlock.enemy.miraiArchetype === 'DEFENSE' ? COLORS.miraiDefCobalt : COLORS.miraiOffMint)
-          : (threadBlock && threadBlock.kind === 'FLUX_THREAD' ? COLORS.cyan : COLORS.nullRed)),
+        : (botnetBlock ? miraiHitCol : COLORS.nullRed),
       impacts
     });
   }
@@ -1182,14 +1174,17 @@ export function fireChainLightning(game, shipOffsets, baseDmg, _weakened, boltId
     }
 
     // 2) Build chain sequence: 1 primary + up to 8 additional edge-to-edge short-range jumps!
-    //    BYTESHIELD RULE: Chain Lightning CANNOT chain off or onto a Sentry's ByteShield!
+    //    BYTESHIELD & PULSAR RULE: Chain Lightning CANNOT chain off or onto Sentry ByteShields or Pulsars!
     const chainTargets = [primary];
     const visitedRefs = new Set([primary.ref]);
     let curX = primary.x;
     let curY = primary.y;
     let curRadius = primary.radius;
 
-    if (primary.kind !== 'BYTESHIELD') {
+    const primaryBlocksChain =
+      primary.kind === 'BYTESHIELD' ||
+      (primary.kind === 'ENEMY' && primary.ref && primary.ref.type === 'PULSAR');
+    if (!primaryBlocksChain) {
       for (let jump = 0; jump < CHAIN_LIGHTNING_MAX_JUMPS; jump++) {
         let nextTarget = null;
         let bestJumpDist = CHAIN_LIGHTNING_JUMP_RANGE;
@@ -1204,7 +1199,7 @@ export function fireChainLightning(game, shipOffsets, baseDmg, _weakened, boltId
         };
 
         for (const e of game.enemies) {
-          if (isSentryByteShieldActive(e)) continue; // Cannot chain onto ByteShielded Sentry!
+          if (isSentryByteShieldActive(e) || e.type === 'PULSAR') continue; // Cannot chain onto ByteShielded Sentry or Pulsar!
           considerJump('ENEMY', e, e.x, e.y, e.hitRadius);
         }
         for (const ew of game.enforcerWings) {
@@ -1380,47 +1375,49 @@ function detonateElectroBallCannon(game, x, y, dmg, aoeRadius, directTarget = nu
     }
   }
 
-  // 4) Limited Lightning Chain: jump to at most 2 OTHER targets (CHAIN_LIGHTNING_CANNON_MAX_JUMPS = 2)!
+  // 4) Lightning Cannon Chain: jump to up to CHAIN_LIGHTNING_CANNON_MAX_JUMPS (6) OTHER targets (cannot chain on Pulsars or ByteShields!)
   const visitedRefs = new Set(aoeHitRefs);
   let curX = x;
   let curY = y;
   let curR = directTarget ? (directTarget.hitRadius || 18) : 18;
   const segments = [];
 
-  for (let jump = 0; jump < CHAIN_LIGHTNING_CANNON_MAX_JUMPS; jump++) {
-    let nextTarget = null;
-    let bestDist = CHAIN_LIGHTNING_JUMP_RANGE;
+  if (!(directTarget && directTarget.type === 'PULSAR')) {
+    for (let jump = 0; jump < CHAIN_LIGHTNING_CANNON_MAX_JUMPS; jump++) {
+      let nextTarget = null;
+      let bestDist = CHAIN_LIGHTNING_JUMP_RANGE;
 
-    const consider = (kind, ref, tx, ty, r) => {
-      if (visitedRefs.has(ref)) return;
-      const edgeDist = Math.max(0, Math.hypot(tx - curX, ty - curY) - curR - r);
-      if (edgeDist <= bestDist) {
-        bestDist = edgeDist;
-        nextTarget = { kind, ref, x: tx, y: ty, radius: r };
+      const consider = (kind, ref, tx, ty, r) => {
+        if (visitedRefs.has(ref)) return;
+        const edgeDist = Math.max(0, Math.hypot(tx - curX, ty - curY) - curR - r);
+        if (edgeDist <= bestDist) {
+          bestDist = edgeDist;
+          nextTarget = { kind, ref, x: tx, y: ty, radius: r };
+        }
+      };
+
+      for (const e of game.enemies) {
+        if (isSentryByteShieldActive(e) || e.type === 'PULSAR') continue; // Cannot chain onto ByteShielded Sentry or Pulsar!
+        consider('ENEMY', e, e.x, e.y, e.hitRadius || 16);
       }
-    };
+      for (const ew of game.enforcerWings) consider('ENFORCER_WING', ew, ew.x, ew.y, 14);
 
-    for (const e of game.enemies) {
-      if (isSentryByteShieldActive(e)) continue; // Cannot chain onto ByteShielded Sentry!
-      consider('ENEMY', e, e.x, e.y, e.hitRadius || 16);
-    }
-    for (const ew of game.enforcerWings) consider('ENFORCER_WING', ew, ew.x, ew.y, 14);
+      if (!nextTarget) break;
+      visitedRefs.add(nextTarget.ref);
+      segments.push(buildLightningPath(curX, curY, nextTarget.x, nextTarget.y));
+      curX = nextTarget.x;
+      curY = nextTarget.y;
+      curR = nextTarget.radius;
 
-    if (!nextTarget) break;
-    visitedRefs.add(nextTarget.ref);
-    segments.push(buildLightningPath(curX, curY, nextTarget.x, nextTarget.y));
-    curX = nextTarget.x;
-    curY = nextTarget.y;
-    curR = nextTarget.radius;
-
-    electroHitAny = true;
-    game.spawnDeleteBurst(nextTarget.x, nextTarget.y, COLORS.yellow, 6, 110, 'PLAYER');
-    if (nextTarget.kind === 'ENFORCER_WING') {
-      const li = game.enforcerWings.indexOf(nextTarget.ref);
-      if (li >= 0) damageEnforcerWing(game, li, dmg);
-    } else if (nextTarget.kind === 'ENEMY') {
-      const ei = game.enemies.indexOf(nextTarget.ref);
-      if (ei >= 0) damageEnemy(game, ei, dmg, nextTarget.x, nextTarget.y, COLORS.yellow, false, { source: 'YELLOW' });
+      electroHitAny = true;
+      game.spawnDeleteBurst(nextTarget.x, nextTarget.y, COLORS.yellow, 6, 110, 'PLAYER');
+      if (nextTarget.kind === 'ENFORCER_WING') {
+        const li = game.enforcerWings.indexOf(nextTarget.ref);
+        if (li >= 0) damageEnforcerWing(game, li, dmg);
+      } else if (nextTarget.kind === 'ENEMY') {
+        const ei = game.enemies.indexOf(nextTarget.ref);
+        if (ei >= 0) damageEnemy(game, ei, dmg, nextTarget.x, nextTarget.y, COLORS.yellow, false, { source: 'YELLOW' });
+      }
     }
   }
 
@@ -1546,7 +1543,7 @@ export function triggerDeathCrossLightning(game, dx, dy) {
       };
 
       for (const e of game.enemies) {
-        if (isSentryByteShieldActive(e)) continue; // Cannot chain onto ByteShielded Sentry!
+        if (isSentryByteShieldActive(e) || e.type === 'PULSAR') continue; // Cannot chain onto ByteShielded Sentry or Pulsar!
         consider('ENEMY', e, e.x, e.y, e.hitRadius);
       }
       for (const ew of game.enforcerWings) consider('ENFORCER_WING', ew, ew.x, ew.y, 14);
@@ -1913,11 +1910,100 @@ export function updateEnemyBullets(game, dt) {
       }
     }
 
+    const prevX = eb.x;
+    const prevY = eb.y;
     eb.x += eb.vx * dt;
     eb.y += eb.vy * dt;
     if (eb.y > LOGICAL_H + 28 || eb.y < -28 || eb.x < -28 || eb.x > LOGICAL_W + 28) {
       game.enemyBullets.splice(curIdx, 1);
       continue;
+    }
+
+    // Metamorph Sniper Friendly-Fire Rip:
+    // Rips straight through allies (including non-piercable enemies & shields) for 0.5 dmg (0 score on ally kill!),
+    // ignores cyan Flux Threads completely, and rips through crimson Null Threads dealing 1 dmg!
+    if (eb.metamorphLock) {
+      if (!eb.hitAllyIds) eb.hitAllyIds = new Set();
+      if (!eb.hitShieldIds) eb.hitShieldIds = new Set();
+      if (!eb.hitWingIds) eb.hitWingIds = new Set();
+      if (!eb.hitThreadIds) eb.hitThreadIds = new Set();
+      const midX = (prevX + eb.x) * 0.5;
+      const midY = (prevY + eb.y) * 0.5;
+
+      // 1) Null Threads: deal 1 dmg and keep ripping right through (Flux Threads ignored!)
+      for (let ti = game.threadTrails.length - 1; ti >= 0; ti--) {
+        const trail = game.threadTrails[ti];
+        if (trail.variant !== 'NULL' || eb.hitThreadIds.has(trail.id)) continue;
+        let touched = false;
+        for (const seg of trail.segments) {
+          if (
+            distToSeg(eb.x, eb.y, seg.x1, seg.y1, seg.x2, seg.y2) <= 10 ||
+            distToSeg(midX, midY, seg.x1, seg.y1, seg.x2, seg.y2) <= 10
+          ) {
+            touched = true;
+            break;
+          }
+        }
+        if (touched) {
+          eb.hitThreadIds.add(trail.id);
+          trail.hitsRemaining -= METAMORPH_SNIPER_NULL_THREAD_DMG;
+          trail.flashTimer = 0.14;
+          if (trail.hitsRemaining <= 0.001) {
+            shatterThreadTrail(game, ti, eb.x, eb.y, COLORS.nullRed);
+          } else {
+            game.synth.playThreadDeflect();
+            game.spawnDeleteBurst(eb.x, eb.y, COLORS.nullRed, 4, 85);
+          }
+        }
+      }
+
+      // 2) Sentry Materialized ByteShields: rip through dealing 0.5 dmg (still continues to hit hull/allies behind!)
+      for (const ally of [...game.enemies]) {
+        if (!ally || ally.id === eb.sourceEnemyId || eb.hitShieldIds.has(ally.id)) continue;
+        if (!isSentryByteShieldActive(ally)) continue;
+        const halfW = SENTRY_SHIELD_HALF_W * clamp(ally.shieldProg || 0, 0, 1);
+        const testPts = [[eb.x, eb.y], [midX, midY]];
+        for (const [tx, ty] of testPts) {
+          if (Math.abs(tx - ally.x) <= halfW + 5) {
+            const arcY = getSentryByteShieldY(ally, tx);
+            if (Math.abs(ty - arcY) <= 12) {
+              eb.hitShieldIds.add(ally.id);
+              damageSentryByteShield(game, ally, METAMORPH_SNIPER_ALLY_DMG, tx, arcY, false);
+              break;
+            }
+          }
+        }
+      }
+
+      // 3) All Ally Enemies (including non-piercable Mirai Legion Polymorphs/Botnets & shielded hulls): 0.5 dmg, 0 score if killed!
+      for (const ally of [...game.enemies]) {
+        if (!ally || ally.id === eb.sourceEnemyId || eb.hitAllyIds.has(ally.id)) continue;
+        const ai = game.enemies.indexOf(ally);
+        if (ai < 0) continue;
+        if (distToSeg(ally.x, ally.y, prevX, prevY, eb.x, eb.y) <= (ally.hitRadius || 16) + 5) {
+          eb.hitAllyIds.add(ally.id);
+          damageEnemy(
+            game,
+            ai,
+            METAMORPH_SNIPER_ALLY_DMG,
+            eb.x,
+            eb.y,
+            eb.color || COLORS.metamorphGold,
+            false,
+            { source: 'FRIENDLY_FIRE', friendlyFire: true, skipDrop: true }
+          );
+        }
+      }
+
+      // 4) Ally Enforcer Wings: 0.5 dmg, 0 score if killed!
+      for (let wi = game.enforcerWings.length - 1; wi >= 0; wi--) {
+        const ew = game.enforcerWings[wi];
+        if (!ew || eb.hitWingIds.has(ew)) continue;
+        if (distToSeg(ew.x, ew.y, prevX, prevY, eb.x, eb.y) <= 17) {
+          eb.hitWingIds.add(ew);
+          damageEnforcerWing(game, wi, METAMORPH_SNIPER_ALLY_DMG, false, false);
+        }
+      }
     }
 
     // Check hits against detached Fighter Clones (3 HP each, respects 1.0s i-frames)
@@ -2254,17 +2340,18 @@ export function updatePlasmaRings(game, dt) {
 }
 
 /* =========================================================================
-   PULSE BEACON POWER-UP (DEPLOYABLE PULSING ORB: 1 DMG TO ENEMIES / +1 SHIELD TO USER)
-   - 12.0s duration once placed (pauses during banners & wave gaps)
-   - Pulses once every 1.0s: 1 dmg to enemies inside radius; grants +1 HP shield
-     (max 3 HP) on its 1st pulse and once every 2 pulses thereafter (Pulses 1, 3, 5, 7, 9, 11).
-   - Once the Beacon disappears, any active Beacon Shield lasts for 8.0 seconds.
+   PULSE BEACON POWER-UP (DEPLOYABLE PULSING ORB: 1 DMG / 2x VS METAMORPH / +1 SHIELD)
+   - Up to 2 Pulse Beacons can exist simultaneously on the field!
+   - 16.0s duration per Beacon (pauses during banners & wave gaps)
+   - Pulses once every 1.0s: 1 dmg to enemies inside radius (2x to Metamorphs!),
+     grants +1 HP shield (max 3 HP) on Pulse 1 and once every 2 pulses thereafter.
+   - Once the last Beacon disappears, any active Beacon Shield lasts for 8.0 seconds.
    ========================================================================= */
-function triggerBeaconPulse(game, bs) {
-  const bx = bs.x;
-  const by = bs.y;
+function triggerBeaconPulse(game, beacon, bs) {
+  const bx = beacon.x;
+  const by = beacon.y;
   const r = BEACON_PULSE_RADIUS;
-  const pulseIdx = Math.max(1, bs.pulsesEmitted || 1);
+  const pulseIdx = Math.max(1, beacon.pulsesEmitted || 1);
   const isShieldPulse = ((pulseIdx - 1) % BEACON_SHIELD_PULSE_STRIDE) === 0;
 
   if (!Array.isArray(bs.pulses)) bs.pulses = [];
@@ -2283,13 +2370,14 @@ function triggerBeaconPulse(game, bs) {
   }
   game.spawnDeleteBurst(bx, by, COLORS.beaconEmerald, 6, 90, 'PLAYER');
 
-  const dmg = BEACON_PULSE_DMG * getPlayerDamageMult(game);
+  const baseDmg = BEACON_PULSE_DMG * getPlayerDamageMult(game);
 
-  // 1) Damage all enemies inside the Beacon pulse radius (snapshot-safe!)
+  // 1) Damage all enemies inside the Beacon pulse radius (2x damage to Metamorphs! Snapshot-safe!)
   for (const e of [...game.enemies]) {
     const ei = game.enemies.indexOf(e);
     if (ei < 0) continue;
     if (Math.hypot(e.x - bx, e.y - by) <= r + (e.hitRadius || 16)) {
+      const dmg = e.type === 'METAMORPH' ? (baseDmg * BEACON_METAMORPH_DMG_MULT) : baseDmg;
       if (isSentryByteShieldActive(e) && by > e.y + 8) {
         damageSentryByteShield(game, e, dmg, e.x, getSentryByteShieldY(e, e.x), false);
       } else {
@@ -2302,7 +2390,7 @@ function triggerBeaconPulse(game, bs) {
   for (let li = game.enforcerWings.length - 1; li >= 0; li--) {
     const ew = game.enforcerWings[li];
     if (Math.hypot(ew.x - bx, ew.y - by) <= r + 14) {
-      damageEnforcerWing(game, li, dmg);
+      damageEnforcerWing(game, li, baseDmg);
     }
   }
 
@@ -2351,7 +2439,7 @@ export function updatePulseBeacon(game, dt) {
     }
   }
 
-  if (bs.phase !== 'PLACED') return;
+  if (!Array.isArray(bs.beacons) || bs.beacons.length === 0) return;
 
   const inPauseWindow =
     game.sectorPhase === 'PRISM_INTRO' ||
@@ -2363,31 +2451,54 @@ export function updatePulseBeacon(game, dt) {
 
   if (inPauseWindow) return;
 
-  bs.timer = Math.max(0, bs.timer - dt);
-  if (hasPowerup(game, 'BEACON')) {
-    game.powerup.slots.BEACON = (bs.timer / Math.max(0.1, bs.maxTimer || BEACON_DURATION)) * POWERUP_MAX_ENERGY;
-  }
-
-  const maxPulses = bs.maxPulses || Math.round(BEACON_DURATION / BEACON_PULSE_INTERVAL);
-  bs.pulseCooldown = (bs.pulseCooldown ?? BEACON_PULSE_INTERVAL) - dt;
-  if (bs.pulseCooldown <= 0 && (bs.pulsesEmitted || 0) < maxPulses) {
-    // Strict 1.0s heartbeat cadence — clamp carryover so a frame hitch can never double-fire!
-    bs.pulseCooldown = BEACON_PULSE_INTERVAL + Math.max(-0.05, bs.pulseCooldown);
-    bs.pulsesEmitted = (bs.pulsesEmitted || 0) + 1;
-    triggerBeaconPulse(game, bs);
-  }
-
-  if (bs.timer <= 0.001) {
-    // Emit the exact 12th pulse cleanly on expiry if timing fell a hair short of 12.00s
-    if ((bs.pulsesEmitted || 0) < maxPulses) {
-      bs.pulsesEmitted = maxPulses;
-      triggerBeaconPulse(game, bs);
+  let anyExpired = false;
+  for (let bi = bs.beacons.length - 1; bi >= 0; bi--) {
+    const b = bs.beacons[bi];
+    b.timer = Math.max(0, (b.timer || 0) - dt);
+    const maxPulses = b.maxPulses || Math.round(BEACON_DURATION / BEACON_PULSE_INTERVAL);
+    b.pulseCooldown = (b.pulseCooldown ?? BEACON_PULSE_INTERVAL) - dt;
+    if (b.pulseCooldown <= 0 && (b.pulsesEmitted || 0) < maxPulses) {
+      // Strict 1.0s heartbeat cadence — clamp carryover so a frame hitch can never double-fire!
+      b.pulseCooldown = BEACON_PULSE_INTERVAL + Math.max(-0.05, b.pulseCooldown);
+      b.pulsesEmitted = (b.pulsesEmitted || 0) + 1;
+      triggerBeaconPulse(game, b, bs);
     }
-    const leftoverPulses = Array.isArray(bs.pulses) ? bs.pulses : [];
-    removePowerupSlot(game, 'BEACON', false);
-    // Preserve last fading shockwave ring visually after slot expires
-    if (game.pulseBeaconState) {
-      game.pulseBeaconState.pulses = leftoverPulses;
+
+    if (b.timer <= 0.001) {
+      // Emit the exact final (16th) pulse cleanly on expiry if timing fell a hair short of 16.00s
+      if ((b.pulsesEmitted || 0) < maxPulses) {
+        b.pulsesEmitted = maxPulses;
+        triggerBeaconPulse(game, b, bs);
+      }
+      bs.beacons.splice(bi, 1);
+      anyExpired = true;
+    }
+  }
+
+  // Sync top-level summary timer & power-up gauge fill to longest-lived active Beacon
+  if (bs.beacons.length > 0) {
+    const maxLeft = bs.beacons.reduce((m, b) => Math.max(m, b.timer || 0), 0);
+    const newest = bs.beacons[bs.beacons.length - 1];
+    bs.x = newest.x;
+    bs.y = newest.y;
+    bs.timer = maxLeft;
+    bs.maxTimer = BEACON_DURATION;
+    if (hasPowerup(game, 'BEACON') && bs.phase === 'PLACED') {
+      game.powerup.slots.BEACON = (maxLeft / Math.max(0.1, BEACON_DURATION)) * POWERUP_MAX_ENERGY;
+    }
+  } else if (anyExpired) {
+    // Last deployed Beacon just vanished -> start the 8.0s post-disappear Beacon Shield countdown!
+    if (game.player && (game.player.beaconShield || 0) > 0) {
+      game.player.beaconShieldTimer = BEACON_SHIELD_POST_DUR;
+      if (game.updateHUD) game.updateHUD();
+    }
+    if (bs.phase === 'PLACED') {
+      const leftoverPulses = Array.isArray(bs.pulses) ? bs.pulses : [];
+      removePowerupSlot(game, 'BEACON', false);
+      // Preserve last fading shockwave rings visually after slot expires
+      if (game.pulseBeaconState) {
+        game.pulseBeaconState.pulses = leftoverPulses;
+      }
     }
   }
 }

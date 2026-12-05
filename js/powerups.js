@@ -118,6 +118,8 @@ export function createPulseBeaconState() {
     pulseCooldown: BEACON_PULSE_INTERVAL,
     pulsesEmitted: 0,
     maxPulses: Math.round(BEACON_DURATION / BEACON_PULSE_INTERVAL),
+    nextBeaconId: 1,
+    beacons: [],
     pulses: []
   };
 }
@@ -143,6 +145,7 @@ export function resetPulseBeaconState(game) {
   bs.pulseCooldown = BEACON_PULSE_INTERVAL;
   bs.pulsesEmitted = 0;
   bs.maxPulses = Math.round(BEACON_DURATION / BEACON_PULSE_INTERVAL);
+  bs.beacons = [];
   bs.pulses = [];
 }
 
@@ -249,7 +252,7 @@ export function getActivePowerups(game) {
     if (type === 'PURPLE' && (awPhase === 'CANNON_READY' || awPhase === 'CANNON_CHARGING')) return true;
     if (type === 'PLASMA' && ps && (ps.phase === 'AIMING' || ps.phase === 'FIRING' || ps.borderActive)) return true;
     if (type === 'PAYLOAD' && zd && (zd.phase === 'READY' || zd.phase === 'CHARGING' || zd.phase === 'FIRED' || (zd.phase === 'BONUS' && zd.bonusTimer > 0))) return true;
-    if (type === 'BEACON' && bs && (bs.phase === 'READY' || bs.phase === 'AIMING' || (bs.phase === 'PLACED' && bs.timer > 0))) return true;
+    if (type === 'BEACON' && bs && (bs.phase === 'READY' || bs.phase === 'AIMING' || (Array.isArray(bs.beacons) && bs.beacons.length > 0))) return true;
     return (game.powerup.slots[type] || 0) > 0;
   });
 }
@@ -289,11 +292,16 @@ function pausePowerupSlot(game, type) {
     snapshot = { ...game.zeroDayState };
     resetZeroDayState(game);
   } else if (type === 'BEACON' && game.pulseBeaconState) {
-    if (game.pulseBeaconState.phase === 'PLACED' && game.player && (game.player.beaconShield || 0) > 0) {
+    const hadLiveBeacon = Array.isArray(game.pulseBeaconState.beacons) && game.pulseBeaconState.beacons.length > 0;
+    if (hadLiveBeacon && game.player && (game.player.beaconShield || 0) > 0) {
       game.player.beaconShieldTimer = BEACON_SHIELD_POST_DUR;
       if (game.updateHUD) game.updateHUD();
     }
-    snapshot = { ...game.pulseBeaconState, pulses: [] };
+    snapshot = {
+      ...game.pulseBeaconState,
+      beacons: (game.pulseBeaconState.beacons || []).map(b => ({ ...b })),
+      pulses: []
+    };
     resetPulseBeaconState(game);
   } else if (type === 'FORCEFIELD' && game.forcefieldState) {
     snapshot = { ...game.forcefieldState };
@@ -344,8 +352,11 @@ function resumeNextPausedPowerup(game) {
     } else if (type === 'PAYLOAD' && snapshot && game.zeroDayState) {
       Object.assign(game.zeroDayState, snapshot);
     } else if (type === 'BEACON' && snapshot && game.pulseBeaconState) {
-      Object.assign(game.pulseBeaconState, snapshot, { pulses: [] });
-      if (game.pulseBeaconState.phase === 'PLACED' && game.player && (game.player.beaconShieldTimer || 0) > 0) {
+      Object.assign(game.pulseBeaconState, snapshot, {
+        beacons: (snapshot.beacons || []).map(b => ({ ...b })),
+        pulses: []
+      });
+      if (game.pulseBeaconState.beacons.length > 0 && game.player && (game.player.beaconShieldTimer || 0) > 0) {
         game.player.beaconShieldTimer = 0;
         if (game.updateHUD) game.updateHUD();
       }
@@ -425,9 +436,13 @@ export function removePowerupSlot(game, type, silent = false) {
   } else if (type === 'PAYLOAD') {
     resetZeroDayState(game);
   } else if (type === 'BEACON') {
-    if (
+    const hadLiveBeacon = !!(
       game.pulseBeaconState &&
-      game.pulseBeaconState.phase === 'PLACED' &&
+      Array.isArray(game.pulseBeaconState.beacons) &&
+      game.pulseBeaconState.beacons.length > 0
+    );
+    if (
+      hadLiveBeacon &&
       game.player &&
       (game.player.beaconShield || 0) > 0
     ) {
@@ -969,10 +984,9 @@ export function collectCapsule(game, cap) {
   } else if (cap.type === 'BEACON') {
     if (!game.pulseBeaconState) game.pulseBeaconState = createPulseBeaconState();
     const bs = game.pulseBeaconState;
-    if (bs.phase === 'PLACED' && game.player && (game.player.beaconShield || 0) > 0) {
-      game.player.beaconShieldTimer = BEACON_SHIELD_POST_DUR;
-      if (game.updateHUD) game.updateHUD();
-    }
+    if (!Array.isArray(bs.beacons)) bs.beacons = [];
+    // Keep existing placed Beacon(s) active on the field (up to 2 concurrent Beacons!) while arming the next orb!
+    const liveCount = bs.beacons.length;
     bs.phase = 'READY';
     bs.orbX = game.player ? game.player.x : LOGICAL_W * 0.5;
     bs.orbY = game.player ? Math.max(48, game.player.y - 24) : LOGICAL_H - 80;
@@ -981,16 +995,11 @@ export function collectCapsule(game, cap) {
     bs.tapQueued = false;
     bs.waitReleaseAfterPlace = false;
     bs.placeSuppressTimer = 0;
-    bs.timer = BEACON_DURATION;
-    bs.maxTimer = BEACON_DURATION;
-    bs.pulseCooldown = BEACON_PULSE_INTERVAL;
-    bs.pulsesEmitted = 0;
-    bs.maxPulses = Math.round(BEACON_DURATION / BEACON_PULSE_INTERVAL);
     game.freshFirePress = false;
     game.tapFireBuffer = 0;
-    const label = alreadyHasSame
-      ? 'BEACON REARMED! TAP FIRE!'
-      : 'PULSE BEACON READY! TAP FIRE';
+    const label = liveCount >= 1
+      ? `BEACON ${Math.min(2, liveCount + 1)} READY! TAP FIRE!`
+      : (alreadyHasSame ? 'BEACON REARMED! TAP FIRE!' : 'PULSE BEACON READY! TAP FIRE');
     game.spawnPopup(game.player.x, game.player.y - 36, label, COLORS.beaconEmerald, 1.5);
   } else if (cap.type === 'FORCEFIELD') {
     if (!game.forcefieldState) game.forcefieldState = createForcefieldState();

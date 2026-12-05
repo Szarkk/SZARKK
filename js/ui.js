@@ -1857,18 +1857,33 @@ export function updateStatusPills(game) {
         }
       } else if (type === 'BEACON') {
         const bs = game.pulseBeaconState;
+        const liveList = (bs && Array.isArray(bs.beacons)) ? bs.beacons : [];
+        const liveCount = liveList.length;
+        const maxLeft = liveList.reduce((m, b) => Math.max(m, b.timer || 0), 0);
         if (bs && bs.phase === 'READY') {
-          if (refs.elName) refs.elName.textContent = compact ? 'BEACON' : 'PULSE BEACON // TAP FIRE';
-          refs.elVal.textContent = 'TAP';
+          if (refs.elName) {
+            refs.elName.textContent = liveCount > 0
+              ? (compact ? `BEACON +${liveCount}` : `BEACON ${Math.min(2, liveCount + 1)} // TAP FIRE`)
+              : (compact ? 'BEACON' : 'PULSE BEACON // TAP FIRE');
+          }
+          refs.elVal.textContent = liveCount > 0 ? `${maxLeft.toFixed(0)}s•TAP` : 'TAP';
           refs.fill.style.width = '100%';
         } else if (bs && bs.phase === 'AIMING') {
-          if (refs.elName) refs.elName.textContent = compact ? 'PLACE!' : 'BEACON // FIRE TO PLACE';
-          refs.elVal.textContent = 'AIM';
+          if (refs.elName) {
+            refs.elName.textContent = liveCount > 0
+              ? (compact ? `PLACE #${Math.min(2, liveCount + 1)}` : `BEACON #${Math.min(2, liveCount + 1)} // FIRE TO PLACE`)
+              : (compact ? 'PLACE!' : 'BEACON // FIRE TO PLACE');
+          }
+          refs.elVal.textContent = liveCount > 0 ? `${maxLeft.toFixed(0)}s•AIM` : 'AIM';
           refs.fill.style.width = '100%';
-        } else if (bs && bs.phase === 'PLACED') {
-          const bPct = clamp((bs.timer / Math.max(0.1, bs.maxTimer || BEACON_DURATION)) * 100, 0, 100);
-          if (refs.elName) refs.elName.textContent = compact ? 'BEACON' : 'PULSE BEACON';
-          refs.elVal.textContent = `${bs.timer.toFixed(1)}s`;
+        } else if (liveCount > 0) {
+          const bPct = clamp((maxLeft / Math.max(0.1, BEACON_DURATION)) * 100, 0, 100);
+          if (refs.elName) {
+            refs.elName.textContent = liveCount >= 2
+              ? (compact ? `BEACON x${liveCount}` : `PULSE BEACON x${liveCount}`)
+              : (compact ? 'BEACON' : 'PULSE BEACON');
+          }
+          refs.elVal.textContent = `${maxLeft.toFixed(1)}s`;
           refs.fill.style.width = `${bPct}%`;
         } else {
           if (refs.elName) refs.elName.textContent = 'PULSE BEACON';

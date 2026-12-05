@@ -2551,13 +2551,15 @@ export function drawPulseBeaconFx(ctx, game, isPixel = true) {
   }
 
   // Helper: Draw Beacon 3 — Monolith Diamond Emitter (Signal Teal main + Glitch Magenta core!)
-  const drawBeaconOrb = (ox, oy, placed, timerRatio = 1) => {
+  const drawBeaconOrb = (ox, oy, placed, timerRatio = 1, pulseCooldownVal = BEACON_PULSE_INTERVAL) => {
     const rx = Math.round(ox);
     const ry = Math.round(oy);
     const beatProg = placed
-      ? clamp(1 - (bs.pulseCooldown ?? BEACON_PULSE_INTERVAL) / BEACON_PULSE_INTERVAL, 0, 1)
+      ? clamp(1 - (pulseCooldownVal ?? BEACON_PULSE_INTERVAL) / BEACON_PULSE_INTERVAL, 0, 1)
       : 0.5;
-    const justPulsed = placed && Array.isArray(bs.pulses) && bs.pulses.some(pr => (pr.maxLife - pr.life) < 0.22);
+    const justPulsed = placed && Array.isArray(bs.pulses) && bs.pulses.some(
+      pr => Math.hypot(pr.x - ox, pr.y - oy) < 4 && (pr.maxLife - pr.life) < 0.22
+    );
     const beatPeak = placed && (justPulsed || beatProg > 0.88);
     const pulseW = beatPeak ? 1 : 0;
 
@@ -2676,7 +2678,15 @@ export function drawPulseBeaconFx(ctx, game, isPixel = true) {
     ctx.restore();
   };
 
-  // 2) AIMING: vertical tracking rail + sweeping Monolith Diamond + dotted radius preview!
+  // 2) Draw ALL active placed Pulse Beacons (up to 2 concurrent Beacons on field!)
+  if (Array.isArray(bs.beacons) && bs.beacons.length > 0) {
+    for (const b of bs.beacons) {
+      const ratio = clamp((b.timer || 0) / Math.max(0.1, b.maxTimer || BEACON_DURATION), 0, 1);
+      drawBeaconOrb(b.x, b.y, true, ratio, b.pulseCooldown);
+    }
+  }
+
+  // 3) AIMING: vertical tracking rail + sweeping Monolith Diamond + dotted radius preview (works even with 1st Beacon live!)
   if (bs.phase === 'AIMING' && p && p.alive) {
     ctx.save();
     ctx.strokeStyle = 'rgba(38, 240, 200, 0.36)';
@@ -2694,9 +2704,6 @@ export function drawPulseBeaconFx(ctx, game, isPixel = true) {
     ctx.setLineDash([]);
     ctx.restore();
     drawBeaconOrb(bs.orbX, bs.orbY, false, 1);
-  } else if (bs.phase === 'PLACED') {
-    const ratio = clamp((bs.timer || 0) / Math.max(0.1, bs.maxTimer || BEACON_DURATION), 0, 1);
-    drawBeaconOrb(bs.x, bs.y, true, ratio);
   }
 }
 

@@ -912,8 +912,18 @@ function populateSandboxDom(game) {
         e.currentTarget.blur();
         game.synth.unlock();
         if (hasPowerup(game, cap.id)) {
-          removePowerupSlot(game, cap.id, true);
-          updateStatusPills(game);
+          const canAddSecondBeacon =
+            cap.id === 'BEACON' &&
+            game.pulseBeaconState &&
+            game.pulseBeaconState.phase === 'PLACED' &&
+            Array.isArray(game.pulseBeaconState.beacons) &&
+            game.pulseBeaconState.beacons.length < 2;
+          if (canAddSecondBeacon) {
+            collectCapsule(game, { type: cap.id, x: game.player.x, y: game.player.y });
+          } else {
+            removePowerupSlot(game, cap.id, true);
+            updateStatusPills(game);
+          }
         } else {
           collectCapsule(game, { type: cap.id, x: game.player.x, y: game.player.y });
         }
