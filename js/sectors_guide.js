@@ -1,0 +1,334 @@
+/* =========================================================================
+   SZARKK — DATA-DRIVEN SECTORS PROGRESSION CATALOG (NEXUS ARCHIVE TAB)
+   Lists every Sector's newly unlocked enemies, power-up capsules (rendered
+   with live canvas animations), wave escalation, formations & challenges.
+   All numbers pull directly from config.js so the database never drifts.
+   ========================================================================= */
+
+import {
+  ALPHA_CENTOID_DROP_CHANCE,
+  ALPHA_CENTOID_SEG_HP,
+  ARC_WAVE_DMG,
+  ARC_WAVE_MAX,
+  BEACON_DURATION,
+  BEACON_MAX_ACTIVE,
+  BEACON_METAMORPH_DMG_MULT,
+  BEACON_PULSE_DMG,
+  BOTNET_HP,
+  CANNON_SHOT_DMG,
+  CENTOID_HEAD_HP,
+  CENTOID_SEGMENTS,
+  CENTOPHAGE_DROP_PLASMA,
+  CENTOPHAGE_HEAD_HP,
+  CENTOPHAGE_SEGMENTS,
+  CENTOPHAGE_SPEED_MULT,
+  CHAIN_LIGHTNING_CANNON_DMG,
+  CHAIN_LIGHTNING_DMG,
+  CHALLENGE_ELITE_START,
+  CHALLENGE_EXTRA_ROUND_START,
+  CHALLENGE_INTERVAL,
+  CHALLENGE_MASTER_START,
+  CLONE_DURATION,
+  CLONE_HP,
+  COST_SWAP_CHANCE,
+  CYAN_POWERUP_START_WAVE,
+  ELITE_ABDUCTION_CHANCE,
+  ELITE_ENFORCER_HP,
+  ELITE_FLUX_START_WAVE,
+  FIRE_COOLDOWN,
+  FLOATING_CAPSULE_CHANCE,
+  FORCEFIELD_MAX_HP,
+  HARD_FIELD_DEBUFF_CHANCE,
+  HARD_FIELD_DEBUFF_DUR,
+  HARD_MODE_CHALLENGE_OFFSET,
+  HARD_MODE_MAX_UNLOCK_SECTOR,
+  HARD_MODE_SECTOR_OFFSET,
+  MASTER_ABDUCTION_CHANCE,
+  MASTER_ENFORCER_HP,
+  MASTER_STREAK_REWARD_COUNT,
+  METAMORPH_ABSORB_HP,
+  METAMORPH_ADAPT_HP,
+  METAMORPH_DROP_BEACON,
+  METAMORPH_HP,
+  MIRAI_DEFENSE_MAX_BOTNETS,
+  MIRAI_LEGION_DEFENSE_POLY_HP,
+  MIRAI_LEGION_POLY_HP,
+  MIRAI_OFFENSE_MAX_BOTNETS,
+  MIRAI_POLY_PAYLOAD_DROP,
+  NULL_FIELD_DMG_MULT,
+  NULL_THREAD_HITS,
+  PLASMA_RING_COUNT,
+  PLASMA_RING_DMG,
+  POLYMORPH_HP,
+  POLYMORPH_MAX_BOTNETS,
+  PULSAR_DROP_CHANCE,
+  PULSAR_HP,
+  PULSAR_JAM_DUR,
+  RED_LASER_DRAIN_PER_SEC,
+  POWERUP_MAX_ENERGY,
+  SENTRY_DROP_FORCEFIELD,
+  SENTRY_HP,
+  SENTRY_SHIELD_HP,
+  SOLO_POLY_PAYLOAD_DROP,
+  STANDARD_WAVES_PER_SECTOR,
+  SUPER_CENTOID_HEAD_HP,
+  SUPER_CENTOID_SEGMENTS,
+  TRACTOR_MAX_PER_SECTOR,
+  TRACTOR_POST_CHALLENGE_CHANCE,
+  V1_ENFORCER_HP,
+  ZERO_DAY_BONUS_DMG_MULT,
+  ZERO_DAY_BONUS_DUR,
+  ZERO_DAY_VIRUS_DUR
+} from './config.js';
+
+const pct = (v) => `${Math.round(v * 100)}%`;
+const LASER_DPS = (2.0 / FIRE_COOLDOWN).toFixed(1);
+const LASER_SECS = Math.round(POWERUP_MAX_ENERGY / RED_LASER_DRAIN_PER_SEC);
+
+export const SECTOR_ENTRIES = [
+  {
+    id: 'SEC_01',
+    shortLabel: '01',
+    title: 'SECTOR 01',
+    subtitle: 'V1 ENFORCER PATROL',
+    badge: `${STANDARD_WAVES_PER_SECTOR} WAVES`,
+    accent: 'cyan',
+    metaChips: [
+      { text: `${STANDARD_WAVES_PER_SECTOR} SILENT WAVES`, cls: '' },
+      { text: '5 BASE FORMATIONS', cls: 'emerald' },
+      { text: 'NO CAPSULES YET', cls: 'gold' }
+    ],
+    enemies: [
+      { id: 'DRONE', name: 'DRONE', sub: 'NORMAL • 1 HP', badgeCls: 'basic' },
+      { id: 'INTERCEPTOR', name: 'INTERCEPTOR', sub: 'NORMAL • 1 HP', badgeCls: 'basic' },
+      { id: 'V1_ENFORCER', name: 'V1 ENFORCER', sub: `ADV • ${V1_ENFORCER_HP} HP`, badgeCls: 'commander' }
+    ],
+    capsules: [],
+    emptyCapsulesText: 'No power-up capsules drop in Sector 01 — capsules begin in Sector 02 Wave 3.',
+    notes: [
+      'Opens with 4 top-row V1 Enforcers over classic Phalanx, Chevron, Twin Flanks, Diamond & Arch formations.',
+      `V1 Enforcers attempt up to ${TRACTOR_MAX_PER_SECTOR} Tractor Beam abductions per sector — rescue your captured ship to unlock Dual Fighter!`,
+      'Extra lives (1UP) award at 20,000 pts and every 35,000 pts after (grants Dual Fighter at 5 lives, or banks Ready capsules once unlocked).'
+    ]
+  },
+  {
+    id: 'SEC_02',
+    shortLabel: '02',
+    title: 'SECTOR 02',
+    subtitle: 'FLUX DEBUT & FIRST DATA STREAM',
+    badge: 'CH.01 AFTER',
+    accent: 'cyan',
+    metaChips: [
+      { text: `WAVE ${ELITE_FLUX_START_WAVE}+ ELITE DEBUT`, cls: 'warn' },
+      { text: `${pct(FLOATING_CAPSULE_CHANCE)} FLOATING CAPS`, cls: 'emerald' },
+      { text: 'CH.01 DATA STREAM', cls: 'gold' }
+    ],
+    enemies: [
+      { id: 'BOTNET', name: 'BOTNET', sub: `NORMAL • ${BOTNET_HP} HP`, badgeCls: 'payload' },
+      { id: 'FLUX_ENFORCER', name: 'ELITE FLUX', sub: `W${ELITE_FLUX_START_WAVE}+ • ${ELITE_ENFORCER_HP} HP`, badgeCls: 'elite-cyan' },
+      { id: 'ENFORCER_WING', name: 'ENFORCER WING', sub: 'DEPLOY • 1 HP', badgeCls: 'deploy' }
+    ],
+    capsules: [
+      { id: 'CAPSULE_CYAN', name: 'HOMING MISSILES', sub: `W${CYAN_POWERUP_START_WAVE}+ • 1x2 DMG`, badgeCls: 'elite-cyan' }
+    ],
+    notes: [
+      `Waves 1–2 run classic V1 Enforcers; Wave ${ELITE_FLUX_START_WAVE} introduces 1 Elite Enforcer [Flux] (${pct(ELITE_ABDUCTION_CHANCE)}/wave Elite abduction roll) + Cyan Capsules, escalating to 2 Elites on Wave 4.`,
+      `Floating capsules (${pct(FLOATING_CAPSULE_CHANCE)}/wave), 0.1% mob drops, Flux Threads, and V1 Cyan Synergy (+30% enemy speed pulse) activate at Wave ${CYAN_POWERUP_START_WAVE}+.`,
+      `Clearing Sector 02 launches Challenge 01 (CH.01 Data Stream) — after any Challenge, a V1 Enforcer has an ${pct(TRACTOR_POST_CHALLENGE_CHANCE)} abduction chance!`
+    ]
+  },
+  {
+    id: 'SEC_03',
+    shortLabel: '03',
+    title: 'SECTOR 03',
+    subtitle: 'NULL THREADS & SOLO POLYMORPHS',
+    badge: `${STANDARD_WAVES_PER_SECTOR} WAVES`,
+    accent: 'red',
+    metaChips: [
+      { text: '1 -> 3 ELITES (W1-W4)', cls: 'warn' },
+      { text: `${NULL_THREAD_HITS}-HIT NULL WALLS`, cls: 'warn' },
+      { text: `${pct(SOLO_POLY_PAYLOAD_DROP)} ZERO-DAY DROP (EARLY!)`, cls: 'gold' }
+    ],
+    enemies: [
+      { id: 'NULL_ENFORCER', name: 'ELITE NULL', sub: `ELITE • ${ELITE_ENFORCER_HP} HP`, badgeCls: 'elite-red' },
+      { id: 'POLYMORPH', name: 'POLYMORPH', sub: `ELITE • ${POLYMORPH_HP} HP`, badgeCls: 'payload' }
+    ],
+    capsules: [
+      { id: 'CAPSULE_RED', name: 'CONT. LASER', sub: `~${LASER_DPS}/s • ${LASER_SECS}s`, badgeCls: 'elite-red' }
+    ],
+    notes: [
+      'Wave 1 debuts Elite Enforcer [Null]; Waves 2–4 combine Flux & Null Elites (up to 3 Elites on Wave 4). Null Threads block shots and cut outgoing DMG by 20% for 4s.',
+      `Solo Polymorphs enter as wave swaps (33% Laser resist), pulling up to ${POLYMORPH_MAX_BOTNETS} Normal–Elite enemies into Botnets — shoot the Polymorph to release & restore them!`,
+      'Continuous Laser pierces ships and Cyan Flux Threads cleanly, deals 2x DPS to Normal tier & 1.3x to Flux Enforcers, and unlocks V1 Red Synergy (+33% enemy HP pulse).'
+    ]
+  },
+  {
+    id: 'SEC_04',
+    shortLabel: '04',
+    title: 'SECTOR 04',
+    subtitle: 'SERPENT ARENAS & ARC WAVES',
+    badge: 'CH.02 AFTER',
+    accent: 'purple',
+    metaChips: [
+      { text: '4 CENTOID FORMATIONS', cls: 'emerald' },
+      { text: '50% ARC RESIST (SERPENTS)', cls: 'warn' },
+      { text: `CH.0${CHALLENGE_ELITE_START}: EXTRA ROUNDS`, cls: 'gold' }
+    ],
+    enemies: [
+      { id: 'CENTOID', name: 'CENTOID', sub: `${CENTOID_SEGMENTS} SEG • ${CENTOID_HEAD_HP} HP HEAD`, badgeCls: 'player' }
+    ],
+    capsules: [
+      { id: 'CAPSULE_PURPLE', name: 'ARC WAVE', sub: `${ARC_WAVE_DMG}x${ARC_WAVE_MAX} + ${CANNON_SHOT_DMG} CANNON`, badgeCls: 'deploy' }
+    ],
+    notes: [
+      'Unlocks 4 dedicated Centoid Formations (Serpent Nest, Coil Wall, Gauntlet, Swarm Nexus) plus 0–3 mid-wave Centoids in non-Centoid waves.',
+      `Arc Wave clears enemy bullets (${ARC_WAVE_DMG} dmg x${ARC_WAVE_MAX}) and primes a ${CANNON_SHOT_DMG}-dmg impact AOE Arc Cannon! Destroy Centoid heads to insta-clear the chain.`,
+      `Clearing Sector 04 triggers CH.0${CHALLENGE_ELITE_START}: adds 2x-HP Elite Raiders (${ELITE_ENFORCER_HP * 2} HP) and ${CHALLENGE_EXTRA_ROUND_START} Extra Tactical Rounds!`
+    ]
+  },
+  {
+    id: 'SEC_05',
+    shortLabel: '05',
+    title: 'SECTOR 05',
+    subtitle: 'MIRAI LEGION & ZERO-DAY PAYLOAD',
+    badge: 'FIRST MASTER',
+    accent: 'mirai',
+    metaChips: [
+      { text: '1 -> 4 ELITES (W1-W4)', cls: 'warn' },
+      { text: '8 LEGION FORMATIONS', cls: 'emerald' },
+      { text: '33% LASER RESIST + BLOCK', cls: 'gold' }
+    ],
+    enemies: [
+      { id: 'MIRAI_LEGION', name: 'MIRAI LEGION', sub: `${MIRAI_LEGION_POLY_HP}/${MIRAI_LEGION_DEFENSE_POLY_HP} HP MASTER`, badgeCls: 'mirai-legion' }
+    ],
+    capsules: [
+      { id: 'CAPSULE_PAYLOAD', name: 'ZERO-DAY', sub: `0 DMG • ${ZERO_DAY_BONUS_DMG_MULT}x (${ZERO_DAY_BONUS_DUR}s)`, badgeCls: 'payload' }
+    ],
+    notes: [
+      `First Master-tier entity! Mid-wave Mirai Legions deploy in Offense (≤${MIRAI_OFFENSE_MAX_BOTNETS} Botnets, 1-shot when launched) or Defense (≤${MIRAI_DEFENSE_MAX_BOTNETS} Botnets, half blitz speed) swarms.`,
+      `Destroying the Legion Polymorph core shatters all its linked Botnets and rolls a ${pct(MIRAI_POLY_PAYLOAD_DROP)} Zero-Day Payload drop (Solo Polymorphs also roll ${pct(SOLO_POLY_PAYLOAD_DROP)}).`,
+      `Zero-Day Payload's cannon deals 0 direct HP dmg but spreads ${ZERO_DAY_VIRUS_DUR}s enemy-vs-enemy virus infection + ${ZERO_DAY_BONUS_DUR}s of ${ZERO_DAY_BONUS_DMG_MULT}x damage across ALL weapons!`
+    ]
+  },
+  {
+    id: 'SEC_06',
+    shortLabel: '06',
+    title: 'SECTOR 06',
+    subtitle: 'MASTERS, SENTRIES & FORCEFIELD',
+    badge: 'CH.03 AFTER',
+    accent: 'forcefield',
+    metaChips: [
+      { text: 'MASTERS JOIN W2–W4', cls: 'warn' },
+      { text: `${SENTRY_SHIELD_HP} HP BYTESHIELDS`, cls: 'emerald' },
+      { text: `CH.0${CHALLENGE_MASTER_START}: GUARDED MASTERS`, cls: 'gold' }
+    ],
+    enemies: [
+      { id: 'SENTRY', name: 'SENTRY', sub: `${SENTRY_HP} HP + ${SENTRY_SHIELD_HP} SHIELD`, badgeCls: 'sentry' },
+      { id: 'MASTER_FLUX_ENFORCER', name: 'MASTER FLUX', sub: `MASTER • ${MASTER_ENFORCER_HP} HP`, badgeCls: 'elite-cyan' },
+      { id: 'MASTER_NULL_ENFORCER', name: 'MASTER NULL', sub: `MASTER • ${MASTER_ENFORCER_HP} HP`, badgeCls: 'elite-red' }
+    ],
+    capsules: [
+      { id: 'CAPSULE_FORCEFIELD', name: 'FORCEFIELD', sub: `0 DMG • ${FORCEFIELD_MAX_HP} HP SHIELD`, badgeCls: 'forcefield' }
+    ],
+    notes: [
+      `Master Flux & Null Enforcers (${MASTER_ENFORCER_HP} HP) enter Wave 2 (1 Master) through Wave 4 (2 Masters), with ${pct(MASTER_ABDUCTION_CHANCE)}/wave abductions & ${MASTER_STREAK_REWARD_COUNT}-kill streak reward capsules.`,
+      `Sentries (${pct(SENTRY_DROP_FORCEFIELD)} Forcefield drop) project ${SENTRY_SHIELD_HP}-HP ByteShields that stop Laser piercing, halt Arc Waves, block Lightning chains & bounce Plasma Rings.`,
+      `Clearing Sector 06 unlocks CH.0${CHALLENGE_MASTER_START}: Guarded Master Enforcers & Specialist Extra Rounds (Tesla Surge, Serpent Stampede, Mirai Legion Siege)!`
+    ]
+  },
+  {
+    id: 'SEC_07',
+    shortLabel: '07',
+    title: 'SECTOR 07',
+    subtitle: 'PULSARS, SUPER CENTOIDS & CLONES',
+    badge: `${STANDARD_WAVES_PER_SECTOR} WAVES`,
+    accent: 'yellow',
+    metaChips: [
+      { text: '4 PULSAR FORMATIONS', cls: 'gold' },
+      { text: '50% LIGHTNING RESIST (PULSAR)', cls: 'warn' },
+      { text: '2 NEW CAPSULES', cls: 'emerald' }
+    ],
+    enemies: [
+      { id: 'PULSAR', name: 'PULSAR', sub: `ELITE • ${PULSAR_HP} HP`, badgeCls: 'commander' },
+      { id: 'ALPHA_CENTOID', name: 'SUPER CENTOID', sub: `${SUPER_CENTOID_SEGMENTS} SEG • ${SUPER_CENTOID_HEAD_HP} HP`, badgeCls: 'deploy' }
+    ],
+    capsules: [
+      { id: 'CAPSULE_YELLOW', name: 'CHAIN LIGHTNING', sub: `${CHAIN_LIGHTNING_DMG} DMG • ${CHAIN_LIGHTNING_CANNON_DMG} CANNON`, badgeCls: 'commander' },
+      { id: 'CAPSULE_CLONE', name: 'FIGHTER CLONES', sub: `3x (${CLONE_HP} HP • ${CLONE_DURATION}s)`, badgeCls: 'deploy' }
+    ],
+    notes: [
+      `Unlocks 4 dedicated Pulsar Formations (Tesla Arc, Storm Battery, Diamond Coil, Twin Conduit) plus 0–5 mid-wave Pulsars & 0–4 Super Centoids.`,
+      `Pulsars (${pct(PULSAR_DROP_CHANCE)} Chain Lightning drop) fire ${PULSAR_JAM_DUR}s fire-jamming electro balls, slow fire rate on death, resist Lightning by 50%, and cannot be chained.`,
+      `Super Centoids (${SUPER_CENTOID_SEGMENTS} segments, ${ALPHA_CENTOID_SEG_HP} HP body, 90° corridors) drop Fighter Clones at ${pct(ALPHA_CENTOID_DROP_CHANCE)}!`
+    ]
+  },
+  {
+    id: 'SEC_08',
+    shortLabel: '08',
+    title: 'SECTOR 08',
+    subtitle: 'CENTOPHAGE & PLASMA RINGS',
+    badge: 'CH.04 AFTER',
+    accent: 'plasma',
+    metaChips: [
+      { text: '4 CENTOPHAGE FORMATIONS', cls: 'emerald' },
+      { text: 'DUAL MASTERS ON W3+', cls: 'warn' },
+      { text: 'CH.04: 3 EXTRA ROUNDS', cls: 'gold' }
+    ],
+    enemies: [
+      { id: 'CENTOPHAGE', name: 'CENTOPHAGE', sub: `${CENTOPHAGE_SEGMENTS}+ SEG • ${CENTOPHAGE_HEAD_HP} HP`, badgeCls: 'centophage' }
+    ],
+    capsules: [
+      { id: 'CAPSULE_PLASMA', name: 'PLASMA RINGS', sub: `${PLASMA_RING_DMG} DMG/PASS (x${PLASMA_RING_COUNT})`, badgeCls: 'centophage' }
+    ],
+    notes: [
+      `Unlocks 4 Centophage Formations (Feeding Grounds, Hive Ambush, Apex Gauntlet, Parasite Nexus) plus mid-wave Centophages moving ${CENTOPHAGE_SPEED_MULT}x faster while devouring allies to grow.`,
+      `Wave 3 now escalates to BOTH Master Flux & Master Null Enforcers simultaneously. Centophages drop Plasma Rings at ${pct(CENTOPHAGE_DROP_PLASMA)} (+7% Clones / +7% Lightning).`,
+      'Clearing Sector 08 triggers CH.04 Overdrive: 3 Guarded Masters + 3 Extra Rounds including Predator Frenzy & Apex Nexus Gauntlet!'
+    ]
+  },
+  {
+    id: 'SEC_09',
+    shortLabel: '09+',
+    title: 'SECTOR 09+',
+    subtitle: 'METAMORPH & PULSE BEACONS',
+    badge: 'FULL ROSTER',
+    accent: 'beacon',
+    metaChips: [
+      { text: 'ALL MOBS & CAPSULES LIVE', cls: 'emerald' },
+      { text: `2x BEACON VS METAMORPH`, cls: 'gold' },
+      { text: `CH EVERY ${CHALLENGE_INTERVAL} SECTORS`, cls: 'warn' }
+    ],
+    enemies: [
+      { id: 'METAMORPH', name: 'METAMORPH', sub: `MASTER • ${METAMORPH_HP} HP`, badgeCls: 'metamorph' }
+    ],
+    capsules: [
+      { id: 'CAPSULE_BEACON', name: 'PULSE BEACON', sub: `${BEACON_PULSE_DMG}/s • ${BEACON_METAMORPH_DMG_MULT}x META`, badgeCls: 'beacon' }
+    ],
+    notes: [
+      `Completes the full SZARKK roster! Adaptive ${METAMORPH_HP}-HP Metamorphs spawn mid-wave alongside Masters, Mirai Legions & Centophages (snipes every 1–6s with friendly-fire piercing).`,
+      `At ${METAMORPH_ADAPT_HP} HP, Metamorph gains 75% resistance to your top power-up (never standard shots); at ${METAMORPH_ABSORB_HP} HP it absorbs an Elite/Master and regens 12 HP.`,
+      `Pulse Beacons (${pct(METAMORPH_DROP_BEACON)} Metamorph drop; up to ${BEACON_MAX_ACTIVE} active for ${BEACON_DURATION}s) deal ${BEACON_METAMORPH_DMG_MULT}x damage to Metamorphs while charging up to a 3-HP Beacon Shield!`
+    ]
+  },
+  {
+    id: 'HARD',
+    shortLabel: 'HARD',
+    title: 'HARD MODE [H01+]',
+    subtitle: 'FULL ROSTER & FIELD DEBUFFS',
+    badge: `EFF. SEC 0${1 + HARD_MODE_SECTOR_OFFSET}+`,
+    accent: 'hard',
+    metaChips: [
+      { text: `ALL SEC 01–0${HARD_MODE_MAX_UNLOCK_SECTOR} UNLOCKED`, cls: 'warn' },
+      { text: '3 FREE LIGHT PRISMS', cls: 'emerald' },
+      { text: `${pct(HARD_FIELD_DEBUFF_CHANCE)} FIELD DEBUFFS`, cls: 'gold' }
+    ],
+    enemies: [],
+    capsules: [],
+    emptyRosterBanner: `ALL SECTOR 01–0${HARD_MODE_MAX_UNLOCK_SECTOR} ENEMIES, FORMATIONS & CAPSULES ARE LIVE FROM H01 WAVE 1!`,
+    notes: [
+      'Opens with 3 animated Light Prisms granting 3 free random unlocked capsules before H01 starts, plus 1 guaranteed capsule on your first H01 Master kill.',
+      `H01 runs full formations every wave at Sector 0${1 + HARD_MODE_SECTOR_OFFSET}+ intensity (2 Masters on top row from Wave 1, plus ${pct(COST_SWAP_CHANCE)} ±1 tier wave swaps).`,
+      `Surviving Elite & Master Enforcers returning from dives roll ${pct(HARD_FIELD_DEBUFF_CHANCE)} for a ${HARD_FIELD_DEBUFF_DUR}s Flux Field (1.5x slow) or Null Field (${NULL_FIELD_DMG_MULT}x DMG). Challenges begin at CH.0${1 + HARD_MODE_CHALLENGE_OFFSET}+!`
+    ]
+  }
+];

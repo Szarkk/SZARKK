@@ -288,6 +288,7 @@ export const ARC_WAVE_MANUAL_COOLDOWN = 0.45;   // Manual fire spacing when AUTO
 export const ARC_WAVE_SPEED = 420;              // Upward wave speed
 export const PURPLE_FIRE_SPEED_MULT = 1.5;      // Purple bullets shoot 1.5x faster
 export const CANNON_SHOT_SPEED = 480;           // AOE Cannon Shot velocity
+export const CANNON_SHOT_DMG = 4.0;             // AOE Arc Cannon detonation damage (4.0 base dmg across 193px AoE)
 export const CANNON_AOE_RADIUS = 193;           // Nerfed 30% from 276 -> 193px AOE blast radius (detonates on impact only!)
 export const CANNON_AUTO_FIRE_DELAY = 3.0;      // Auto-fires 3s after 1st cannon tap if not double-tapped
 
@@ -434,6 +435,9 @@ const _fmtSec = (n) => `SEC ${String(n).padStart(2, '0')}`;
 const _fmtPct = (v) => `${Math.round(v * 100)}%`;
 const _HOMING_VOLLEYS = Math.round(POWERUP_MAX_ENERGY / CYAN_SHOT_ENERGY_COST);
 const _LASER_SECS = Math.round(POWERUP_MAX_ENERGY / RED_LASER_DRAIN_PER_SEC);
+const _LASER_DPS = (2.0 / FIRE_COOLDOWN).toFixed(1);
+const _CLONE_SPS = (1 / CLONE_FIRE_COOLDOWN).toFixed(1);
+const _CLONE_TOTAL_DPS = (3 / CLONE_FIRE_COOLDOWN).toFixed(1);
 
 export const ARCHIVE_ENTRIES = [
   {
@@ -444,11 +448,20 @@ export const ARCHIVE_ENTRIES = [
     cardClass: 'tier-player',
     stats: [
       { text: '2D DODGE ZONE', cls: 'emerald' },
-      { text: '~6 SHOTS/SEC', cls: '' },
-      { text: '5-LIFE 1UP -> DUAL', cls: 'gold' },
-      { text: `PRISM SHIELD (${PRISM_SHIELD_HP} HP x2 • 1x/MATCH)`, cls: 'emerald' }
+      { text: 'DUAL FIGHTER CAPABLE', cls: 'gold' }
     ],
-    desc: `Your AUREX (Adaptive Unified Recursive EXecution) fighter moves freely across the lower 2/5ths of the Nexus for bullet-hell dodging. Rescue a captured fighter — or earn a 1UP at full 5 lives — to deploy a 2nd Dual Fighter! Once per match, earning a 1UP at full 5 lives while Dual Fighter is already active wraps EACH fighter independently in a ${PRISM_SHIELD_HP}-HP Light Prism Aura Shield that dissolves in a chromatic glitch burst with brief pilot invincibility when depleted.`
+    statBoxes: [
+      { label: 'BOLT DMG', value: '1.0', sub: 'PER SHOT', tone: 'dmg' },
+      { label: 'FIRE RATE', value: '~6/S', sub: '2x IF DUAL', tone: 'ammo' },
+      { label: 'PRISM SHIELD', value: `${PRISM_SHIELD_HP} HP x2`, sub: '1x / MATCH', tone: 'def' }
+    ],
+    specRows: [
+      { label: 'DUAL FIGHTER', value: 'Rescue captured ship or earn 1UP at full 5 lives' },
+      { label: 'PRISM AURA', value: `1UP at 5 lives or 2nd rescue while Dual -> ${PRISM_SHIELD_HP} HP x2` },
+      { label: 'MOVEMENT', value: 'Free 2D dodging across the lower 2/5ths of the arena' }
+    ],
+    fullDesc: `Your AUREX (Adaptive Unified Recursive EXecution) fighter fires standard 1.0-dmg pulse bolts (~6/sec per ship) and moves freely across the lower 2/5ths of the Nexus for bullet-hell dodging. Rescue a captured fighter — or earn a 1UP at full 5 lives — to deploy a 2nd Dual Fighter (2x firepower)! Once per match, earning a 1UP at full 5 lives or rescuing another captured fighter (+2,500 pts) while Dual Fighter is already active wraps EACH fighter independently in a ${PRISM_SHIELD_HP}-HP Light Prism Aura Shield (${PRISM_SHIELD_IFRAMES}s hit i-frames; dissolves in a chromatic glitch burst with 1.5s pilot invincibility when depleted).`,
+    desc: ''
   },
   {
     id: 'CAPSULE_CYAN',
@@ -457,13 +470,21 @@ export const ARCHIVE_ENTRIES = [
     badgeClass: 'elite-cyan',
     cardClass: 'tier-pwr-cyan',
     stats: [
-      { text: `${_HOMING_VOLLEYS} VOLLEYS (GAUGE)`, cls: 'gold' },
-      { text: 'STACKABLE', cls: 'emerald' },
-      { text: '±2 PLANE TRACKING', cls: '' },
-      { text: '1-HIT NULL THREAD', cls: '' },
-      { text: '1.3x VS NULL ENF', cls: 'warn' }
+      { text: 'TRACKING SALVO', cls: '' },
+      { text: 'STACKABLE', cls: 'emerald' }
     ],
-    desc: `Cyan power-up (${_fmtSec(CYAN_POWERUP_START_SECTOR)} Wave ${CYAN_POWERUP_START_WAVE}+) — shoot the capsule to charge ${_HOMING_VOLLEYS} manual volleys of twin forward-launched homing missiles that track enemies, Enforcer Wings, and capsules within 2 planes on either side! Stacks with different power-ups, shatters crimson Null Threads in 1 hit, and deals 1.3x damage to Elite & Master Null Enforcers.`
+    statBoxes: [
+      { label: 'MISSILE DMG', value: '1.0 x2', sub: '2.0 / VOLLEY', tone: 'dmg' },
+      { label: 'AMMO', value: `${_HOMING_VOLLEYS}`, sub: 'VOLLEYS', tone: 'ammo' },
+      { label: 'BONUS DMG', value: '1.3x', sub: 'VS NULL ENF', tone: 'buff' }
+    ],
+    specRows: [
+      { label: 'TRACKING', value: 'Locks enemies, Enforcer Wings & capsules within ±2 planes' },
+      { label: 'SPECIAL', value: 'Shatters crimson Null Thread walls in 1 hit' },
+      { label: 'HOW TO GET', value: `${_fmtSec(CYAN_POWERUP_START_SECTOR)} Wave ${CYAN_POWERUP_START_WAVE}+ • 10% Elite Flux • 25% Master Flux` }
+    ],
+    fullDesc: `Cyan power-up (${_fmtSec(CYAN_POWERUP_START_SECTOR)} Wave ${CYAN_POWERUP_START_WAVE}+ • drops from Elite Flux at 10%, Master Flux at 25%, Elite Null at 2%, Master Null at 5%, plus floating capsules, 1UP reserves & Light Prisms) — shoot the capsule to charge ${_HOMING_VOLLEYS} manual volleys of twin forward-launched homing missiles dealing 1.0 dmg per missile (2.0 dmg per volley per ship; 1.3 dmg each vs Elite & Master Null Enforcers). Missiles track targets within ±2 planes ahead (never spinning backward), shatter crimson Null Threads in 1 hit (blocked by Sentry ByteShields), and stack with up to ${MAX_ACTIVE_POWERUPS} active power-ups.`,
+    desc: ''
   },
   {
     id: 'CAPSULE_RED',
@@ -472,13 +493,22 @@ export const ARCHIVE_ENTRIES = [
     badgeClass: 'elite-red',
     cardClass: 'tier-pwr-red',
     stats: [
-      { text: 'PIERCING LASER', cls: 'warn' },
-      { text: `${_LASER_SECS}s ACTIVE FIRE`, cls: 'gold' },
-      { text: 'STACKABLE', cls: 'emerald' },
-      { text: '2x VS NORMAL TIER', cls: '' },
-      { text: '1.3x VS FLUX ENF', cls: '' }
+      { text: 'PIERCING BEAM', cls: 'warn' },
+      { text: 'STACKABLE', cls: 'emerald' }
     ],
-    desc: `Red power-up (${_fmtSec(RED_POWERUP_START_SECTOR)}+) — shoot the capsule to charge ${_LASER_SECS}s of active high-frequency nose-locked laser firing (drains ONLY while firing, ${RED_LASER_TICK_DMG} dmg @ ${RED_LASER_TICK_MULT}x tick rate so fast swipes never miss). Deals 2x DPS to Normal tier enemies, pierces straight through ships and Cyan Flux Threads without dissolving (blocked by Null Threads, Sentry ByteShields, Mirai Legion Botnets & Mirai Legion Polymorphs), and deals 1.3x damage to Elite & Master Flux Enforcers.`
+    statBoxes: [
+      { label: 'BEAM DPS', value: `~${_LASER_DPS}/S`, sub: `${RED_LASER_TICK_DMG} / TICK`, tone: 'dmg' },
+      { label: 'DURATION', value: `${_LASER_SECS} SEC`, sub: 'FIRE ONLY', tone: 'ammo' },
+      { label: 'BONUS DMG', value: '2x / 1.3x', sub: 'NORM / FLUX', tone: 'buff' }
+    ],
+    specRows: [
+      { label: 'PIERCING', value: 'Slices straight through ships & Cyan Flux Threads' },
+      { label: 'BLOCKED BY', value: 'Null Threads, Sentry ByteShields & Mirai Legions' },
+      { label: 'WEAK VS', value: 'Mirai Legions & Solo Polymorphs (-33% DMG)', tone: 'warn' },
+      { label: 'HOW TO GET', value: `${_fmtSec(RED_POWERUP_START_SECTOR)}+ • 10% Elite Null • 25% Master Null` }
+    ],
+    fullDesc: `Red power-up (${_fmtSec(RED_POWERUP_START_SECTOR)}+ • drops from Elite Null at 10%, Master Null at 25%, Elite Flux at 2%, Master Flux at 5%, plus floating capsules, 1UP reserves & Light Prisms) — charges ${_LASER_SECS}s of nose-locked continuous beam firing (drains ONLY while firing, ${RED_LASER_TICK_DMG} dmg @ ${RED_LASER_TICK_MULT}x tick rate = ~${_LASER_DPS} dmg/sec per ship so fast swipes never miss). Deals 2x DPS to Normal tier (Drones & Interceptors) and 1.3x to Elite & Master Flux Enforcers, while Mirai Legion Polymorphs, Legion Botnets & Solo Polymorphs resist it by 33%. Pierces straight through regular ships and Cyan Flux Threads without dissolving; blocked by crimson Null Threads (chips to shatter in ~1s), Sentry ByteShields, Mirai Legion Botnets & Mirai Legion Polymorphs.`,
+    desc: ''
   },
   {
     id: 'CAPSULE_PURPLE',
@@ -487,12 +517,21 @@ export const ARCHIVE_ENTRIES = [
     badgeClass: 'deploy',
     cardClass: 'tier-pwr-purple',
     stats: [
-      { text: `${ARC_WAVE_MAX} WIDE WAVES (${ARC_WAVE_DMG} DMG)`, cls: '' },
-      { text: 'STACKABLE', cls: 'emerald' },
-      { text: 'VOIDS BULLETS', cls: 'gold' },
-      { text: 'IMPACT AOE CANNON', cls: 'warn' }
+      { text: 'BULLET CLEAR + FINISHER', cls: 'gold' },
+      { text: 'STACKABLE', cls: 'emerald' }
     ],
-    desc: `Purple power-up (${_fmtSec(PURPLE_POWERUP_START_SECTOR)}+) — shoot the capsule to charge ${ARC_WAVE_MAX} wide bullet-voiding Arc Waves (${ARC_WAVE_DMG} dmg each)! After the ${ARC_WAVE_MAX}th wave, double-tap Fire to unleash an impact-detonating AOE Cannon Shot (Tap 1 supercharges with violent vibration; Tap 2 fires, or auto-fires after ${CANNON_AUTO_FIRE_DELAY}s — must hit a target to detonate).`
+    statBoxes: [
+      { label: 'WAVE DMG', value: `${ARC_WAVE_DMG}`, sub: 'PER WAVE', tone: 'dmg' },
+      { label: 'CANNON DMG', value: `${CANNON_SHOT_DMG}.0`, sub: `${CANNON_AOE_RADIUS}px AOE`, tone: 'cannon' },
+      { label: 'AMMO', value: `${ARC_WAVE_MAX} + 1`, sub: 'WAVES + CANNON', tone: 'ammo' }
+    ],
+    specRows: [
+      { label: 'EFFECT', value: 'Waves void enemy bullets • Cannon shatters Threads & bullets' },
+      { label: 'CANNON', value: `Double-tap Fire after Wave ${ARC_WAVE_MAX} (${CANNON_AUTO_FIRE_DELAY}s auto) — must hit target` },
+      { label: 'WEAK VS', value: 'All Centoids, Super Centoids & Centophages (-50% DMG)', tone: 'warn' }
+    ],
+    fullDesc: `Purple power-up (${_fmtSec(PURPLE_POWERUP_START_SECTOR)}+ • drops from Master Enforcers at 10%, Elite Enforcers & Metamorphs at 2%, Sentries at 1%, plus floating capsules, 1UP reserves & Light Prisms) — charges ${ARC_WAVE_MAX} wide bullet-voiding Arc Waves dealing ${ARC_WAVE_DMG} dmg each (stopped by Sentry ByteShields; all Centoids resist Arc Waves & Arc Cannon by 50%). After the ${ARC_WAVE_MAX}th wave, double-tap Fire to launch an impact-detonating Arc Cannon Shot dealing ${CANNON_SHOT_DMG}.0 dmg across a ${CANNON_AOE_RADIUS}px AOE blast that voids all enemy bullets and shatters all Flux/Null Threads inside (Tap 1 supercharges with violent vibration; Tap 2 fires, or auto-fires after ${CANNON_AUTO_FIRE_DELAY}s — must hit an enemy, wing, shield or Null Thread to detonate).`,
+    desc: ''
   },
   {
     id: 'CAPSULE_YELLOW',
@@ -501,12 +540,22 @@ export const ARCHIVE_ENTRIES = [
     badgeClass: 'commander',
     cardClass: 'tier-pwr-yellow',
     stats: [
-      { text: `${CHAIN_LIGHTNING_MAX_SHOTS} SHOTS (${CHAIN_LIGHTNING_BURST_COUNT}x BOLTS)`, cls: 'gold' },
-      { text: `${CHAIN_LIGHTNING_SHIELD_DUR}s SHOCK SHIELD + REPEL`, cls: 'emerald' },
-      { text: `${CHAIN_LIGHTNING_CANNON_CHARGE_DUR}s ELECTRO CANNON (${CHAIN_LIGHTNING_CANNON_DMG} DMG)`, cls: 'warn' },
-      { text: `${CHAIN_LIGHTNING_CANNON_DISABLE_DUR}s ATTACK DISABLE`, cls: '' }
+      { text: '270° ARC + SHOCK AURA', cls: 'gold' },
+      { text: 'STACKABLE', cls: 'emerald' }
     ],
-    desc: `Yellow power-up (${_fmtSec(YELLOW_POWERUP_START_SECTOR)}+ & ${_fmtPct(PULSAR_DROP_CHANCE)} Pulsar drop) — fires ${CHAIN_LIGHTNING_BURST_COUNT}-bolt bursts across a front 270° arc, chaining up to ${CHAIN_LIGHTNING_JUMP_RANGE}px across ${CHAIN_LIGHTNING_MAX_JUMPS} targets while ricocheting incoming bullets (cannot chain on Pulsars or Sentry ByteShields). Firing grants a ${CHAIN_LIGHTNING_SHIELD_DUR}s defensive electric shock invincibility aura that bounces colliding enemy planes 3 planes back (fire off ${CHAIN_LIGHTNING_DISABLE_DUR}s). Not shooting fills a ${CHAIN_LIGHTNING_CANNON_CHARGE_DUR}s High-Voltage Arc Crawl overlay bar (resets if you attack before it's ready) to fire a ${CHAIN_LIGHTNING_CANNON_DMG}-dmg Electro Ball Cannon (wide ${CHAIN_LIGHTNING_CANNON_AOE_RADIUS}px AoE, chains to up to ${CHAIN_LIGHTNING_CANNON_MAX_JUMPS} other targets, disables the hit target's ranged/summon/Botnet attacks for ${CHAIN_LIGHTNING_CANNON_DISABLE_DUR}s). Dying unleashes Cross Lightning.`
+    statBoxes: [
+      { label: 'BOLT DMG', value: `${CHAIN_LIGHTNING_DMG}.0`, sub: `${CHAIN_LIGHTNING_BURST_COUNT}x • ${CHAIN_LIGHTNING_MAX_JUMPS} JUMPS`, tone: 'dmg' },
+      { label: 'CANNON DMG', value: `${CHAIN_LIGHTNING_CANNON_DMG}.0`, sub: `${CHAIN_LIGHTNING_CANNON_AOE_RADIUS}px • ${CHAIN_LIGHTNING_CANNON_MAX_JUMPS} JUMPS`, tone: 'cannon' },
+      { label: 'AMMO', value: `${CHAIN_LIGHTNING_MAX_SHOTS}`, sub: `${CHAIN_LIGHTNING_MAX_SHOTS / CHAIN_LIGHTNING_BURST_COUNT} BURSTS`, tone: 'ammo' }
+    ],
+    specRows: [
+      { label: 'ELECTRO CANNON', value: `Don't shoot ${CHAIN_LIGHTNING_CANNON_CHARGE_DUR}s -> ${CHAIN_LIGHTNING_CANNON_DMG}.0 DMG AOE + ${CHAIN_LIGHTNING_CANNON_DISABLE_DUR}s attack disable` },
+      { label: 'SHOCK SHIELD', value: `${CHAIN_LIGHTNING_SHIELD_DUR}s invuln aura • Repels ships (${CHAIN_LIGHTNING_DISABLE_DUR}s off) • 1.5 DMG ricochet` },
+      { label: 'ON DEATH', value: `Cross Lightning 1-SHOTS everything in cross + ${CHAIN_LIGHTNING_DMG}.0 chains` },
+      { label: 'WEAK VS', value: 'Pulsars (-50% DMG, no chain) • Cannot chain ByteShields', tone: 'warn' }
+    ],
+    fullDesc: `Yellow power-up (${_fmtSec(YELLOW_POWERUP_START_SECTOR)}+ • drops from Pulsars at ${_fmtPct(PULSAR_DROP_CHANCE)}, Centophages at ${_fmtPct(CENTOPHAGE_DROP_LIGHTNING)}, plus floating capsules, 1UP reserves & Light Prisms) — fires ${CHAIN_LIGHTNING_BURST_COUNT}-bolt bursts (${CHAIN_LIGHTNING_MAX_SHOTS} total shots / ${CHAIN_LIGHTNING_MAX_SHOTS / CHAIN_LIGHTNING_BURST_COUNT} bursts) across a front 270° arc (${CHAIN_LIGHTNING_RANGE}px range), dealing ${CHAIN_LIGHTNING_DMG}.0 dmg per hit and chaining up to ${CHAIN_LIGHTNING_JUMP_RANGE}px across ${CHAIN_LIGHTNING_MAX_JUMPS} extra targets while ricocheting touching enemy bullets back for 1.5 dmg (Pulsars resist by 50% and neither Pulsars nor Sentry ByteShields can be chained). Firing grants a ${CHAIN_LIGHTNING_SHIELD_DUR}s electric shock invincibility aura that repels colliding enemies 3 planes back with ${CHAIN_LIGHTNING_DISABLE_DUR}s fire-disable. Not shooting for ${CHAIN_LIGHTNING_CANNON_CHARGE_DUR}s fills the High-Voltage Arc Crawl bar (resets if you shoot early) to fire an Electro Ball Cannon dealing ${CHAIN_LIGHTNING_CANNON_DMG}.0 dmg across a ${CHAIN_LIGHTNING_CANNON_AOE_RADIUS}px AOE + ${CHAIN_LIGHTNING_CANNON_DMG}.0-dmg chains to up to ${CHAIN_LIGHTNING_CANNON_MAX_JUMPS} other targets while disabling the hit target's attacks & summons for ${CHAIN_LIGHTNING_CANNON_DISABLE_DUR}s. Dying while holding Chain Lightning unleashes full-screen Cross Lightning that 1-shots everything in the cross and branches ${CHAIN_LIGHTNING_DMG}.0-dmg chains.`,
+    desc: ''
   },
   {
     id: 'CAPSULE_CLONE',
@@ -515,12 +564,21 @@ export const ARCHIVE_ENTRIES = [
     badgeClass: 'deploy',
     cardClass: 'tier-pwr-clone',
     stats: [
-      { text: `3 HOLOGRAMS (${CLONE_HP} HP)`, cls: 'emerald' },
-      { text: `${CLONE_DURATION}s TIMER (PAUSES)`, cls: 'gold' },
-      { text: '2x BOLT SPEED', cls: '' },
-      { text: 'STACKABLE', cls: '' }
+      { text: 'AUTONOMOUS WINGMEN', cls: '' },
+      { text: 'STACKABLE', cls: 'emerald' }
     ],
-    desc: `Dark blue & purple power-up (${_fmtSec(CLONE_POWERUP_START_SECTOR)}+ & ${_fmtPct(ALPHA_CENTOID_DROP_CHANCE)} Super Centoid drop) — deploys 3 hologram clones (left, right, back) that break off after ${CLONE_BREAKOFF_TIME}s with ${CLONE_IFRAMES}s invincibility frames and ${CLONE_HP} HP each, firing dark purple bolts at 2x speed for ${CLONE_DURATION}s (timer pauses between sectors & challenges; clones stay active if you die).`
+    statBoxes: [
+      { label: 'BOLT DMG', value: '1.0', sub: `~${_CLONE_SPS}/S EACH`, tone: 'dmg' },
+      { label: 'SQUAD', value: `3x (${CLONE_HP} HP)`, sub: `~${_CLONE_TOTAL_DPS}/S TOTAL`, tone: 'def' },
+      { label: 'DURATION', value: `${CLONE_DURATION} SEC`, sub: 'PAUSES IDLE', tone: 'ammo' }
+    ],
+    specRows: [
+      { label: 'BEHAVIOR', value: `Breaks off after ${CLONE_BREAKOFF_TIME}s (${CLONE_IFRAMES}s i-frames) firing 2x-speed bolts` },
+      { label: 'PERSISTENCE', value: 'Timer pauses between waves/sectors • Stays active if you die' },
+      { label: 'HOW TO GET', value: `${_fmtSec(CLONE_POWERUP_START_SECTOR)}+ • ${_fmtPct(ALPHA_CENTOID_DROP_CHANCE)} Super Centoid • ${_fmtPct(CENTOPHAGE_DROP_CLONE)} Centophage` }
+    ],
+    fullDesc: `Dark blue & purple power-up (${_fmtSec(CLONE_POWERUP_START_SECTOR)}+ • drops from Super Centoids at ${_fmtPct(ALPHA_CENTOID_DROP_CHANCE)}, Centophages at ${_fmtPct(CENTOPHAGE_DROP_CLONE)}, plus floating capsules, 1UP reserves & Light Prisms) — deploys 3 hologram clones (left, right, back) that break off after ${CLONE_BREAKOFF_TIME}s with ${CLONE_IFRAMES}s invincibility frames and ${CLONE_HP} HP each. Each clone autonomously targets enemies across the formation and fires 1.0-dmg dark-purple bolts at 2x bullet speed (~${_CLONE_SPS} shots/sec per clone, ~${_CLONE_TOTAL_DPS} DPS combined) for ${CLONE_DURATION}s. The timer pauses cleanly between waves, sectors & challenges, and surviving clones keep fighting even if your ship is destroyed.`,
+    desc: ''
   },
   {
     id: 'CAPSULE_PLASMA',
@@ -529,12 +587,21 @@ export const ARCHIVE_ENTRIES = [
     badgeClass: 'centophage',
     cardClass: 'tier-pwr-plasma',
     stats: [
-      { text: `${PLASMA_RING_COUNT} PIERCING RINGS`, cls: 'emerald' },
-      { text: `${PLASMA_RING_SHOT_INTERVAL}s AIMED BURST`, cls: 'gold' },
-      { text: `${PLASMA_BORDER_DUR}s RICOCHET BORDER`, cls: '' },
-      { text: `${_fmtPct(CENTOPHAGE_DROP_PLASMA)} CENTOPHAGE DROP`, cls: 'warn' }
+      { text: 'RICOCHET PIERCE', cls: 'emerald' },
+      { text: 'AIM SHIELD', cls: 'gold' }
     ],
-    desc: `Green, dark-purple & yellow Plasma Capsule (${_fmtSec(PLASMA_POWERUP_START_SECTOR)}+ & ${_fmtPct(CENTOPHAGE_DROP_PLASMA)} Centophage drop) — wraps your ship in a temporary damage-blocking shield while lighting up the arena borders. You have ${PLASMA_AIM_TIMEOUT}s to aim a guided line in any direction and fire ${PLASMA_RING_COUNT} large piercing Plasma Rings (${PLASMA_RING_SHOT_INTERVAL}s apart), or auto-fire in ${PLASMA_RING_COUNT} random directions! Grants 0.5s post-fire invincibility; the ${PLASMA_BORDER_DUR}s ricochet border timer starts on the first enemy or wall impact.`
+    statBoxes: [
+      { label: 'RING DMG', value: `${PLASMA_RING_DMG}`, sub: 'PER PASS', tone: 'dmg' },
+      { label: 'RINGS', value: `${PLASMA_RING_COUNT}x`, sub: `${PLASMA_RING_SHOT_INTERVAL}s BURST`, tone: 'ammo' },
+      { label: 'WALL BOUNCE', value: `${PLASMA_BORDER_DUR} SEC`, sub: 'ARENA BORDER', tone: 'buff' }
+    ],
+    specRows: [
+      { label: 'HOW TO USE', value: `${PLASMA_AIM_TIMEOUT}s Aim Shield (auto-fires random ${PLASMA_RING_COUNT}x) + 0.5s post-fire invuln` },
+      { label: 'SPECIAL', value: 'Pierces ships • Pass-through cooldown resets on every bounce' },
+      { label: 'HOW TO GET', value: `${_fmtSec(PLASMA_POWERUP_START_SECTOR)}+ • ${_fmtPct(CENTOPHAGE_DROP_PLASMA)} Centophage • ${_fmtPct(METAMORPH_DROP_PLASMA)} Metamorph` }
+    ],
+    fullDesc: `Green, dark-purple & yellow Plasma Capsule (${_fmtSec(PLASMA_POWERUP_START_SECTOR)}+ • drops from Centophages at ${_fmtPct(CENTOPHAGE_DROP_PLASMA)}, Metamorphs at ${_fmtPct(METAMORPH_DROP_PLASMA)}, Sentries at ${_fmtPct(SENTRY_DROP_PLASMA)}, plus floating capsules, 1UP reserves & Light Prisms) — wraps your ship in a temporary damage-blocking shield while lighting up the arena borders. You have ${PLASMA_AIM_TIMEOUT}s to aim a guided line in any direction and fire ${PLASMA_RING_COUNT} large piercing Plasma Rings (${PLASMA_RING_SHOT_INTERVAL}s apart; auto-fires in ${PLASMA_RING_COUNT} random directions if time runs out), dealing ${PLASMA_RING_DMG} dmg per pass-through (${PLASMA_RING_HIT_COOLDOWN}s per-target cooldown that resets immediately on every wall or Sentry ByteShield bounce; chips Null Threads by 2 hits on pass-through). Grants 0.5s post-fire invincibility; the ${PLASMA_BORDER_DUR}s ricochet border timer starts on the first enemy, shield or wall impact.`,
+    desc: ''
   },
   {
     id: 'CAPSULE_PAYLOAD',
@@ -543,12 +610,22 @@ export const ARCHIVE_ENTRIES = [
     badgeClass: 'payload',
     cardClass: 'tier-pwr-payload',
     stats: [
-      { text: `${ZERO_DAY_CHARGE_DUR}s CHARGE + GLITCH AOE`, cls: 'warn' },
-      { text: `${ZERO_DAY_VIRUS_DUR}s VIRUS (MAX ${ZERO_DAY_MAX_INFECTED}, ANY TIER)`, cls: 'emerald' },
-      { text: `${ZERO_DAY_BONUS_DUR}s ${ZERO_DAY_BONUS_DMG_MULT}x + 5% BULLETS`, cls: 'gold' },
-      { text: 'DEATH GLITCH AOE', cls: '' }
+      { text: 'VIRUS + DAMAGE BUFF', cls: 'gold' },
+      { text: 'NO TIER LIMIT', cls: 'emerald' }
     ],
-    desc: `Glitch-magenta & signal-teal Payload Capsule (${_fmtSec(PAYLOAD_POWERUP_START_SECTOR)}+ • drops from Mirai Legion Polymorphs at ${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)}, Solo Polymorphs & Metamorphs at ${_fmtPct(SOLO_POLY_PAYLOAD_DROP)}, plus Light Prisms, 1UP reserves & floating capsules) — tap Fire to charge for ${ZERO_DAY_CHARGE_DUR}s (you cannot fire while charging), then auto-fires a Zero-Day bolt. On hit, erupts in a fractured Glitch Explosion AOE (same size as Electro Ball Cannon) infecting enemies for ${ZERO_DAY_VIRUS_DUR}s (max ${ZERO_DAY_MAX_INFECTED}, NO tier limits so Normal can infect Masters; slows infected Centoids 2x) and activates a ${ZERO_DAY_BONUS_DUR}s ${ZERO_DAY_BONUS_DMG_MULT}x damage bonus + Zero-Day bullets (${_fmtPct(ZERO_DAY_BULLET_INFECT_CHANCE)} chance to infect or restart the ${ZERO_DAY_VIRUS_DUR}s timer). Infected enemies defeated by you explode in a Glitch AOE that spreads infection!`
+    statBoxes: [
+      { label: 'CANNON DMG', value: '0 HP', sub: 'INFECT ONLY', tone: 'none' },
+      { label: 'ALL DMG BUFF', value: `${ZERO_DAY_BONUS_DMG_MULT}x`, sub: `FOR ${ZERO_DAY_BONUS_DUR} SEC`, tone: 'buff' },
+      { label: 'VIRUS SHOT', value: `${ZERO_DAY_BULLET_DMG}`, sub: 'ENEMY VS ENEMY', tone: 'dmg' }
+    ],
+    specRows: [
+      { label: 'HOW TO USE', value: `Tap Fire -> ${ZERO_DAY_CHARGE_DUR}s charge (no shooting) -> ${ZERO_DAY_AOE_RADIUS}px infect AOE` },
+      { label: 'VIRUS EFFECT', value: `${ZERO_DAY_VIRUS_DUR}s virus (max ${ZERO_DAY_MAX_INFECTED}, slows Centoids 2x) • Kills spread ${ZERO_DAY_DEATH_AOE_RADIUS}px AOE` },
+      { label: 'BONUS BULLETS', value: `1.0 DMG Zero-Day bullets (${_fmtPct(ZERO_DAY_BULLET_INFECT_CHANCE)} infect/reset) • 2 vs ByteShield` },
+      { label: 'HOW TO GET', value: `Early ${_fmtPct(SOLO_POLY_PAYLOAD_DROP)} Solo Poly (Sec 03+) • ${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} Mirai Legion • ${_fmtPct(METAMORPH_DROP_PAYLOAD)} Meta` }
+    ],
+    fullDesc: `Glitch-magenta & signal-teal Payload Capsule (joins floating capsules, Light Prisms & 1UP reserves at ${_fmtSec(PAYLOAD_POWERUP_START_SECTOR)}+, and can drop early from Solo Polymorphs at ${_fmtPct(SOLO_POLY_PAYLOAD_DROP)} starting in ${_fmtSec(POLYMORPH_START_SECTOR)}+; also drops from Mirai Legion Polymorphs at ${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} and Metamorphs at ${_fmtPct(METAMORPH_DROP_PAYLOAD)}) — tap Fire to charge for ${ZERO_DAY_CHARGE_DUR}s (you cannot fire while charging), then auto-fires a Zero-Day Cannon bolt. The bolt deals 0 direct enemy HP damage (deals 2.0 shield dmg if blocked by a Sentry ByteShield); instead it erupts in a fractured ${ZERO_DAY_AOE_RADIUS}px Glitch Explosion AOE infecting enemies for ${ZERO_DAY_VIRUS_DUR}s (max ${ZERO_DAY_MAX_INFECTED}, no tier limits so Normal can infect Masters; slows infected Centoids 2x). Infected enemies stop attacking you and shoot fellow enemies with ${ZERO_DAY_BULLET_DMG}-dmg Virus Bullets that spread infection, and explode in a ${ZERO_DAY_DEATH_AOE_RADIUS}px spreading Glitch AOE when defeated by you. Landing the bolt also activates ${ZERO_DAY_BONUS_DUR}s of ${ZERO_DAY_BONUS_DMG_MULT}x damage vs infected enemies across ALL active weapons + 1.0-dmg Zero-Day Bullets (${_fmtPct(ZERO_DAY_BULLET_INFECT_CHANCE)} chance to infect or reset the ${ZERO_DAY_VIRUS_DUR}s timer).`,
+    desc: ''
   },
   {
     id: 'CAPSULE_BEACON',
@@ -557,12 +634,21 @@ export const ARCHIVE_ENTRIES = [
     badgeClass: 'beacon',
     cardClass: 'tier-pwr-beacon',
     stats: [
-      { text: `${BEACON_DURATION}s • MAX ${BEACON_MAX_ACTIVE} ACTIVE`, cls: 'emerald' },
-      { text: `${BEACON_PULSE_INTERVAL}s PULSE (${BEACON_METAMORPH_DMG_MULT}x METAMORPH)`, cls: 'warn' },
-      { text: `+1 SHIELD / ${BEACON_SHIELD_PULSE_STRIDE} PULSES (${BEACON_SHIELD_POST_DUR}s POST)`, cls: 'gold' },
-      { text: `${_fmtPct(METAMORPH_DROP_BEACON)} METAMORPH DROP`, cls: '' }
+      { text: 'DEPLOYABLE TURRET + SHIELD', cls: 'emerald' },
+      { text: `MAX ${BEACON_MAX_ACTIVE} ACTIVE`, cls: 'gold' }
     ],
-    desc: `Signal-teal & glitch-magenta Pulse Beacon Capsule (${_fmtSec(BEACON_POWERUP_START_SECTOR)}+ • ${_fmtPct(METAMORPH_DROP_BEACON)} Metamorph drop & Light Prism pool) — press Fire once to launch a rapid vertical targeting Monolith Diamond orb sweeping up and down relative to your ship, move to align it anywhere on the field, and press Fire again to anchor it for ${BEACON_DURATION}s (up to ${BEACON_MAX_ACTIVE} Beacons can exist at once!). Emits an octagonal pulse wave every ${BEACON_PULSE_INTERVAL}s dealing ${BEACON_PULSE_DMG} damage (${BEACON_METAMORPH_DMG_MULT}x damage to Metamorphs!) and granting +1 HP Beacon Shield on its 1st pulse and once every ${BEACON_SHIELD_PULSE_STRIDE} pulses thereafter (up to ${BEACON_SHIELD_MAX_HP} HP max). When your last Beacon disappears, your remaining Pulse Shield lasts for ${BEACON_SHIELD_POST_DUR} seconds!`
+    statBoxes: [
+      { label: 'PULSE DMG', value: `${BEACON_PULSE_DMG}.0/S`, sub: `${BEACON_PULSE_RADIUS}px AOE`, tone: 'dmg' },
+      { label: 'VS METAMORPH', value: `${BEACON_PULSE_DMG * BEACON_METAMORPH_DMG_MULT}.0/S`, sub: `${BEACON_METAMORPH_DMG_MULT}x BONUS`, tone: 'cannon' },
+      { label: 'SHIELD / TIME', value: `${BEACON_SHIELD_MAX_HP} HP`, sub: `${BEACON_DURATION}s (${BEACON_SHIELD_POST_DUR}s POST)`, tone: 'def' }
+    ],
+    specRows: [
+      { label: 'HOW TO USE', value: 'Tap 1 launches sweeping orb • Tap 2 anchors it anywhere' },
+      { label: 'SHIELD', value: `+1 HP on Pulse 1 & every ${BEACON_SHIELD_PULSE_STRIDE} pulses (lasts ${BEACON_SHIELD_POST_DUR}s after last expires)` },
+      { label: 'HOW TO GET', value: `${_fmtSec(BEACON_POWERUP_START_SECTOR)}+ • ${_fmtPct(METAMORPH_DROP_BEACON)} Metamorph • Light Prism pool` }
+    ],
+    fullDesc: `Signal-teal & glitch-magenta Pulse Beacon Capsule (${_fmtSec(BEACON_POWERUP_START_SECTOR)}+ • ${_fmtPct(METAMORPH_DROP_BEACON)} Metamorph drop, plus floating capsules, 1UP reserves & Light Prism pool) — press Fire once to launch a rapid vertical Monolith Diamond targeting orb sweeping up and down relative to your ship, move freely to align it anywhere on the field, and press Fire again to anchor it for ${BEACON_DURATION}s (timer pauses during banners & wave gaps; up to ${BEACON_MAX_ACTIVE} Beacons can exist simultaneously). Emits an octagonal ${BEACON_PULSE_RADIUS}px pulse wave every ${BEACON_PULSE_INTERVAL}s dealing ${BEACON_PULSE_DMG}.0 dmg (${BEACON_PULSE_DMG * BEACON_METAMORPH_DMG_MULT}.0 dmg / ${BEACON_METAMORPH_DMG_MULT}x vs Metamorphs!), popping capsules in range, and granting +1 HP Beacon Shield on Pulse 1 and once every ${BEACON_SHIELD_PULSE_STRIDE} pulses thereafter (up to ${BEACON_SHIELD_MAX_HP} HP max, ${BEACON_SHIELD_IFRAMES}s hit i-frames). Once your last deployed Beacon disappears, any remaining Beacon Shield lasts for ${BEACON_SHIELD_POST_DUR} seconds.`,
+    desc: ''
   },
   {
     id: 'CAPSULE_FORCEFIELD',
@@ -571,12 +657,21 @@ export const ARCHIVE_ENTRIES = [
     badgeClass: 'forcefield',
     cardClass: 'tier-pwr-forcefield',
     stats: [
-      { text: `${FORCEFIELD_MAX_HP} HP HARD-LIGHT BARRIER`, cls: 'emerald' },
-      { text: 'AUTO-MAT WHEN IDLE', cls: 'gold' },
-      { text: 'DEMAT BEFORE FIRE', cls: 'warn' },
-      { text: `${_fmtPct(SENTRY_DROP_FORCEFIELD)} SENTRY • PRISM POOL`, cls: '' }
+      { text: 'PURE DEFENSE', cls: 'emerald' },
+      { text: 'AUTO-MATERIALIZE', cls: 'gold' }
     ],
-    desc: `Frost Platinum Forcefield Capsule (${_fmtSec(FORCEFIELD_POWERUP_START_SECTOR)}+ • ${_fmtPct(SENTRY_DROP_FORCEFIELD)} Sentry drop & Light Prism pool) — equips Aurex with a ${FORCEFIELD_MAX_HP}-HP 3-Panel Hard-Light Aegis that automatically materializes whenever you are not shooting. Pressing Fire rapidly dematerializes the barrier first (waits for the brief dematerialize animation, then fires cleanly), and releasing Fire snaps the Forcefield right back online!`
+    statBoxes: [
+      { label: 'DAMAGE', value: 'NONE', sub: 'DEFENSE ONLY', tone: 'none' },
+      { label: 'SHIELD HP', value: `${FORCEFIELD_MAX_HP} HP`, sub: '3-PANEL AEGIS', tone: 'def' },
+      { label: 'TOGGLE', value: 'AUTO', sub: 'IDLE = SHIELD', tone: 'ammo' }
+    ],
+    specRows: [
+      { label: 'PROTECTION', value: `Blocks bullets & direct hits (${FORCEFIELD_IFRAMES}s hit i-frames, 0.75s break i-frames)` },
+      { label: 'FIRING RULE', value: `Dematerializes (${FORCEFIELD_DEMAT_DUR}s) before shots • Snaps back (${FORCEFIELD_MAT_DUR}s) idle` },
+      { label: 'HOW TO GET', value: `${_fmtSec(FORCEFIELD_POWERUP_START_SECTOR)}+ • ${_fmtPct(SENTRY_DROP_FORCEFIELD)} Sentry • Light Prism pool` }
+    ],
+    fullDesc: `Frost Platinum Forcefield Capsule (${_fmtSec(FORCEFIELD_POWERUP_START_SECTOR)}+ • ${_fmtPct(SENTRY_DROP_FORCEFIELD)} Sentry drop, plus floating capsules, 1UP reserves & Light Prism pool) — pure defense (deals 0 damage). Equips Aurex with a ${FORCEFIELD_MAX_HP}-HP 3-Panel Hard-Light Aegis that absorbs incoming enemy bullets and direct collisions (${FORCEFIELD_IFRAMES}s per-hit i-frames so overlapping hits never shred multiple HP at once; grants 0.75s pilot invincibility when shattered). Automatically materializes in ${FORCEFIELD_MAT_DUR}s whenever you stop shooting; pressing Fire rapidly dematerializes the barrier first (${FORCEFIELD_DEMAT_DUR}s) before weapons fire, and releasing Fire snaps the Forcefield right back online.`,
+    desc: ''
   },
   {
     id: 'DRONE',
@@ -714,7 +809,7 @@ export const ARCHIVE_ENTRIES = [
       { text: `${_fmtPct(SOLO_POLY_PAYLOAD_DROP)} ZERO-DAY DROP`, cls: 'gold' },
       { text: 'HIT TO RELEASE', cls: 'emerald' }
     ],
-    desc: `Master-sized shifting prism malware engine (${_fmtSec(POLYMORPH_START_SECTOR)}+, ${POLYMORPH_HP} HP, 33% resistant to Continuous Laser). Appears as a swap-in across normal waves, full formations, and Challenges (2% chance). In sector waves, ${POLYMORPH_FORMATION_INFECT_DELAY}s after flying into formation (when out of Botnets), it magnetizes & infects up to ${POLYMORPH_MAX_BOTNETS} Normal–Elite tier entities at once into personal Botnets and fires them one at a time every ${POLYMORPH_BOTNET_FIRE_INTERVAL}s (Challenge solo Polymorphs must be visible on screen first). Shooting it releases its Botnets back to normal, and defeating it rolls a ${_fmtPct(SOLO_POLY_PAYLOAD_DROP)} Zero-Day drop!`
+    desc: `Master-sized shifting prism malware engine (${_fmtSec(POLYMORPH_START_SECTOR)}+, ${POLYMORPH_HP} HP, 33% resistant to Continuous Laser). Appears as a swap-in across normal waves, full formations, and Challenges (2% chance). In sector waves, ${POLYMORPH_FORMATION_INFECT_DELAY}s after flying into formation (when out of Botnets), it magnetizes & infects up to ${POLYMORPH_MAX_BOTNETS} Normal–Elite tier entities at once into personal Botnets and fires them one at a time every ${POLYMORPH_BOTNET_FIRE_INTERVAL}s (Challenge solo Polymorphs must be visible on screen first). Shooting or defeating it releases & restores its Botnets back to their original enemies, and defeating it rolls a ${_fmtPct(SOLO_POLY_PAYLOAD_DROP)} Zero-Day Payload drop (or 4% random unlocked capsule)!`
   },
   {
     id: 'METAMORPH',

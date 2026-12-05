@@ -74,6 +74,7 @@ import {
   bindEvents,
   buildArchiveCards,
   buildFieldGuide,
+  buildSectorsGuide,
   buildSkinCards,
   cacheDomElements,
   hideAllOverlays,
@@ -139,6 +140,7 @@ export class SzarkkGame {
     this.clock = 0;
     this.nexusGridOffset = 0;
     this.archivePreviews = [];
+    this.sectorPreviews = [];
     this.skinPreviews = [];
     spriteLoader.init();
     if (document.fonts && typeof document.fonts.load === 'function') {
@@ -165,6 +167,7 @@ export class SzarkkGame {
     ];
 
     buildArchiveCards(this);
+    buildSectorsGuide(this);
     buildFieldGuide(this);
     buildSkinCards(this);
     this.resetGameData();

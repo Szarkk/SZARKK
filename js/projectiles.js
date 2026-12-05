@@ -14,6 +14,7 @@ import {
   BEACON_SHIELD_POST_DUR,
   BEACON_SHIELD_PULSE_STRIDE,
   CANNON_AOE_RADIUS,
+  CANNON_SHOT_DMG,
   CANNON_SHOT_SPEED,
   CHAIN_LIGHTNING_CANNON_AOE_RADIUS,
   CHAIN_LIGHTNING_CANNON_DISABLE_DUR,
@@ -98,7 +99,7 @@ export function fireCannonShot(game) {
     x: p.x,
     y: p.y - 24,
     vy: -CANNON_SHOT_SPEED,
-    dmg: baseDmg * 4.0,
+    dmg: baseDmg * CANNON_SHOT_DMG,
     radius: 13,
     aoeRadius: CANNON_AOE_RADIUS,
     trail: []

@@ -66,6 +66,7 @@ import {
   getEnemySkinMeta
 } from './skins.js';
 import { FIELD_GUIDE_ENTRIES, FIELD_GUIDE_SECTIONS } from './field_guide.js';
+import { SECTOR_ENTRIES } from './sectors_guide.js';
 import { getCapsulePrismStyle, renderPrismRevealFrame } from './prism_reveal.js';
 
 export function cacheDomElements(game) {
@@ -114,8 +115,10 @@ export function cacheDomElements(game) {
   game.overlayControls = document.getElementById('overlay-controls');
   game.overlayArchive = document.getElementById('overlay-archive');
   game.archiveScroll = document.getElementById('archive-scroll');
+  game.sectorsScroll = document.getElementById('sectors-scroll');
   game.fieldGuideScroll = document.getElementById('field-guide-scroll');
   game.btnArchiveTabCards = document.getElementById('btn-archive-tab-cards');
+  game.btnArchiveTabSectors = document.getElementById('btn-archive-tab-sectors');
   game.btnArchiveTabGuide = document.getElementById('btn-archive-tab-guide');
   game.overlayLeaderboard = document.getElementById('overlay-leaderboard');
   game.overlaySkins = document.getElementById('overlay-skins');
@@ -207,12 +210,79 @@ export function buildArchiveCards(game) {
     top.appendChild(previewBox);
     top.appendChild(meta);
 
-    const desc = document.createElement('p');
-    desc.className = 'archive-desc';
-    desc.textContent = entry.desc;
-
     card.appendChild(top);
-    card.appendChild(desc);
+
+    // RPG / Shooter-style big-number stat strip (instant glanceable damage, ammo & shield!)
+    if (Array.isArray(entry.statBoxes) && entry.statBoxes.length > 0) {
+      const strip = document.createElement('div');
+      strip.className = 'archive-rpg-stats';
+      for (const box of entry.statBoxes) {
+        const cell = document.createElement('div');
+        cell.className = `rpg-stat-box tone-${box.tone || 'ammo'}`;
+        cell.innerHTML = `
+          <span class="rpg-stat-label">${box.label}</span>
+          <span class="rpg-stat-val">${box.value}</span>
+          <span class="rpg-stat-sub">${box.sub || ''}</span>
+        `;
+        strip.appendChild(cell);
+      }
+      card.appendChild(strip);
+    }
+
+    // Crisp aligned key-value spec sheet (replaces dense walls of prose!)
+    if (Array.isArray(entry.specRows) && entry.specRows.length > 0) {
+      const table = document.createElement('div');
+      table.className = 'archive-spec-rows';
+      for (const row of entry.specRows) {
+        const line = document.createElement('div');
+        line.className = `archive-spec-row ${row.tone ? `tone-${row.tone}` : ''}`;
+        const lbl = document.createElement('span');
+        lbl.className = 'spec-lbl';
+        lbl.textContent = row.label;
+        const val = document.createElement('span');
+        val.className = 'spec-val';
+        val.textContent = row.value;
+        line.append(lbl, val);
+        table.appendChild(line);
+      }
+      card.appendChild(table);
+    }
+
+    if (entry.fullDesc) {
+      const wrap = document.createElement('div');
+      wrap.className = 'archive-details-wrap';
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'archive-details-toggle';
+      toggleBtn.setAttribute('aria-expanded', 'false');
+      toggleBtn.textContent = '▸ FULL DETAILS';
+
+      const panel = document.createElement('div');
+      panel.className = 'archive-details-panel hidden';
+      const fullP = document.createElement('p');
+      fullP.className = 'archive-desc';
+      fullP.textContent = entry.fullDesc;
+      panel.appendChild(fullP);
+
+      toggleBtn.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        const isOpen = panel.classList.toggle('hidden') === false;
+        toggleBtn.setAttribute('aria-expanded', String(isOpen));
+        toggleBtn.classList.toggle('is-open', isOpen);
+        toggleBtn.textContent = isOpen ? '▾ HIDE DETAILS' : '▸ FULL DETAILS';
+      });
+
+      wrap.append(toggleBtn, panel);
+      card.appendChild(wrap);
+    }
+
+    if (entry.desc) {
+      const desc = document.createElement('p');
+      desc.className = 'archive-desc';
+      desc.textContent = entry.desc;
+      card.appendChild(desc);
+    }
 
     if (entry.id === 'MIRAI_LEGION') {
       const wrap = document.createElement('div');
@@ -282,6 +352,169 @@ export function buildArchiveCards(game) {
 
       wrap.append(toggleBtn, panel);
       card.appendChild(wrap);
+    }
+
+    container.appendChild(card);
+  }
+}
+
+export function buildSectorsGuide(game) {
+  const container = game.sectorsScroll || document.getElementById('sectors-scroll');
+  if (!container) return;
+  container.innerHTML = '';
+  game.sectorPreviews = [];
+
+  // Compact quick-jump pill bar for every Sector + Hard Mode
+  const nav = document.createElement('div');
+  nav.className = 'sec-nav';
+  nav.setAttribute('aria-label', 'Sector Quick Jump');
+  for (const sec of SECTOR_ENTRIES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `sec-jump-btn sec-acc-${sec.accent}`;
+    btn.textContent = sec.shortLabel;
+    btn.title = `${sec.title} — ${sec.subtitle}`;
+    btn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const target = document.getElementById(`sec-card-${sec.id}`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+    nav.appendChild(btn);
+  }
+  container.appendChild(nav);
+
+  const hint = document.createElement('div');
+  hint.className = 'fg-archive-hint';
+  hint.textContent = 'Sector progression, live animated unlocks & challenge milestones — switch to ARCHIVE for full unit/power-up specs.';
+  container.appendChild(hint);
+
+  const buildShowcaseTile = (item, kind) => {
+    const tile = document.createElement('div');
+    tile.className = `sector-unit-tile is-${kind} ${item.badgeCls ? `tile-acc-${item.badgeCls}` : ''}`;
+
+    const cvWrap = document.createElement('div');
+    cvWrap.className = 'sector-unit-canvas-wrap';
+    const cv = document.createElement('canvas');
+    cv.className = 'sector-unit-canvas';
+    cv.width = 80;
+    cv.height = 68;
+    cvWrap.appendChild(cv);
+
+    const nameEl = document.createElement('div');
+    nameEl.className = 'sector-unit-name';
+    nameEl.textContent = item.name;
+
+    const subEl = document.createElement('div');
+    subEl.className = `sector-unit-sub ${item.badgeCls ? `sub-${item.badgeCls}` : ''}`;
+    subEl.textContent = item.sub;
+
+    tile.append(cvWrap, nameEl, subEl);
+    game.sectorPreviews.push({ id: item.id, ctx: cv.getContext('2d'), w: 80, h: 68, el: cv });
+    return tile;
+  };
+
+  for (const sec of SECTOR_ENTRIES) {
+    const card = document.createElement('article');
+    card.id = `sec-card-${sec.id}`;
+    card.className = `sector-card sec-acc-${sec.accent}`;
+
+    const head = document.createElement('div');
+    head.className = 'sector-card-head';
+    head.innerHTML = `
+      <div class="sector-head-left">
+        <span class="sector-title">${sec.title}</span>
+        <span class="sector-subtitle">${sec.subtitle}</span>
+      </div>
+      <span class="sector-badge sec-acc-${sec.accent}">${sec.badge}</span>
+    `;
+    card.appendChild(head);
+
+    if (sec.metaChips && sec.metaChips.length > 0) {
+      const chips = document.createElement('div');
+      chips.className = 'stat-chips';
+      chips.innerHTML = sec.metaChips
+        .map(c => `<span class="stat-chip ${c.cls || ''}">${c.text}</span>`)
+        .join('');
+      card.appendChild(chips);
+    }
+
+    const hasEnemies = Array.isArray(sec.enemies) && sec.enemies.length > 0;
+    const hasCapsules = Array.isArray(sec.capsules) && sec.capsules.length > 0;
+
+    if (sec.emptyRosterBanner) {
+      const banner = document.createElement('div');
+      banner.className = 'sector-hard-banner';
+      banner.textContent = sec.emptyRosterBanner;
+      card.appendChild(banner);
+    } else if (hasEnemies && hasCapsules && sec.enemies.length === 1 && sec.capsules.length === 1) {
+      // Balanced side-by-side 2-column showcase when a sector unlocks 1 enemy + 1 capsule
+      const split = document.createElement('div');
+      split.className = 'sector-unlock-split';
+
+      const eCol = document.createElement('div');
+      eCol.className = 'sector-unlock-group';
+      const eLbl = document.createElement('div');
+      eLbl.className = 'sector-group-label is-enemy';
+      eLbl.textContent = 'NEW ENEMY';
+      eCol.append(eLbl, buildShowcaseTile(sec.enemies[0], 'enemy'));
+
+      const cCol = document.createElement('div');
+      cCol.className = 'sector-unlock-group';
+      const cLbl = document.createElement('div');
+      cLbl.className = 'sector-group-label is-capsule';
+      cLbl.textContent = 'NEW CAPSULE';
+      cCol.append(cLbl, buildShowcaseTile(sec.capsules[0], 'capsule'));
+
+      split.append(eCol, cCol);
+      card.appendChild(split);
+    } else {
+      if (hasEnemies) {
+        const eGrp = document.createElement('div');
+        eGrp.className = 'sector-unlock-group';
+        const eLbl = document.createElement('div');
+        eLbl.className = 'sector-group-label is-enemy';
+        eLbl.textContent = sec.enemies.length === 1 ? 'NEW ENEMY' : `NEW ENEMIES (${sec.enemies.length})`;
+        const eGrid = document.createElement('div');
+        eGrid.className = `sector-unit-grid cols-${Math.min(3, sec.enemies.length)}`;
+        for (const en of sec.enemies) {
+          eGrid.appendChild(buildShowcaseTile(en, 'enemy'));
+        }
+        eGrp.append(eLbl, eGrid);
+        card.appendChild(eGrp);
+      }
+
+      if (hasCapsules) {
+        const cGrp = document.createElement('div');
+        cGrp.className = 'sector-unlock-group';
+        const cLbl = document.createElement('div');
+        cLbl.className = 'sector-group-label is-capsule';
+        cLbl.textContent = sec.capsules.length === 1 ? 'NEW CAPSULE' : `NEW CAPSULES (${sec.capsules.length})`;
+        const cGrid = document.createElement('div');
+        cGrid.className = `sector-unit-grid cols-${Math.min(3, sec.capsules.length)}`;
+        for (const cap of sec.capsules) {
+          cGrid.appendChild(buildShowcaseTile(cap, 'capsule'));
+        }
+        cGrp.append(cLbl, cGrid);
+        card.appendChild(cGrp);
+      } else if (sec.emptyCapsulesText) {
+        const emptyCap = document.createElement('div');
+        emptyCap.className = 'sector-empty-note';
+        emptyCap.textContent = sec.emptyCapsulesText;
+        card.appendChild(emptyCap);
+      }
+    }
+
+    if (sec.notes && sec.notes.length > 0) {
+      const notesList = document.createElement('ul');
+      notesList.className = 'sector-notes';
+      for (const line of sec.notes) {
+        const li = document.createElement('li');
+        li.textContent = line;
+        notesList.appendChild(li);
+      }
+      card.appendChild(notesList);
     }
 
     container.appendChild(card);
@@ -378,10 +611,15 @@ export function buildFieldGuide(game) {
 }
 
 export function syncArchiveTabsUI(game) {
-  const isGuide = game.archiveTab === 'GUIDE';
-  if (game.btnArchiveTabCards) game.btnArchiveTabCards.classList.toggle('selected', !isGuide);
+  const tab = game.archiveTab || 'ARCHIVE';
+  const isArchive = tab === 'ARCHIVE';
+  const isSectors = tab === 'SECTORS';
+  const isGuide = tab === 'GUIDE';
+  if (game.btnArchiveTabCards) game.btnArchiveTabCards.classList.toggle('selected', isArchive);
+  if (game.btnArchiveTabSectors) game.btnArchiveTabSectors.classList.toggle('selected', isSectors);
   if (game.btnArchiveTabGuide) game.btnArchiveTabGuide.classList.toggle('selected', isGuide);
-  if (game.archiveScroll) game.archiveScroll.classList.toggle('hidden', isGuide);
+  if (game.archiveScroll) game.archiveScroll.classList.toggle('hidden', !isArchive);
+  if (game.sectorsScroll) game.sectorsScroll.classList.toggle('hidden', !isSectors);
   if (game.fieldGuideScroll) game.fieldGuideScroll.classList.toggle('hidden', !isGuide);
 }
 
@@ -486,185 +724,215 @@ function getMiraiArchivePatternPts(patIdx, t) {
   return pts;
 }
 
+function drawArchiveEntityCanvas(game, c, id, t, w = 68, h = 58) {
+  c.clearRect(0, 0, w, h);
+  c.strokeStyle = 'rgba(0, 246, 255, 0.14)';
+  c.lineWidth = 1;
+  const gxStep = Math.round(w / 4);
+  const gyStep = Math.round(h / 4);
+  for (let gx = gxStep; gx < w; gx += gxStep) {
+    c.beginPath(); c.moveTo(gx, 0); c.lineTo(gx, h); c.stroke();
+  }
+  for (let gy = gyStep; gy < h; gy += gyStep) {
+    c.beginPath(); c.moveTo(0, gy); c.lineTo(w, gy); c.stroke();
+  }
+
+  c.save();
+  c.imageSmoothingEnabled = false;
+  const fitScale = (w > 68 && h > 58) ? 1.12 : 1.0;
+  c.translate(w * 0.5, h * 0.5);
+  c.scale(fitScale, fitScale);
+  c.translate(-34, -29);
+
+  const bob = Math.sin(t * 2.6) * 2.5;
+  if (id === 'PLAYER') {
+    const bank = Math.sin(t * 1.9);
+    c.imageSmoothingEnabled = getAurexSkinMeta(game.aurexSkin).renderer === 'ALPHA_VECTOR';
+    drawAurexFighter(
+      c, 34, 31 + bob, false, false, false, t, null, false, false,
+      game.aurexSkin,
+      { bankAxis: bank, thrustAxis: 0.3, animClip: bank < -0.25 ? 'bank_left' : (bank > 0.25 ? 'bank_right' : 'idle'), bankFrame: Math.min(3, Math.round(Math.abs(bank) * 3)) }
+    );
+  } else if (id === 'CAPSULE_CYAN') {
+    drawPixelCapsule(c, 34, 29 + bob, 'CYAN', t, 1.35);
+  } else if (id === 'CAPSULE_RED') {
+    drawPixelCapsule(c, 34, 29 + bob, 'RED', t, 1.35);
+  } else if (id === 'CAPSULE_PURPLE') {
+    drawPixelCapsule(c, 34, 29 + bob, 'PURPLE', t, 1.35);
+  } else if (id === 'CAPSULE_YELLOW') {
+    drawPixelCapsule(c, 34, 29 + bob, 'YELLOW', t, 1.35);
+  } else if (id === 'CAPSULE_CLONE') {
+    drawPixelCapsule(c, 34, 29 + bob, 'CLONE', t, 1.35);
+  } else if (id === 'CAPSULE_PLASMA') {
+    drawPixelCapsule(c, 34, 29 + bob, 'PLASMA', t, 1.35);
+  } else if (id === 'CAPSULE_PAYLOAD') {
+    drawPixelCapsule(c, 34, 29 + bob, 'PAYLOAD', t, 1.35);
+  } else if (id === 'CAPSULE_BEACON') {
+    drawPixelCapsule(c, 34, 29 + bob, 'BEACON', t, 1.35);
+  } else if (id === 'CAPSULE_FORCEFIELD') {
+    drawPixelCapsule(c, 34, 29 + bob, 'FORCEFIELD', t, 1.35);
+  } else if (id === 'SENTRY') {
+    const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
+    c.imageSmoothingEnabled = !isPixelEnemy;
+    const sx = 34;
+    const sy = 23 + bob * 0.7;
+    const sc = 0.78;
+    const mockSentry = {
+      type: 'SENTRY',
+      x: sx,
+      y: sy,
+      hp: 4,
+      maxHp: 4,
+      shieldHp: 20,
+      shieldMaxHp: 20,
+      shieldProg: 1,
+      shieldFlash: 0,
+      hitFlash: 0,
+      angle: 0,
+      animPhase: 0
+    };
+    drawEnemySprite(c, mockSentry, t, sc, game.enemySkin);
+    c.save();
+    c.translate(sx, sy);
+    c.scale(sc, sc);
+    drawSentryByteShield(c, { ...mockSentry, x: 0, y: 0 }, t, isPixelEnemy);
+    c.restore();
+  } else if (id === 'MIRAI_LEGION') {
+    // Full 8-Swarm live preview smoothly morphing across all 8 Offense <-> Defense Mirai Legion formations!
+    const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
+    c.imageSmoothingEnabled = !isPixelEnemy;
+    const phase = (t / 2.3) % 8;
+    const patIdx = Math.floor(phase);
+    const nextIdx = (patIdx + 1) % 8;
+    const local = phase - patIdx;
+    const blend = local > 0.80 ? (local - 0.80) / 0.20 : 0;
+    const ease = blend * blend * (3 - 2 * blend);
+
+    const arch = patIdx % 2 === 0 ? 'OFFENSE' : 'DEFENSE';
+    const nextArch = nextIdx % 2 === 0 ? 'OFFENSE' : 'DEFENSE';
+    const drawArch = ease > 0.5 ? nextArch : arch;
+    const legionBob = Math.sin(t * 2.6) * 1.4;
+
+    const pA = getMiraiArchivePatternPts(patIdx, t);
+    const pB = getMiraiArchivePatternPts(nextIdx, t);
+    const count = Math.max(pA.length, pB.length);
+    const cyA = getMiraiArchivePolyY(patIdx);
+    const cyB = getMiraiArchivePolyY(nextIdx);
+    const polyY = cyA + (cyB - cyA) * ease + legionBob;
+    const polyHp = drawArch === 'DEFENSE' ? 32 : 20;
+    const botHp = drawArch === 'DEFENSE' ? 6 : 4;
+
+    drawEnemySprite(c, {
+      type: 'POLYMORPH',
+      miraiLegionId: 1,
+      miraiArchetype: drawArch,
+      x: 34,
+      y: polyY,
+      hp: polyHp,
+      maxHp: polyHp,
+      hitFlash: 0,
+      angle: 0,
+      animPhase: 0
+    }, t, 0.45, game.enemySkin);
+
+    for (let bi = 0; bi < count; bi++) {
+      const a = pA[bi % pA.length];
+      const b = pB[bi % pB.length];
+      const bx = a[0] + (b[0] - a[0]) * ease;
+      const by = a[1] + (b[1] - a[1]) * ease + legionBob;
+      const isActive = drawArch === 'OFFENSE' && bi === 0 && Math.floor(t * 6) % 2 === 0;
+      drawEnemySprite(c, {
+        type: 'BOTNET',
+        miraiLegionId: 1,
+        miraiArchetype: drawArch,
+        state: isActive ? 'BOTNET_LOCK' : 'MIRAI_FORMATION',
+        x: bx,
+        y: by,
+        hp: botHp,
+        maxHp: botHp,
+        hitFlash: 0,
+        angle: 0,
+        animPhase: bi * 0.6
+      }, t, 0.34, game.enemySkin);
+    }
+  } else if (id === 'CENTOID' || id === 'ALPHA_CENTOID' || id === 'CENTOPHAGE') {
+    // Miniature 3-segment Centoid / Super Centoid / Master Centophage chain with horned head in front!
+    const isAlpha = id === 'ALPHA_CENTOID';
+    const isPhage = id === 'CENTOPHAGE';
+    const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
+    c.imageSmoothingEnabled = !isPixelEnemy;
+    const segs = [
+      { x: 18, y: 31 + Math.sin(t * 3.5 + 1.4) * 3.5, head: false, tail: true, ord: 2 },
+      { x: 33, y: 29 + Math.sin(t * 3.5 + 0.7) * 3.5, head: false, tail: false, ord: 1 },
+      { x: 48, y: 30 + Math.sin(t * 3.5) * 3.5, head: true, tail: false, ord: 0 }
+    ];
+    for (const s of segs) {
+      const hpVal = isPhage ? (s.head ? 8 : 3) : (isAlpha ? (s.head ? 6 : 2) : (s.head ? 4 : 1));
+      drawEnemySprite(c, {
+        type: id,
+        x: s.x,
+        y: s.y,
+        hp: hpVal,
+        maxHp: hpVal,
+        hitFlash: 0,
+        angle: 0,
+        isCentoid: true,
+        isCentoidHead: s.head,
+        isCentoidTail: s.tail,
+        centoidOrder: s.ord
+      }, t, 0.72, game.enemySkin);
+    }
+  } else if (id === 'ENFORCER_WING') {
+    const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
+    c.imageSmoothingEnabled = !isPixelEnemy;
+    drawEnforcerWingSprite(c, { variant: 'FLUX', x: 22, y: 30 + bob, angle: -Math.PI / 2 }, game.enemySkin, t);
+    drawEnforcerWingSprite(c, { variant: 'NULL', x: 46, y: 30 - bob, angle: -Math.PI / 2 }, game.enemySkin, t);
+  } else {
+    const isMeta = id === 'METAMORPH';
+    const isMaster = id === 'MASTER_FLUX_ENFORCER' || id === 'MASTER_NULL_ENFORCER' || isMeta;
+    const isPulsar = id === 'PULSAR';
+    const isPoly = id === 'POLYMORPH';
+    const isBot = id === 'BOTNET';
+    const isElite = isMaster || id === 'FLUX_ENFORCER' || id === 'NULL_ENFORCER' || isPulsar || isPoly;
+    const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
+    c.imageSmoothingEnabled = !isPixelEnemy;
+    drawEnemySprite(c, {
+      type: id,
+      miraiArchetype: (isPoly || isBot) ? 'SOLO' : null,
+      x: 34,
+      y: isPulsar ? 27 + bob : 30 + bob,
+      hp: isMeta ? 36 : (isMaster ? 18 : (id === 'V1_ENFORCER' || isBot ? 3 : 6)),
+      maxHp: isMeta ? 36 : (isMaster ? 18 : (id === 'V1_ENFORCER' || isBot ? 3 : 6)),
+      hitFlash: 0,
+      angle: 0,
+      animPhase: 0
+    }, t, (isMaster || isPoly) ? 0.78 : (isPulsar ? 0.88 : (isElite ? 0.92 : 0.92)), game.enemySkin);
+  }
+
+  c.restore();
+}
+
 export function renderArchivePreviews(game) {
   if (game.overlayArchive.classList.contains('hidden') || game.archiveTab === 'GUIDE') return;
   const t = game.clock;
+
+  if (game.archiveTab === 'SECTORS') {
+    if (!game.sectorPreviews || game.sectorPreviews.length === 0) return;
+    const scroller = game.sectorsScroll;
+    const sRect = scroller ? scroller.getBoundingClientRect() : null;
+    for (const p of game.sectorPreviews) {
+      if (!p.ctx) continue;
+      if (sRect && p.el) {
+        const r = p.el.getBoundingClientRect();
+        if (r.bottom < sRect.top - 120 || r.top > sRect.bottom + 120) continue;
+      }
+      drawArchiveEntityCanvas(game, p.ctx, p.id, t, p.w || 80, p.h || 68);
+    }
+    return;
+  }
+
   for (const p of game.archivePreviews) {
-    const c = p.ctx;
-    c.clearRect(0, 0, 68, 58);
-    c.strokeStyle = 'rgba(0, 246, 255, 0.14)';
-    c.lineWidth = 1;
-    for (let gx = 17; gx < 68; gx += 17) {
-      c.beginPath(); c.moveTo(gx, 0); c.lineTo(gx, 58); c.stroke();
-    }
-    for (let gy = 14; gy < 58; gy += 14) {
-      c.beginPath(); c.moveTo(0, gy); c.lineTo(68, gy); c.stroke();
-    }
-
-    const bob = Math.sin(t * 2.6) * 2.5;
-    if (p.id === 'PLAYER') {
-      const bank = Math.sin(t * 1.9);
-      c.imageSmoothingEnabled = getAurexSkinMeta(game.aurexSkin).renderer === 'ALPHA_VECTOR';
-      drawAurexFighter(
-        c, 34, 31 + bob, false, false, false, t, null, false, false,
-        game.aurexSkin,
-        { bankAxis: bank, thrustAxis: 0.3, animClip: bank < -0.25 ? 'bank_left' : (bank > 0.25 ? 'bank_right' : 'idle'), bankFrame: Math.min(3, Math.round(Math.abs(bank) * 3)) }
-      );
-    } else if (p.id === 'CAPSULE_CYAN') {
-      drawPixelCapsule(c, 34, 29 + bob, 'CYAN', t, 1.35);
-    } else if (p.id === 'CAPSULE_RED') {
-      drawPixelCapsule(c, 34, 29 + bob, 'RED', t, 1.35);
-    } else if (p.id === 'CAPSULE_PURPLE') {
-      drawPixelCapsule(c, 34, 29 + bob, 'PURPLE', t, 1.35);
-    } else if (p.id === 'CAPSULE_YELLOW') {
-      drawPixelCapsule(c, 34, 29 + bob, 'YELLOW', t, 1.35);
-    } else if (p.id === 'CAPSULE_CLONE') {
-      drawPixelCapsule(c, 34, 29 + bob, 'CLONE', t, 1.35);
-    } else if (p.id === 'CAPSULE_PLASMA') {
-      drawPixelCapsule(c, 34, 29 + bob, 'PLASMA', t, 1.35);
-    } else if (p.id === 'CAPSULE_PAYLOAD') {
-      drawPixelCapsule(c, 34, 29 + bob, 'PAYLOAD', t, 1.35);
-    } else if (p.id === 'CAPSULE_BEACON') {
-      drawPixelCapsule(c, 34, 29 + bob, 'BEACON', t, 1.35);
-    } else if (p.id === 'CAPSULE_FORCEFIELD') {
-      drawPixelCapsule(c, 34, 29 + bob, 'FORCEFIELD', t, 1.35);
-    } else if (p.id === 'SENTRY') {
-      const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
-      c.imageSmoothingEnabled = !isPixelEnemy;
-      const sx = 34;
-      const sy = 23 + bob * 0.7;
-      const sc = 0.78;
-      const mockSentry = {
-        type: 'SENTRY',
-        x: sx,
-        y: sy,
-        hp: 4,
-        maxHp: 4,
-        shieldHp: 20,
-        shieldMaxHp: 20,
-        shieldProg: 1,
-        shieldFlash: 0,
-        hitFlash: 0,
-        angle: 0,
-        animPhase: 0
-      };
-      drawEnemySprite(c, mockSentry, t, sc, game.enemySkin);
-      c.save();
-      c.translate(sx, sy);
-      c.scale(sc, sc);
-      drawSentryByteShield(c, { ...mockSentry, x: 0, y: 0 }, t, isPixelEnemy);
-      c.restore();
-    } else if (p.id === 'MIRAI_LEGION') {
-      // Full 8-Swarm live preview smoothly morphing across all 8 Offense <-> Defense Mirai Legion formations!
-      const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
-      c.imageSmoothingEnabled = !isPixelEnemy;
-      const phase = (t / 2.3) % 8;
-      const patIdx = Math.floor(phase);
-      const nextIdx = (patIdx + 1) % 8;
-      const local = phase - patIdx;
-      const blend = local > 0.80 ? (local - 0.80) / 0.20 : 0;
-      const ease = blend * blend * (3 - 2 * blend);
-
-      const arch = patIdx % 2 === 0 ? 'OFFENSE' : 'DEFENSE';
-      const nextArch = nextIdx % 2 === 0 ? 'OFFENSE' : 'DEFENSE';
-      const drawArch = ease > 0.5 ? nextArch : arch;
-      const legionBob = Math.sin(t * 2.6) * 1.4;
-
-      const pA = getMiraiArchivePatternPts(patIdx, t);
-      const pB = getMiraiArchivePatternPts(nextIdx, t);
-      const count = Math.max(pA.length, pB.length);
-      const cyA = getMiraiArchivePolyY(patIdx);
-      const cyB = getMiraiArchivePolyY(nextIdx);
-      const polyY = cyA + (cyB - cyA) * ease + legionBob;
-      const polyHp = drawArch === 'DEFENSE' ? 32 : 20;
-      const botHp = drawArch === 'DEFENSE' ? 6 : 4;
-
-      drawEnemySprite(c, {
-        type: 'POLYMORPH',
-        miraiLegionId: 1,
-        miraiArchetype: drawArch,
-        x: 34,
-        y: polyY,
-        hp: polyHp,
-        maxHp: polyHp,
-        hitFlash: 0,
-        angle: 0,
-        animPhase: 0
-      }, t, 0.45, game.enemySkin);
-
-      for (let bi = 0; bi < count; bi++) {
-        const a = pA[bi % pA.length];
-        const b = pB[bi % pB.length];
-        const bx = a[0] + (b[0] - a[0]) * ease;
-        const by = a[1] + (b[1] - a[1]) * ease + legionBob;
-        const isActive = drawArch === 'OFFENSE' && bi === 0 && Math.floor(t * 6) % 2 === 0;
-        drawEnemySprite(c, {
-          type: 'BOTNET',
-          miraiLegionId: 1,
-          miraiArchetype: drawArch,
-          state: isActive ? 'BOTNET_LOCK' : 'MIRAI_FORMATION',
-          x: bx,
-          y: by,
-          hp: botHp,
-          maxHp: botHp,
-          hitFlash: 0,
-          angle: 0,
-          animPhase: bi * 0.6
-        }, t, 0.34, game.enemySkin);
-      }
-    } else if (p.id === 'CENTOID' || p.id === 'ALPHA_CENTOID' || p.id === 'CENTOPHAGE') {
-      // Miniature 3-segment Centoid / Super Centoid / Master Centophage chain with horned head in front!
-      const isAlpha = p.id === 'ALPHA_CENTOID';
-      const isPhage = p.id === 'CENTOPHAGE';
-      const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
-      c.imageSmoothingEnabled = !isPixelEnemy;
-      const segs = [
-        { x: 18, y: 31 + Math.sin(t * 3.5 + 1.4) * 3.5, head: false, tail: true, ord: 2 },
-        { x: 33, y: 29 + Math.sin(t * 3.5 + 0.7) * 3.5, head: false, tail: false, ord: 1 },
-        { x: 48, y: 30 + Math.sin(t * 3.5) * 3.5, head: true, tail: false, ord: 0 }
-      ];
-      for (const s of segs) {
-        const hpVal = isPhage ? (s.head ? 8 : 3) : (isAlpha ? (s.head ? 6 : 2) : (s.head ? 4 : 1));
-        drawEnemySprite(c, {
-          type: p.id,
-          x: s.x,
-          y: s.y,
-          hp: hpVal,
-          maxHp: hpVal,
-          hitFlash: 0,
-          angle: 0,
-          isCentoid: true,
-          isCentoidHead: s.head,
-          isCentoidTail: s.tail,
-          centoidOrder: s.ord
-        }, t, 0.72, game.enemySkin);
-      }
-    } else if (p.id === 'ENFORCER_WING') {
-      const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
-      c.imageSmoothingEnabled = !isPixelEnemy;
-      drawEnforcerWingSprite(c, { variant: 'FLUX', x: 22, y: 30 + bob, angle: -Math.PI / 2 }, game.enemySkin, t);
-      drawEnforcerWingSprite(c, { variant: 'NULL', x: 46, y: 30 - bob, angle: -Math.PI / 2 }, game.enemySkin, t);
-    } else {
-      const isMeta = p.id === 'METAMORPH';
-      const isMaster = p.id === 'MASTER_FLUX_ENFORCER' || p.id === 'MASTER_NULL_ENFORCER' || isMeta;
-      const isPulsar = p.id === 'PULSAR';
-      const isPoly = p.id === 'POLYMORPH';
-      const isBot = p.id === 'BOTNET';
-      const isElite = isMaster || p.id === 'FLUX_ENFORCER' || p.id === 'NULL_ENFORCER' || isPulsar || isPoly;
-      const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
-      c.imageSmoothingEnabled = !isPixelEnemy;
-      drawEnemySprite(c, {
-        type: p.id,
-        miraiArchetype: (isPoly || isBot) ? 'SOLO' : null,
-        x: 34,
-        y: isPulsar ? 27 + bob : 30 + bob,
-        hp: isMeta ? 36 : (isMaster ? 18 : (p.id === 'V1_ENFORCER' || isBot ? 3 : 6)),
-        maxHp: isMeta ? 36 : (isMaster ? 18 : (p.id === 'V1_ENFORCER' || isBot ? 3 : 6)),
-        hitFlash: 0,
-        angle: 0,
-        animPhase: 0
-      }, t, (isMaster || isPoly) ? 0.78 : (isPulsar ? 0.88 : (isElite ? 0.92 : 0.92)), game.enemySkin);
-    }
+    drawArchiveEntityCanvas(game, p.ctx, p.id, t, 68, 58);
   }
 
   // Render live mini formation previews inside the collapsible Mirai Legion drawer ONLY when expanded!
@@ -2144,6 +2412,14 @@ export function bindEvents(game) {
     game.btnArchiveTabCards.addEventListener('click', (e) => {
       e.currentTarget.blur();
       game.archiveTab = 'ARCHIVE';
+      syncArchiveTabsUI(game);
+    });
+  }
+
+  if (game.btnArchiveTabSectors) {
+    game.btnArchiveTabSectors.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      game.archiveTab = 'SECTORS';
       syncArchiveTabsUI(game);
     });
   }
