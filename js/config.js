@@ -2,7 +2,7 @@
    SZARKK — CONSTANTS, LOGICAL PLAYFIELD, COMBAT TUNING & NEXUS ARCHIVE
    ========================================================================= */
 
-export const GAME_VERSION = 'Alpha Test 0.2.21';
+export const GAME_VERSION = 'Alpha Test 0.2.22';
 export const LOGICAL_W = 480;
 export const LOGICAL_H = 640;
 
@@ -112,7 +112,7 @@ export const SENTRY_DROP_PURPLE = 0.01;         // 1% Arc Wave Capsule
 export const SENTRY_DROP_PLASMA = 0.01;         // 1% Plasma Rings Capsule
 
 export const FORCEFIELD_POWERUP_START_SECTOR = 6; // Forcefield Capsule unlocks Sector 06+ & joins Light Prism pool!
-export const FORCEFIELD_MAX_HP = 10;              // 10 HP personal Aurex Forcefield
+export const FORCEFIELD_MAX_HP = 8;               // 8 uses (HP) personal Aurex Forcefield
 export const FORCEFIELD_MAT_DUR = 0.20;           // Quick 0.20s auto-materialize when not shooting
 export const FORCEFIELD_DEMAT_DUR = 0.18;         // Quick 0.18s dematerialize before firing (must finish before shots fire!)
 export const FORCEFIELD_IFRAMES = 0.35;           // Brief per-hit i-frames so overlapping impacts don't shred multiple HP at once
@@ -148,7 +148,7 @@ export const BEACON_PULSE_DMG = 1.0;            // 1 damage to enemies per pulse
 export const BEACON_METAMORPH_DMG_MULT = 2.0;   // Pulse Beacon deals 2x damage to Metamorphs!
 export const BEACON_SHIELD_MAX_HP = 3;          // +1 HP shield on 1st pulse then every 2 pulses (max 3 HP)
 export const BEACON_SHIELD_PULSE_STRIDE = 2;    // Shield granted on Pulse 1, 3, 5, 7, 9, 11... (once every 2 pulses starting on pulse 1)
-export const BEACON_SHIELD_POST_DUR = 8.0;      // Beacon shield lasts 8.0s after the last deployed Beacon disappears
+export const BEACON_SHIELD_POST_DUR = 16.0;     // Beacon shield lasts 16.0s after the last deployed Beacon disappears
 export const BEACON_SHIELD_IFRAMES = 0.35;      // Brief per-hit shield i-frames so overlapping hits don't shred all 3 HP
 export const BEACON_ORB_SPEED = 780;            // Quick vertical sweep speed to top of map & back to player while aiming!
 export const MIRAI_LASER_DMG_MULT = 0.67;       // 33% damage resistance vs Continuous Laser for Mirai Legion Poly/Botnets & Solo Polymorphs
@@ -166,7 +166,7 @@ export const MIRAI_DEFENSE_ENTRY_FIRE_DELAY = 3.0; // 3.0s grace delay after Def
 export const MIRAI_OFFENSE_MAX_BOTNETS = 9;     // Offensive Mirai Legions: max 9 Botnets (faster blitz launches; 1-shot when launched!)
 export const MIRAI_DEFENSE_MAX_BOTNETS = 15;    // Defensive Mirai Legions: max 15 Botnets (defensive shield formations)
 export const MIRAI_POLY_PAYLOAD_DROP = 0.25;    // Typical Master rate (25%) for Payload Capsule from Legion Polymorph ONLY
-export const MIRAI_BOTNET_DROP_CHANCE = 0.03;   // 3% individual drop chance per capsule from direct-killed Legion Botnets ONLY
+export const MIRAI_BOTNET_DROP_CHANCE = 0;      // 0% — Mirai Legion Botnets do not drop power-ups (Solo Botnets keep standard 0.1% drop)
 
 // POWER-UP CAP & ZERO-DAY PAYLOAD CONSTANTS
 export const MAX_ACTIVE_POWERUPS = 6;           // Max 6 active power-ups; 7th shifts oldest into paused standby!
@@ -268,6 +268,12 @@ export const RED_LASER_DRAIN_PER_SEC = 100 / 11.0; // 11.0s of active firing tim
 export const RED_LASER_TICK_MULT = 20;          // 20x tick rate (~121 ticks/sec) at 0.1 dmg = exact 2.0 dmg/cycle with zero swipe phasing
 export const RED_LASER_TICK_DMG = 2.0 / RED_LASER_TICK_MULT;    // 0.1 base dmg per rapid laser tick (2x vs Normal tier!)
 export const RED_LASER_THREAD_CHIP = 1.0 / RED_LASER_TICK_MULT; // 0.05 Null Thread chip per rapid tick (exact same ~1s shatter)
+export const RED_LASER_FLUX_REFRACT_SPEED_MULT = 1.5; // Refracted Laser bullets move 1.5x faster than other Flux-refracted bullets
+export const RED_LASER_VS_NORMAL_MULT = 2.0;    // 2x damage vs Normal tier (Drones & Interceptors)
+export const RED_LASER_VS_FLUX_MULT = 1.5;      // +50% damage vs all Flux Enforcers (Elite & Master)
+export const RED_LASER_VS_NULL_MULT = 0.5;      // -50% damage vs all Null Enforcers (Elite & Master)
+export const HOMING_VS_NULL_MULT = 1.5;         // +50% damage vs all Null Enforcers (Elite & Master)
+export const HOMING_VS_FLUX_MULT = 0.5;         // -50% damage vs all Flux Enforcers (Elite & Master)
 export const CAPSULE_DROP_DELAY = 1.0;          // Destroyed enemies drop capsules 1 second later
 export const FLOATING_CAPSULE_CHANCE = 0.10;    // 10% chance every standard wave once capsules unlock
 export const TOUCH_HINT_DURATION = 1.5;         // Touch indicator lasts 1.5s starting immediately upon touch
@@ -300,10 +306,15 @@ export const HOMING_MISSILE_SPEED = 540;
 export const PLAYER_SPEED = 310;
 export const THREAD_LIFETIME = 4.8;             // Double-length Threads (4.8s duration & 2x path span)
 export const FLUX_THREAD_BULLET_SLOW = 9;       // Cyan Flux Threads slow passing bullets by 9x
+export const FLUX_THREAD_MAX_REFRACTIONS = 10;  // Cyan Flux Threads shatter after 10 bullet/laser refractions
+export const FLUX_THREAD_SLOW_DUR = 10.0;       // Cyan Flux Thread stasis slow lasts 10.0s
 export const SLOWED_BULLET_DISSOLVE_TIME = 2.0; // Bullets slowed by Flux Threads dissolve after 2.0s
 export const NULL_THREAD_HITS = 5;              // Crimson Null Threads take 5 hits to shatter
-export const ELITE_SURGE_CHANCE = 0.12;         // 12% chance for +1..4 consecutive Enforcer Wings
-export const MASTER_SURGE_CHANCE = 0.22;        // 22% surge chance for Master Enforcers
+export const NULL_THREAD_DMG_DEBUFF_DUR = 10.0; // Crimson Null Thread -20% DMG debuff lasts 10.0s (NO stasis slow!)
+export const ELITE_SURGE_CHANCE = 0.12;         // 12% chance for +1..2 consecutive Enforcer Wings (Elites)
+export const ELITE_SURGE_MAX_EXTRA = 2;         // Elite Flux & Null Wing Surge spawns +1..2 extra wings
+export const MASTER_SURGE_CHANCE = 0.22;        // 22% surge chance for Master Enforcers (+1..4 extra wings)
+export const MASTER_SURGE_MAX_EXTRA = 4;        // Master Flux & Null Wing Surge spawns +1..4 extra wings
 export const ELITE_SURGE_INTERVAL = 0.36;
 
 // V1 ENFORCER TRACTOR BEAM TUNING (Slightly livelier + 80% post-challenge abduction)
@@ -418,6 +429,8 @@ export const SATURN_PALETTE = {
   centoid:  ['#092E24', '#12633D', '#1FA854', '#5CF27A', '#D4FFBF']
 };
 
+export const CUSTOM_FORMATION_MAX_SAVES = 10;
+
 export const STORAGE_KEYS = {
   hi: 'szarkk_hi',
   hiHard: 'szarkk_hi_hard',
@@ -428,7 +441,8 @@ export const STORAGE_KEYS = {
   callsign: 'szarkk_callsign',
   aurexSkin: 'szarkk_aurex_skin',
   enemySkin: 'szarkk_enemy_skin',
-  renderMode: 'szarkk_render_mode'
+  renderMode: 'szarkk_render_mode',
+  customFormations: 'szarkk_custom_formations'
 };
 
 const _fmtSec = (n) => `SEC ${String(n).padStart(2, '0')}`;
@@ -476,14 +490,16 @@ export const ARCHIVE_ENTRIES = [
     statBoxes: [
       { label: 'MISSILE DMG', value: '1.0 x2', sub: '2.0 / VOLLEY', tone: 'dmg' },
       { label: 'AMMO', value: `${_HOMING_VOLLEYS}`, sub: 'VOLLEYS', tone: 'ammo' },
-      { label: 'BONUS DMG', value: '1.3x', sub: 'VS NULL ENF', tone: 'buff' }
+      { label: 'VS NULL ENF', value: `${HOMING_VS_NULL_MULT}x`, sub: '+50% BONUS', tone: 'buff' }
     ],
     specRows: [
       { label: 'TRACKING', value: 'Locks enemies, Enforcer Wings & capsules within ±2 planes' },
       { label: 'SPECIAL', value: 'Shatters crimson Null Thread walls in 1 hit' },
+      { label: 'STRONG VS', value: 'All Null Enforcers (+50% DMG)', tone: 'strong' },
+      { label: 'WEAK VS', value: 'All Flux Enforcers (-50% DMG)', tone: 'warn' },
       { label: 'HOW TO GET', value: `${_fmtSec(CYAN_POWERUP_START_SECTOR)} Wave ${CYAN_POWERUP_START_WAVE}+ • 10% Elite Flux • 25% Master Flux` }
     ],
-    fullDesc: `Cyan power-up (${_fmtSec(CYAN_POWERUP_START_SECTOR)} Wave ${CYAN_POWERUP_START_WAVE}+ • drops from Elite Flux at 10%, Master Flux at 25%, Elite Null at 2%, Master Null at 5%, plus floating capsules, 1UP reserves & Light Prisms) — shoot the capsule to charge ${_HOMING_VOLLEYS} manual volleys of twin forward-launched homing missiles dealing 1.0 dmg per missile (2.0 dmg per volley per ship; 1.3 dmg each vs Elite & Master Null Enforcers). Missiles track targets within ±2 planes ahead (never spinning backward), shatter crimson Null Threads in 1 hit (blocked by Sentry ByteShields), and stack with up to ${MAX_ACTIVE_POWERUPS} active power-ups.`,
+    fullDesc: `Cyan power-up (${_fmtSec(CYAN_POWERUP_START_SECTOR)} Wave ${CYAN_POWERUP_START_WAVE}+ • drops from Elite Flux at 10%, Master Flux at 25%, Elite Null at 2%, Master Null at 5%, plus floating capsules, 1UP reserves & Light Prisms) — shoot the capsule to charge ${_HOMING_VOLLEYS} manual volleys of twin forward-launched homing missiles dealing 1.0 dmg per missile (2.0 dmg per volley per ship). Deals +50% (${HOMING_VS_NULL_MULT}x) damage to Elite & Master Null Enforcers and -50% (${HOMING_VS_FLUX_MULT}x) damage to Elite & Master Flux Enforcers. Missiles track targets within ±2 planes ahead (never spinning backward), shatter crimson Null Threads in 1 hit (blocked by Sentry ByteShields), and stack with up to ${MAX_ACTIVE_POWERUPS} active power-ups.`,
     desc: ''
   },
   {
@@ -499,15 +515,16 @@ export const ARCHIVE_ENTRIES = [
     statBoxes: [
       { label: 'BEAM DPS', value: `~${_LASER_DPS}/S`, sub: `${RED_LASER_TICK_DMG} / TICK`, tone: 'dmg' },
       { label: 'DURATION', value: `${_LASER_SECS} SEC`, sub: 'FIRE ONLY', tone: 'ammo' },
-      { label: 'BONUS DMG', value: '2x / 1.3x', sub: 'NORM / FLUX', tone: 'buff' }
+      { label: 'BONUS DMG', value: `${RED_LASER_VS_NORMAL_MULT}x / ${RED_LASER_VS_FLUX_MULT}x`, sub: 'NORM / FLUX', tone: 'buff' }
     ],
     specRows: [
-      { label: 'PIERCING', value: 'Slices straight through ships & Cyan Flux Threads' },
+      { label: 'FLUX THREAD', value: `Refracts into ${RED_LASER_FLUX_REFRACT_SPEED_MULT}x-speed laser bolts (${FLUX_THREAD_MAX_REFRACTIONS} refractions break thread)` },
       { label: 'BLOCKED BY', value: 'Null Threads, Sentry ByteShields & Mirai Legions' },
-      { label: 'WEAK VS', value: 'Mirai Legions & Solo Polymorphs (-33% DMG)', tone: 'warn' },
+      { label: 'STRONG VS', value: 'Normal Tier (2x DMG) • All Flux Enforcers (+50% DMG)', tone: 'strong' },
+      { label: 'WEAK VS', value: 'All Null Enforcers (-50% DMG) • Mirai Legions & Solo Poly (-33%)', tone: 'warn' },
       { label: 'HOW TO GET', value: `${_fmtSec(RED_POWERUP_START_SECTOR)}+ • 10% Elite Null • 25% Master Null` }
     ],
-    fullDesc: `Red power-up (${_fmtSec(RED_POWERUP_START_SECTOR)}+ • drops from Elite Null at 10%, Master Null at 25%, Elite Flux at 2%, Master Flux at 5%, plus floating capsules, 1UP reserves & Light Prisms) — charges ${_LASER_SECS}s of nose-locked continuous beam firing (drains ONLY while firing, ${RED_LASER_TICK_DMG} dmg @ ${RED_LASER_TICK_MULT}x tick rate = ~${_LASER_DPS} dmg/sec per ship so fast swipes never miss). Deals 2x DPS to Normal tier (Drones & Interceptors) and 1.3x to Elite & Master Flux Enforcers, while Mirai Legion Polymorphs, Legion Botnets & Solo Polymorphs resist it by 33%. Pierces straight through regular ships and Cyan Flux Threads without dissolving; blocked by crimson Null Threads (chips to shatter in ~1s), Sentry ByteShields, Mirai Legion Botnets & Mirai Legion Polymorphs.`,
+    fullDesc: `Red power-up (${_fmtSec(RED_POWERUP_START_SECTOR)}+ • drops from Elite Null at 10%, Master Null at 25%, Elite Flux at 2%, Master Flux at 5%, plus floating capsules, 1UP reserves & Light Prisms) — charges ${_LASER_SECS}s of nose-locked continuous beam firing (drains ONLY while firing, ${RED_LASER_TICK_DMG} dmg @ ${RED_LASER_TICK_MULT}x tick rate = ~${_LASER_DPS} dmg/sec per ship so fast swipes never miss). Deals ${RED_LASER_VS_NORMAL_MULT}x DPS to Normal tier (Drones & Interceptors) and +50% (${RED_LASER_VS_FLUX_MULT}x) to Elite & Master Flux Enforcers, while dealing -50% (${RED_LASER_VS_NULL_MULT}x) to Elite & Master Null Enforcers and -33% to Mirai Legion Polymorphs, Legion Botnets & Solo Polymorphs. Pierces regular ships cleanly; hitting a Cyan Flux Thread refracts the beam into slowed red laser-bolts moving ${RED_LASER_FLUX_REFRACT_SPEED_MULT}x faster than other refracted bullets (each refraction counts toward shattering the Flux Thread after ${FLUX_THREAD_MAX_REFRACTIONS} refractions). Blocked by crimson Null Threads (chips to shatter in ~1s), Sentry ByteShields, Mirai Legion Botnets & Mirai Legion Polymorphs.`,
     desc: ''
   },
   {
@@ -645,6 +662,7 @@ export const ARCHIVE_ENTRIES = [
     specRows: [
       { label: 'HOW TO USE', value: 'Tap 1 launches sweeping orb • Tap 2 anchors it anywhere' },
       { label: 'SHIELD', value: `+1 HP on Pulse 1 & every ${BEACON_SHIELD_PULSE_STRIDE} pulses (lasts ${BEACON_SHIELD_POST_DUR}s after last expires)` },
+      { label: 'STRONG VS', value: `Metamorphs (${BEACON_METAMORPH_DMG_MULT}x DMG)`, tone: 'strong' },
       { label: 'HOW TO GET', value: `${_fmtSec(BEACON_POWERUP_START_SECTOR)}+ • ${_fmtPct(METAMORPH_DROP_BEACON)} Metamorph • Light Prism pool` }
     ],
     fullDesc: `Signal-teal & glitch-magenta Pulse Beacon Capsule (${_fmtSec(BEACON_POWERUP_START_SECTOR)}+ • ${_fmtPct(METAMORPH_DROP_BEACON)} Metamorph drop, plus floating capsules, 1UP reserves & Light Prism pool) — press Fire once to launch a rapid vertical Monolith Diamond targeting orb sweeping up and down relative to your ship, move freely to align it anywhere on the field, and press Fire again to anchor it for ${BEACON_DURATION}s (timer pauses during banners & wave gaps; up to ${BEACON_MAX_ACTIVE} Beacons can exist simultaneously). Emits an octagonal ${BEACON_PULSE_RADIUS}px pulse wave every ${BEACON_PULSE_INTERVAL}s dealing ${BEACON_PULSE_DMG}.0 dmg (${BEACON_PULSE_DMG * BEACON_METAMORPH_DMG_MULT}.0 dmg / ${BEACON_METAMORPH_DMG_MULT}x vs Metamorphs!), popping capsules in range, and granting +1 HP Beacon Shield on Pulse 1 and once every ${BEACON_SHIELD_PULSE_STRIDE} pulses thereafter (up to ${BEACON_SHIELD_MAX_HP} HP max, ${BEACON_SHIELD_IFRAMES}s hit i-frames). Once your last deployed Beacon disappears, any remaining Beacon Shield lasts for ${BEACON_SHIELD_POST_DUR} seconds.`,
@@ -781,7 +799,7 @@ export const ARCHIVE_ENTRIES = [
       { text: '2x SLOWER SHIELDED', cls: 'warn' },
       { text: `DROP: ${_fmtPct(SENTRY_DROP_FORCEFIELD)}F / ${_fmtPct(SENTRY_DROP_PURPLE)}A / ${_fmtPct(SENTRY_DROP_PLASMA)}P`, cls: 'gold' }
     ],
-    desc: `Front/mid-line Frost Platinum tactical vanguard fighter (${_fmtSec(SENTRY_START_SECTOR)}+, ${SENTRY_HP} HP hull). Flies in unshielded, then projects a wide curved ${SENTRY_SHIELD_HP}-HP 3-Panel ByteShield (moving 2x slower while shielded). ByteShields block Continuous Laser piercing, stop Arc Waves from phasing through, cannot be chained by Chain Lightning, and bounce Plasma Rings off! Every ${SENTRY_FIRE_CHECK_INTERVAL}s rolls ${_fmtPct(SENTRY_FIRE_CHANCE)} to dematerialize its shield, fire ${SENTRY_BURST_COUNT} shots (${SENTRY_BURST_INTERVAL}s apart), and re-materialize. Drops: ${_fmtPct(SENTRY_DROP_FORCEFIELD)} Forcefield, ${_fmtPct(SENTRY_DROP_PURPLE)} Arc Wave, ${_fmtPct(SENTRY_DROP_PLASMA)} Plasma Rings.`
+    desc: `Swap-in front/mid-line Frost Platinum tactical vanguard fighter (${_fmtSec(SENTRY_START_SECTOR)}+, ${SENTRY_HP} HP hull). Appears via the 5% cost-based wave swap pool (repositioning to the vanguard whenever swapped into a wave). Flies in unshielded, then projects a wide curved ${SENTRY_SHIELD_HP}-HP 3-Panel ByteShield (moving 2x slower while shielded). ByteShields block Continuous Laser piercing, stop Arc Waves from phasing through, cannot be chained by Chain Lightning, and bounce Plasma Rings off! Every ${SENTRY_FIRE_CHECK_INTERVAL}s rolls ${_fmtPct(SENTRY_FIRE_CHANCE)} to dematerialize its shield, fire ${SENTRY_BURST_COUNT} shots (${SENTRY_BURST_INTERVAL}s apart), and re-materialize. Drops: ${_fmtPct(SENTRY_DROP_FORCEFIELD)} Forcefield, ${_fmtPct(SENTRY_DROP_PURPLE)} Arc Wave, ${_fmtPct(SENTRY_DROP_PLASMA)} Plasma Rings.`
   },
   {
     id: 'PULSAR',
@@ -807,9 +825,9 @@ export const ARCHIVE_ENTRIES = [
       { text: `HP: ${POLYMORPH_HP}`, cls: '' },
       { text: '33% LASER RESIST', cls: 'warn' },
       { text: `${_fmtPct(SOLO_POLY_PAYLOAD_DROP)} ZERO-DAY DROP`, cls: 'gold' },
-      { text: 'HIT TO RELEASE', cls: 'emerald' }
+      { text: 'KILL TO RELEASE', cls: 'emerald' }
     ],
-    desc: `Master-sized shifting prism malware engine (${_fmtSec(POLYMORPH_START_SECTOR)}+, ${POLYMORPH_HP} HP, 33% resistant to Continuous Laser). Appears as a swap-in across normal waves, full formations, and Challenges (2% chance). In sector waves, ${POLYMORPH_FORMATION_INFECT_DELAY}s after flying into formation (when out of Botnets), it magnetizes & infects up to ${POLYMORPH_MAX_BOTNETS} Normal–Elite tier entities at once into personal Botnets and fires them one at a time every ${POLYMORPH_BOTNET_FIRE_INTERVAL}s (Challenge solo Polymorphs must be visible on screen first). Shooting or defeating it releases & restores its Botnets back to their original enemies, and defeating it rolls a ${_fmtPct(SOLO_POLY_PAYLOAD_DROP)} Zero-Day Payload drop (or 4% random unlocked capsule)!`
+    desc: `Master-sized shifting prism malware engine (${_fmtSec(POLYMORPH_START_SECTOR)}+, ${POLYMORPH_HP} HP, 33% resistant to Continuous Laser). Appears as a swap-in across normal waves, full formations, and Challenges (2% chance). In sector waves, ${POLYMORPH_FORMATION_INFECT_DELAY}s after flying into formation (when out of Botnets), it magnetizes & infects up to ${POLYMORPH_MAX_BOTNETS} Normal–Elite tier entities at once into personal Botnets and fires them one at a time every ${POLYMORPH_BOTNET_FIRE_INTERVAL}s (Challenge solo Polymorphs must be visible on screen first). Defeating it releases & restores its surviving Botnets back to their original enemies and rolls a ${_fmtPct(SOLO_POLY_PAYLOAD_DROP)} Zero-Day Payload drop (or 4% random unlocked capsule)!`
   },
   {
     id: 'METAMORPH',
@@ -835,9 +853,9 @@ export const ARCHIVE_ENTRIES = [
       { text: `CORE: ${MIRAI_LEGION_POLY_HP} / ${MIRAI_LEGION_DEFENSE_POLY_HP} HP`, cls: 'warn' },
       { text: '33% LASER RESIST • BLOCKS PIERCE', cls: 'emerald' },
       { text: '1/3 SPREAD • +20% BLITZ', cls: 'gold' },
-      { text: `${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} PAYLOAD / ${_fmtPct(MIRAI_BOTNET_DROP_CHANCE)} BOT`, cls: '' }
+      { text: `${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} PAYLOAD DROP`, cls: '' }
     ],
-    desc: `Master-tier Polymorph + Botnet mini-formation (${_fmtSec(MIRAI_LEGION_START_SECTOR)}+, immune to Centophage devour) with 8 formations. Both Legion Polymorphs & Legion Botnets resist Continuous Laser by 33% and block Laser piercing! Offensive Legions (Chrome-Violet/Mint, ${MIRAI_LEGION_POLY_HP}-HP core, ≤${MIRAI_OFFENSE_MAX_BOTNETS} ${MIRAI_LEGION_OFFENSE_BOTNET_HP}-HP Botnets) launch fast 1-shot blitzers; Defensive Legions (Coral/Cobalt, ${MIRAI_LEGION_DEFENSE_POLY_HP}-HP core, ≤${MIRAI_DEFENSE_MAX_BOTNETS} ${MIRAI_LEGION_DEFENSE_BOTNET_HP}-HP Botnets) wait ${MIRAI_DEFENSE_ENTRY_FIRE_DELAY}s after entering and fire at half speed. Legion Botnets blitz 20% faster (${Math.round(BOTNET_BLITZ_SPEED * MIRAI_LEGION_BLITZ_SPEED_MULT)} / ${Math.round(BOTNET_BLITZ_SPEED * MIRAI_LEGION_BLITZ_SPEED_MULT * MIRAI_DEFENSE_BLITZ_SPEED_MULT)} px/s), and every attack launches either a single aimed Botnet or a simultaneous 3-Botnet triple spread! At 33% HP, the Polymorph shifts remaining Botnets frontward to shield itself. Defeated Botnets can be replaced ${MIRAI_LEGION_REPLACE_DELAY}s later (max ${MIRAI_LEGION_MAX_REPLACEMENTS} per Legion); if left with nothing to grab for ${POLYMORPH_EMPTY_DIVE_DELAY}s, the Polymorph dives like a regular ship. Killing the Polymorph wipes its Botnets (${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} Payload drop; ${_fmtPct(MIRAI_BOTNET_DROP_CHANCE)} per directly shot Botnet).`
+    desc: `Master-tier Polymorph + Botnet mini-formation (${_fmtSec(MIRAI_LEGION_START_SECTOR)}+, immune to Centophage devour) with 8 formations. Both Legion Polymorphs & Legion Botnets resist Continuous Laser by 33% and block Laser piercing! Offensive Legions (Chrome-Violet/Mint, ${MIRAI_LEGION_POLY_HP}-HP core, ≤${MIRAI_OFFENSE_MAX_BOTNETS} ${MIRAI_LEGION_OFFENSE_BOTNET_HP}-HP Botnets) launch fast 1-shot blitzers; Defensive Legions (Coral/Cobalt, ${MIRAI_LEGION_DEFENSE_POLY_HP}-HP core, ≤${MIRAI_DEFENSE_MAX_BOTNETS} ${MIRAI_LEGION_DEFENSE_BOTNET_HP}-HP Botnets) wait ${MIRAI_DEFENSE_ENTRY_FIRE_DELAY}s after entering and fire at half speed. Legion Botnets blitz 20% faster (${Math.round(BOTNET_BLITZ_SPEED * MIRAI_LEGION_BLITZ_SPEED_MULT)} / ${Math.round(BOTNET_BLITZ_SPEED * MIRAI_LEGION_BLITZ_SPEED_MULT * MIRAI_DEFENSE_BLITZ_SPEED_MULT)} px/s), and every attack launches either a single aimed Botnet or a simultaneous 3-Botnet triple spread! At 33% HP, the Polymorph shifts remaining Botnets frontward to shield itself. Defeated Botnets can be replaced ${MIRAI_LEGION_REPLACE_DELAY}s later (max ${MIRAI_LEGION_MAX_REPLACEMENTS} per Legion); if left with nothing to grab for ${POLYMORPH_EMPTY_DIVE_DELAY}s, the Polymorph dives like a regular ship. Killing the Polymorph wipes its Botnets (${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} Payload drop; Legion Botnets do not drop power-ups).`
   },
   {
     id: 'FLUX_ENFORCER',
@@ -849,9 +867,9 @@ export const ARCHIVE_ENTRIES = [
       { text: `HP: ${ELITE_ENFORCER_HP} (${ELITE_ENFORCER_HP * 2} IN CH.${CHALLENGE_ELITE_START}+)`, cls: '' },
       { text: `${_fmtPct(ELITE_ABDUCTION_CHANCE)} ABDUCT / WAVE`, cls: 'emerald' },
       { text: 'DROP: 10%C / 2%R / 2%P', cls: 'gold' },
-      { text: `${FLUX_THREAD_BULLET_SLOW}x SLOW + DISSOLVE`, cls: 'warn' }
+      { text: `${FLUX_THREAD_SLOW_DUR}s SLOW • ${FLUX_THREAD_MAX_REFRACTIONS}-REFRACT BREAK`, cls: 'warn' }
     ],
-    desc: `Deploys starting at ${_fmtSec(ELITE_FLUX_START_SECTOR)} Wave ${ELITE_FLUX_START_WAVE}. Takes ${ELITE_ENFORCER_HP} hits to destroy and dives slower than normal ships (${_fmtPct(ELITE_ABDUCTION_CHANCE)} chance per wave for an Elite to attempt abduction). Launches curved cyan Enforcer Wings (${_fmtPct(ELITE_SURGE_CHANCE)} surge) whose double-length Flux Threads slow your ship 4s and slow regular bullets ${FLUX_THREAD_BULLET_SLOW}x (dissolving after ${SLOWED_BULLET_DISSOLVE_TIME}s), though Continuous Lasers pierce straight through them!`
+    desc: `Deploys starting at ${_fmtSec(ELITE_FLUX_START_SECTOR)} Wave ${ELITE_FLUX_START_WAVE}. Takes ${ELITE_ENFORCER_HP} hits to destroy, does NOT fire bullets while diving, and rolls ${_fmtPct(ELITE_ABDUCTION_CHANCE)} per wave for an Elite abduction. Takes +50% dmg from Continuous Laser and -50% dmg from Homing Missiles. Launches curved cyan Enforcer Wings (${_fmtPct(ELITE_SURGE_CHANCE)} surge for +1–${ELITE_SURGE_MAX_EXTRA}) whose double-length Flux Threads inflict ${FLUX_THREAD_SLOW_DUR}s Stasis Slow, slow regular bullets ${FLUX_THREAD_BULLET_SLOW}x (dissolving after ${SLOWED_BULLET_DISSOLVE_TIME}s), refract Continuous Lasers into ${RED_LASER_FLUX_REFRACT_SPEED_MULT}x-speed laser bolts, and shatter after ${FLUX_THREAD_MAX_REFRACTIONS} refractions!`
   },
   {
     id: 'NULL_ENFORCER',
@@ -863,9 +881,9 @@ export const ARCHIVE_ENTRIES = [
       { text: `HP: ${ELITE_ENFORCER_HP} (${ELITE_ENFORCER_HP * 2} IN CH.${CHALLENGE_ELITE_START}+)`, cls: '' },
       { text: `${_fmtPct(ELITE_ABDUCTION_CHANCE)} ABDUCT / WAVE`, cls: 'emerald' },
       { text: 'DROP: 10%R / 2%C / 2%P', cls: 'gold' },
-      { text: `${NULL_THREAD_HITS}-HIT THREAD WALL`, cls: 'warn' }
+      { text: `${NULL_THREAD_HITS}-HIT WALL • ${NULL_THREAD_DMG_DEBUFF_DUR}s -20% DMG`, cls: 'warn' }
     ],
-    desc: `Deploys starting at ${_fmtSec(ELITE_NULL_START_SECTOR)}. Takes ${ELITE_ENFORCER_HP} hits to destroy and dives slower than normal ships (${_fmtPct(ELITE_ABDUCTION_CHANCE)} chance per wave for an Elite to attempt abduction). Launches 90° crimson Enforcer Wings (${_fmtPct(ELITE_SURGE_CHANCE)} surge) whose Null Threads BLOCK shots (${NULL_THREAD_HITS} hits to break) and inflict 1s Slow + 4s -20% DMG. In Challenge ${CHALLENGE_ELITE_START}+, raids independently with 2x HP (${ELITE_ENFORCER_HP * 2}) and fires twin Enforcer Wings.`
+    desc: `Deploys starting at ${_fmtSec(ELITE_NULL_START_SECTOR)}. Takes ${ELITE_ENFORCER_HP} hits to destroy, does NOT fire bullets while diving, and rolls ${_fmtPct(ELITE_ABDUCTION_CHANCE)} per wave for an Elite abduction. Takes +50% dmg from Homing Missiles and -50% dmg from Continuous Laser. Launches 90° crimson Enforcer Wings (${_fmtPct(ELITE_SURGE_CHANCE)} surge for +1–${ELITE_SURGE_MAX_EXTRA}) whose Null Threads BLOCK shots (${NULL_THREAD_HITS} hits to break) and inflict ${NULL_THREAD_DMG_DEBUFF_DUR}s -20% DMG (no stasis slow). In Challenge ${CHALLENGE_ELITE_START}+, raids independently with 2x HP (${ELITE_ENFORCER_HP * 2}) and fires twin Enforcer Wings.`
   },
   {
     id: 'MASTER_FLUX_ENFORCER',
@@ -879,7 +897,7 @@ export const ARCHIVE_ENTRIES = [
       { text: 'DROP: 25%C / 5%R / 10%P', cls: 'gold' },
       { text: `${MASTER_STREAK_REWARD_COUNT}-KILL STREAK REWARD`, cls: 'emerald' }
     ],
-    desc: `Master-tier Flux dreadnought ringed in a radiant cyan aura (${_fmtSec(MASTER_START_SECTOR)}+ alongside Elites, and guarded in Challenge ${CHALLENGE_MASTER_START}+ / Hard Mode). Diving Masters share a max pool of ${MASTER_DIVE_VOLLEY_CAP} triple-bullet volleys across all diving Masters, and one present Master rolls ${_fmtPct(MASTER_ABDUCTION_CHANCE)} per wave to abduct (waiting until post-respawn invincibility ends if another Enforcer abducts). Kill ${MASTER_STREAK_REWARD_COUNT} without dying for a glowing Cyan reward capsule! On Hard Mode, re-entering after a dive can trigger a ${HARD_FIELD_DEBUFF_DUR}s Flux Field (1.5x slower move & fire rate).`
+    desc: `Master-tier Flux dreadnought ringed in a radiant cyan aura (${_fmtSec(MASTER_START_SECTOR)}+ alongside Elites, and guarded in Challenge ${CHALLENGE_MASTER_START}+ / Hard Mode). Takes +50% dmg from Continuous Laser and -50% dmg from Homing Missiles. Diving Masters share a max pool of ${MASTER_DIVE_VOLLEY_CAP} triple-bullet volleys across all diving Masters, and one present Master rolls ${_fmtPct(MASTER_ABDUCTION_CHANCE)} per wave to abduct (waiting until post-respawn invincibility ends if another Enforcer abducts). Kill ${MASTER_STREAK_REWARD_COUNT} without dying for a glowing Cyan reward capsule! On Hard Mode, re-entering after a dive can trigger a ${HARD_FIELD_DEBUFF_DUR}s Flux Field (1.5x slower move & fire rate).`
   },
   {
     id: 'MASTER_NULL_ENFORCER',
@@ -893,7 +911,7 @@ export const ARCHIVE_ENTRIES = [
       { text: 'DROP: 25%R / 5%C / 10%P', cls: 'gold' },
       { text: `${MASTER_STREAK_REWARD_COUNT}-KILL STREAK REWARD`, cls: 'emerald' }
     ],
-    desc: `Master-tier Null warframe blazing with a crimson-red aura (${_fmtSec(MASTER_START_SECTOR)}+ alongside Elites, and guarded in Challenge ${CHALLENGE_MASTER_START}+ / Hard Mode). Diving Masters share a max pool of ${MASTER_DIVE_VOLLEY_CAP} triple-bullet volleys across all diving Masters, and one present Master rolls ${_fmtPct(MASTER_ABDUCTION_CHANCE)} per wave to abduct (waiting until post-respawn invincibility ends if another Enforcer abducts). Kill ${MASTER_STREAK_REWARD_COUNT} without dying for a glowing Red reward capsule! On Hard Mode, re-entering after a dive can trigger a ${HARD_FIELD_DEBUFF_DUR}s Null Field (reduces player damage to ${NULL_FIELD_DMG_MULT}x).`
+    desc: `Master-tier Null warframe blazing with a crimson-red aura (${_fmtSec(MASTER_START_SECTOR)}+ alongside Elites, and guarded in Challenge ${CHALLENGE_MASTER_START}+ / Hard Mode). Takes +50% dmg from Homing Missiles and -50% dmg from Continuous Laser. Diving Masters share a max pool of ${MASTER_DIVE_VOLLEY_CAP} triple-bullet volleys across all diving Masters, and one present Master rolls ${_fmtPct(MASTER_ABDUCTION_CHANCE)} per wave to abduct (waiting until post-respawn invincibility ends if another Enforcer abducts). Kill ${MASTER_STREAK_REWARD_COUNT} without dying for a glowing Red reward capsule! On Hard Mode, re-entering after a dive can trigger a ${HARD_FIELD_DEBUFF_DUR}s Null Field (reduces player damage to ${NULL_FIELD_DMG_MULT}x).`
   },
   {
     id: 'ENFORCER_WING',

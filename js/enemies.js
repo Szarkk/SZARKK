@@ -128,11 +128,26 @@ import {
 } from './mirai.js';
 
 export const BASE_FORMATION_STYLES = ['PHALANX', 'CHEVRON', 'TWIN_FLANKS', 'DIAMOND', 'ARCH'];
+export const BREACH_FORMATIONS = [
+  'BREACH_POLYMORPH_NEST',
+  'BREACH_BOTNET_PINCER',
+  'BREACH_SWARM_CELL'
+];
 export const CENTOID_FORMATIONS = [
   'CENTOID_SERPENT_NEST',
   'CENTOID_COIL_WALL',
   'CENTOID_GAUNTLET',
   'CENTOID_SWARM_NEXUS'
+];
+export const MIRAI_FORMATIONS = [
+  'MIRAI_LEGION_SPEAR',
+  'MIRAI_LEGION_BASTION',
+  'MIRAI_TWIN_VECTOR'
+];
+export const SENTRY_FORMATIONS = [
+  'SENTRY_BYTESHIELD_LINE',
+  'SENTRY_AEGIS_CHEVRON',
+  'SENTRY_TWIN_GATE'
 ];
 export const PULSAR_FORMATIONS = [
   'PULSAR_TESLA_ARC',
@@ -146,11 +161,27 @@ export const CENTOPHAGE_FORMATIONS = [
   'CENTOPHAGE_APEX_GAUNTLET',
   'CENTOPHAGE_PARASITE_NEXUS'
 ];
+export const METAMORPH_FORMATIONS = [
+  'METAMORPH_PRISM_CROWN',
+  'METAMORPH_SNIPER_CITADEL'
+];
+export const MALWARE_SYNDICATE_FORMATIONS = [
+  'SYNDICATE_MIRAI_HIVE',
+  'SYNDICATE_APEX_CITADEL',
+  'SYNDICATE_AEGIS_BASTION',
+  'SYNDICATE_VANGUARD_TRAP',
+  'SYNDICATE_FIREWALL_BLITZ'
+];
 export const FORMATION_STYLES = [
   ...BASE_FORMATION_STYLES,
+  ...BREACH_FORMATIONS,
   ...CENTOID_FORMATIONS,
+  ...MIRAI_FORMATIONS,
+  ...SENTRY_FORMATIONS,
   ...PULSAR_FORMATIONS,
-  ...CENTOPHAGE_FORMATIONS
+  ...CENTOPHAGE_FORMATIONS,
+  ...METAMORPH_FORMATIONS,
+  ...MALWARE_SYNDICATE_FORMATIONS
 ];
 export const ENTRY_PATTERNS = [
   'CROSS',
@@ -248,18 +279,28 @@ function scheduleMidWaveSpawns(game, effSec, style, fullFormation = false) {
   const secForUnlocks = game.hardMode ? Math.max(effSec, HARD_MODE_MAX_UNLOCK_SECTOR) : effSec;
   const isCentoidForm = CENTOID_FORMATIONS.includes(style);
   const isPulsarForm = PULSAR_FORMATIONS.includes(style);
+  const hasFormationLegion =
+    MIRAI_FORMATIONS.includes(style) ||
+    style === 'SYNDICATE_MIRAI_HIVE' ||
+    style === 'SYNDICATE_APEX_CITADEL' ||
+    style === 'SYNDICATE_AEGIS_BASTION' ||
+    style === 'SYNDICATE_VANGUARD_TRAP';
+  const hasFormationMetamorph =
+    METAMORPH_FORMATIONS.includes(style) ||
+    style === 'SYNDICATE_APEX_CITADEL' ||
+    style === 'SYNDICATE_AEGIS_BASTION' ||
+    style === 'SYNDICATE_VANGUARD_TRAP';
 
-  // Master-Tier Mirai Legion (Sec 05+ / Hard Mode H01+): spawns as its own mini-formation entity!
-  // (Solo Botnets & Solo Polymorphs now appear organically in normal waves & full formations as regular swap-ins!)
-  if (secForUnlocks >= MIRAI_LEGION_START_SECTOR && Math.random() < (fullFormation ? 0.24 : 0.16)) {
+  // Master-Tier Mirai Legion (Sec 05+ / Hard Mode H01+): spawns mid-wave when not already a Legion formation!
+  if (!hasFormationLegion && secForUnlocks >= MIRAI_LEGION_START_SECTOR && Math.random() < (fullFormation ? 0.24 : 0.16)) {
     game.midWaveSpawns.push({
       timer: 3.4 + Math.random() * 1.8,
       type: Math.random() < 0.5 ? 'MIRAI_LEGION_OFFENSE' : 'MIRAI_LEGION_DEFENSE'
     });
   }
 
-  // Master-Tier Metamorph (Sec 09+ / Hard Mode H01+): adaptive 36 HP core!
-  if (secForUnlocks >= METAMORPH_START_SECTOR && Math.random() < (fullFormation ? 0.28 : 0.18)) {
+  // Master-Tier Metamorph (Sec 09+ / Hard Mode H01+): adaptive 36 HP core (skips duplicate if formation already has one)!
+  if (!hasFormationMetamorph && secForUnlocks >= METAMORPH_START_SECTOR && Math.random() < (fullFormation ? 0.28 : 0.18)) {
     game.midWaveSpawns.push({
       timer: 3.8 + Math.random() * 2.0,
       type: 'METAMORPH'
@@ -323,6 +364,21 @@ function scheduleMidWaveSpawns(game, effSec, style, fullFormation = false) {
   game.midWaveSpawns.sort((a, b) => a.timer - b.timer);
 }
 
+function getSectorDebutFormations(effSec, isFullWave = false) {
+  if (effSec === POLYMORPH_START_SECTOR) return BREACH_FORMATIONS;        // Sec 03: Botnets & Solo Polymorph
+  if (effSec === CENTOID_START_SECTOR) return CENTOID_FORMATIONS;         // Sec 04: Centoids
+  if (effSec === MIRAI_LEGION_START_SECTOR) return MIRAI_FORMATIONS;      // Sec 05: Mirai Legion
+  if (effSec === SENTRY_START_SECTOR) return SENTRY_FORMATIONS;           // Sec 06: Sentries + Master Enforcers
+  if (effSec === PULSAR_START_SECTOR) return PULSAR_FORMATIONS;           // Sec 07: Pulsars (+ Super Centoid on W4)
+  if (effSec === CENTOPHAGE_START_SECTOR) return CENTOPHAGE_FORMATIONS;   // Sec 08: Centophages
+  if (effSec === METAMORPH_START_SECTOR) {
+    return isFullWave
+      ? [...METAMORPH_FORMATIONS, 'SYNDICATE_APEX_CITADEL', 'SYNDICATE_AEGIS_BASTION', 'SYNDICATE_VANGUARD_TRAP']
+      : METAMORPH_FORMATIONS;                                             // Sec 09: Metamorph
+  }
+  return null;
+}
+
 export function prepareStandardWave(game, waveNum) {
   const effSec = game.getEffectiveSector ? game.getEffectiveSector() : game.sector;
   const secForUnlocks = game.hardMode ? Math.max(effSec, HARD_MODE_MAX_UNLOCK_SECTOR) : effSec;
@@ -332,13 +388,39 @@ export function prepareStandardWave(game, waveNum) {
   game.formationClock = 0;
 
   // Build eligible formation pool by sector unlocks (Hard Mode unlocks all up to HARD_MODE_MAX_UNLOCK_SECTOR!)
+  const fullFormation = !!game.hardMode || waveNum >= STANDARD_WAVES_PER_SECTOR;
   const pool = [...BASE_FORMATION_STYLES];
+  if (secForUnlocks >= POLYMORPH_START_SECTOR) pool.push(...BREACH_FORMATIONS);
   if (secForUnlocks >= CENTOID_START_SECTOR) pool.push(...CENTOID_FORMATIONS);
+  if (secForUnlocks >= MIRAI_LEGION_START_SECTOR) pool.push(...MIRAI_FORMATIONS);
+  if (secForUnlocks >= SENTRY_START_SECTOR) pool.push(...SENTRY_FORMATIONS);
   if (secForUnlocks >= PULSAR_START_SECTOR) pool.push(...PULSAR_FORMATIONS);
   if (secForUnlocks >= CENTOPHAGE_START_SECTOR) pool.push(...CENTOPHAGE_FORMATIONS);
+  if (secForUnlocks >= METAMORPH_START_SECTOR) pool.push(...METAMORPH_FORMATIONS);
+  if (game.hardMode || (fullFormation && secForUnlocks >= METAMORPH_START_SECTOR)) {
+    pool.push(...MALWARE_SYNDICATE_FORMATIONS);
+  }
+
+  // Normal Mode Unlock-Sector Pacing:
+  // - Waves 1-3: feature the sector's newly unlocked mob formation on 1-2 buildup waves (never all 3!)
+  // - Wave 4 (Full Formation): ALWAYS showcases the sector's newly unlocked mob formation at full strength!
+  let activePool = pool;
+  if (!game.hardMode) {
+    const debutPool = getSectorDebutFormations(effSec, fullFormation);
+    if (debutPool && debutPool.length > 0) {
+      if (waveNum >= STANDARD_WAVES_PER_SECTOR) {
+        activePool = debutPool;
+      } else if (game.sectorFeatureWaves && game.sectorFeatureWaves.has(waveNum)) {
+        activePool = debutPool;
+      } else {
+        const nonDebut = pool.filter(f => !debutPool.includes(f));
+        if (nonDebut.length > 0) activePool = nonDebut;
+      }
+    }
+  }
 
   // Fresh formation geometry and sway mode every wave!
-  game.formationStyle = pickDifferent(pool, game.lastFormationStyle);
+  game.formationStyle = pickDifferent(activePool, game.lastFormationStyle);
   game.lastFormationStyle = game.formationStyle;
   game.swayMode = pickDifferent(SWAY_MODES, game.swayMode);
 
@@ -357,7 +439,6 @@ export function prepareStandardWave(game, waveNum) {
   game.masterAbductionSawDeath = false;
 
   // Schedule mid-wave Centoid / Alpha Centoid / Pulsar / Botnet / Polymorph / Mirai Legion spawns
-  const fullFormation = !!game.hardMode || waveNum >= STANDARD_WAVES_PER_SECTOR;
   scheduleMidWaveSpawns(game, effSec, game.formationStyle, fullFormation);
 
   buildStandardWaveQueue(game, effSec, waveNum);
@@ -404,6 +485,17 @@ export function beginSector(game, num) {
     // After each Challenge stage, an existing V1 Enforcer has an 80% chance to abduct
     if (Math.random() < TRACTOR_POST_CHALLENGE_CHANCE) {
       game.postChallengeAbductionPending = true;
+    }
+  }
+
+  // Normal Mode Unlock-Sector Pacing: choose 1 or 2 buildup waves out of Waves 1-3 (never 0, never all 3)
+  // to tease the sector's newly unlocked enemy formation before Wave 4's guaranteed Full Formation!
+  game.sectorFeatureWaves = new Set();
+  if (!game.hardMode && getSectorDebutFormations(effSec, false)) {
+    const buildupChoices = shuffleArray([1, 2, 3]);
+    const featureCount = Math.random() < 0.5 ? 1 : 2;
+    for (let i = 0; i < featureCount; i++) {
+      game.sectorFeatureWaves.add(buildupChoices[i]);
     }
   }
 
@@ -1059,7 +1151,9 @@ function buildEntryPath(entryPattern, squad, homeX, homeY) {
 export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
   let slots = [];
   const centoidSpawns = [];
+  const miraiSpawns = [];
   const style = opts.forcedStyle || game.formationStyle || 'PHALANX';
+  const isSyndicateForm = MALWARE_SYNDICATE_FORMATIONS.includes(style);
   const entryPattern = opts.forcedEntry || pickDifferent(ENTRY_PATTERNS, game.lastEntryPattern);
   game.lastEntryPattern = entryPattern;
   const fullFormation = !!game.hardMode || waveNum >= STANDARD_WAVES_PER_SECTOR || !!opts.fullFormation;
@@ -1067,7 +1161,376 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
   const secForUnlocks = game.hardMode ? Math.max(sec, HARD_MODE_MAX_UNLOCK_SECTOR) : sec;
   const canAlpha = secForUnlocks >= ALPHA_CENTOID_START_SECTOR;
 
-  if (CENTOID_FORMATIONS.includes(style)) {
+  if (isSyndicateForm) {
+    // 5 Choreographed Malware Syndicate Full Formations (Hard Mode H01+ & Normal SEC 09+ Wave 4; random Mirai Legion patterns!)
+    if (style === 'SYNDICATE_MIRAI_HIVE') {
+      // Zero Enforcers: Top-center Offense Legion + twin Solo Polymorphs ringed by 5 Drones each + dual bottom Defense Legions
+      miraiSpawns.push(
+        { type: 'MIRAI_LEGION_OFFENSE', arch: 'OFFENSE', homeX: 240, homeY: 136, delay: 0.35, tightSway: true },
+        { type: 'MIRAI_LEGION_DEFENSE', arch: 'DEFENSE', homeX: 126, homeY: 266, delay: 0.70, tightSway: true },
+        { type: 'MIRAI_LEGION_DEFENSE', arch: 'DEFENSE', homeX: 354, homeY: 266, delay: 0.85, tightSway: true }
+      );
+      slots.push(
+        { type: 'POLYMORPH', homeX: 96, homeY: 134, rowIdx: 0, squad: 0 },
+        { type: 'POLYMORPH', homeX: 384, homeY: 134, rowIdx: 0, squad: 1 }
+      );
+      // 5 Drones symmetrically orbiting each Solo Polymorph (10 total)
+      const leftDroneRing = [[64, 90], [134, 90], [44, 140], [146, 162], [78, 186]];
+      leftDroneRing.forEach(([x, y], idx) => {
+        slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 1 + (idx % 2), squad: 2 });
+        slots.push({ type: 'DRONE', homeX: LOGICAL_W - x, homeY: y, rowIdx: 1 + (idx % 2), squad: 3 });
+      });
+    } else if (style === 'SYNDICATE_APEX_CITADEL') {
+      // Elite Flux/Null + 4 Botnet crown, Metamorph center flanked by twin Offense Legions, 2 Pulsars, 3-Sentry chevron + 2 corner Botnets
+      slots.push(
+        { type: 'NULL_ENFORCER', homeX: 206, homeY: 86, rowIdx: 0, squad: 0 },
+        { type: 'FLUX_ENFORCER', homeX: 274, homeY: 86, rowIdx: 0, squad: 1 }
+      );
+      [[64, 92], [136, 92], [344, 92], [416, 92]].forEach(([x, y], idx) => {
+        slots.push({ type: 'BOTNET', homeX: x, homeY: y, rowIdx: 0, squad: idx < 2 ? 0 : 1 });
+      });
+      slots.push({ type: 'METAMORPH', homeX: 240, homeY: 174, rowIdx: 1, squad: 0 });
+      miraiSpawns.push(
+        { type: 'MIRAI_LEGION_OFFENSE', arch: 'OFFENSE', homeX: 106, homeY: 176, delay: 0.45, tightSway: true },
+        { type: 'MIRAI_LEGION_OFFENSE', arch: 'OFFENSE', homeX: 374, homeY: 176, delay: 0.60, tightSway: true }
+      );
+      slots.push(
+        { type: 'PULSAR', homeX: 158, homeY: 250, rowIdx: 2, squad: 2 },
+        { type: 'PULSAR', homeX: 322, homeY: 250, rowIdx: 2, squad: 3 }
+      );
+      slots.push(
+        { type: 'SENTRY', homeX: 240, homeY: 272, rowIdx: 3, squad: 4 },
+        { type: 'SENTRY', homeX: 132, homeY: 314, rowIdx: 3, squad: 4 },
+        { type: 'SENTRY', homeX: 348, homeY: 314, rowIdx: 3, squad: 5 },
+        { type: 'BOTNET', homeX: 58, homeY: 304, rowIdx: 3, squad: 4 },
+        { type: 'BOTNET', homeX: 422, homeY: 304, rowIdx: 3, squad: 5 }
+      );
+    } else if (style === 'SYNDICATE_AEGIS_BASTION') {
+      // Zero Enforcers: Crown Metamorph + twin 5-Interceptor wings + center Defense Legion + 5-Sentry sweeping V-wall
+      slots.push({ type: 'METAMORPH', homeX: 240, homeY: 88, rowIdx: 0, squad: 0 });
+      const leftWing = [[124, 102], [82, 142], [142, 156], [56, 188], [108, 206]];
+      leftWing.forEach(([x, y], idx) => {
+        slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 1 + (idx >= 3 ? 1 : 0), squad: 2 });
+        slots.push({ type: 'INTERCEPTOR', homeX: LOGICAL_W - x, homeY: y, rowIdx: 1 + (idx >= 3 ? 1 : 0), squad: 3 });
+      });
+      miraiSpawns.push(
+        { type: 'MIRAI_LEGION_DEFENSE', arch: 'DEFENSE', homeX: 240, homeY: 202, delay: 0.50, tightSway: true }
+      );
+      [[68, 260], [148, 298], [240, 326], [332, 298], [412, 260]].forEach(([x, y], idx) => {
+        slots.push({ type: 'SENTRY', homeX: x, homeY: y, rowIdx: 3, squad: idx < 2 ? 4 : (idx === 2 ? 0 : 5) });
+      });
+    } else if (style === 'SYNDICATE_VANGUARD_TRAP') {
+      // Top Offense Legion + 4 staggered corner Pulsars + twin inward Super Centoids + V1 & 4 Botnets + forward-point Metamorph
+      miraiSpawns.push(
+        { type: 'MIRAI_LEGION_OFFENSE', arch: 'OFFENSE', homeX: 240, homeY: 134, delay: 0.40, tightSway: true }
+      );
+      [[104, 114], [58, 170], [376, 114], [422, 170]].forEach(([x, y], idx) => {
+        slots.push({ type: 'PULSAR', homeX: x, homeY: y, rowIdx: idx % 2, squad: idx < 2 ? 0 : 1 });
+      });
+      centoidSpawns.push(
+        { type: 'ALPHA_CENTOID', startX: opts.instant ? 186 : 34, startY: 222, dirX: 1, delay: 0.55 },
+        { type: 'ALPHA_CENTOID', startX: opts.instant ? 294 : LOGICAL_W - 34, startY: 222, dirX: -1, delay: 0.75 }
+      );
+      slots.push({ type: 'V1_ENFORCER', homeX: 240, homeY: 276, rowIdx: 2, squad: 2 });
+      [[62, 286], [108, 286], [372, 286], [418, 286]].forEach(([x, y], idx) => {
+        slots.push({ type: 'BOTNET', homeX: x, homeY: y, rowIdx: 2, squad: idx < 2 ? 2 : 3 });
+      });
+      slots.push({ type: 'METAMORPH', homeX: 240, homeY: 336, rowIdx: 3, squad: 4 });
+    } else {
+      // SYNDICATE_FIREWALL_BLITZ — Zero Enforcers: 9 backline Botnets (6 arch + 3 mid) behind a 10-Sentry (5x2) ByteShield wall
+      [[70, 108], [138, 102], [206, 98], [274, 98], [342, 102], [410, 108]].forEach(([x, y], idx) => {
+        slots.push({ type: 'BOTNET', homeX: x, homeY: y, rowIdx: 0, squad: idx < 3 ? 0 : 1 });
+      });
+      [[114, 148], [240, 148], [366, 148]].forEach(([x, y], idx) => {
+        slots.push({ type: 'BOTNET', homeX: x, homeY: y, rowIdx: 1, squad: idx === 0 ? 0 : 1 });
+      });
+      [68, 154, 240, 326, 412].forEach((x, idx) => {
+        slots.push({ type: 'SENTRY', homeX: x, homeY: 224, rowIdx: 2, squad: idx < 2 ? 2 : 3 });
+        slots.push({ type: 'SENTRY', homeX: x, homeY: 304, rowIdx: 3, squad: idx < 2 ? 4 : 5 });
+      });
+    }
+  } else if (BREACH_FORMATIONS.includes(style)) {
+    // 3 Sector 03+ Breach Unlock Formations (Botnets + Solo Polymorphs + Sector Enforcers)
+    if (style === 'BREACH_POLYMORPH_NEST') {
+      top.types.forEach((type, idx) => {
+        slots.push({ type, homeX: top.xs[idx], homeY: 86, rowIdx: 0, squad: idx % 2 });
+      });
+      if (fullFormation) {
+        slots.push(
+          { type: 'POLYMORPH', homeX: 152, homeY: 154, rowIdx: 1, squad: 0, noSwap: true },
+          { type: 'POLYMORPH', homeX: 328, homeY: 154, rowIdx: 1, squad: 1, noSwap: true }
+        );
+        // 6 Drones clustered near the Polymorphs as live infection targets + 4 outer Botnet flankers + 4 center Interceptors
+        [[92, 146], [152, 206], [206, 154], [274, 154], [328, 206], [388, 146]].forEach(([x, y], idx) => {
+          slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 2, squad: idx < 3 ? 2 : 3 });
+        });
+        [[64, 232], [116, 268], [364, 268], [416, 232]].forEach(([x, y], idx) => {
+          slots.push({ type: 'BOTNET', homeX: x, homeY: y, rowIdx: 3, squad: idx < 2 ? 4 : 5, noSwap: true });
+        });
+        [[184, 252], [240, 234], [240, 276], [296, 252]].forEach(([x, y], idx) => {
+          slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 2, squad: 2 + (idx % 2) });
+        });
+      } else {
+        slots.push({ type: 'POLYMORPH', homeX: 240, homeY: 154, rowIdx: 1, squad: 0, noSwap: true });
+        [[176, 152], [304, 152], [204, 202], [276, 202]].forEach(([x, y], idx) => {
+          slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 2, squad: idx % 2 ? 3 : 2 });
+        });
+        [[96, 224], [384, 224]].forEach(([x, y], idx) => {
+          slots.push({ type: 'BOTNET', homeX: x, homeY: y, rowIdx: 3, squad: 4 + idx, noSwap: true });
+        });
+        [[146, 246], [240, 256], [334, 246]].forEach(([x, y], idx) => {
+          slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 2, squad: 2 + (idx % 2) });
+        });
+      }
+    } else if (style === 'BREACH_BOTNET_PINCER') {
+      top.types.forEach((type, idx) => {
+        slots.push({ type, homeX: top.xs[idx], homeY: 84, rowIdx: 0, squad: idx % 2 });
+      });
+      slots.push({ type: 'POLYMORPH', homeX: 240, homeY: 146, rowIdx: 1, squad: 0, noSwap: true });
+      const pincerBots = fullFormation
+        ? [[68, 154], [96, 204], [134, 252], [412, 154], [384, 204], [346, 252]]
+        : [[76, 170], [116, 232], [404, 170], [364, 232]];
+      pincerBots.forEach(([x, y], idx) => {
+        slots.push({ type: 'BOTNET', homeX: x, homeY: y, rowIdx: 2, squad: x < 240 ? 2 : 3, noSwap: true });
+      });
+      const midInterceptors = fullFormation
+        ? [[176, 198], [240, 204], [304, 198], [196, 256], [284, 256]]
+        : [[184, 206], [240, 222], [296, 206]];
+      midInterceptors.forEach(([x, y], idx) => {
+        slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 2, squad: 2 + (idx % 2) });
+      });
+      const drones = fullFormation
+        ? [[164, 146], [316, 146], [190, 292], [240, 286], [290, 292]]
+        : [[172, 148], [308, 148], [240, 274]];
+      drones.forEach(([x, y], idx) => {
+        slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 3, squad: 4 + (idx % 2) });
+      });
+    } else {
+      // BREACH_SWARM_CELL
+      top.types.forEach((type, idx) => {
+        slots.push({ type, homeX: top.xs[idx], homeY: 86, rowIdx: 0, squad: idx % 2 });
+      });
+      if (fullFormation) {
+        slots.push(
+          { type: 'POLYMORPH', homeX: 132, homeY: 162, rowIdx: 1, squad: 0, noSwap: true },
+          { type: 'POLYMORPH', homeX: 348, homeY: 162, rowIdx: 1, squad: 1, noSwap: true }
+        );
+        [[240, 144], [202, 214], [278, 214], [240, 276]].forEach(([x, y], idx) => {
+          slots.push({ type: 'BOTNET', homeX: x, homeY: y, rowIdx: 2, squad: idx % 2 ? 3 : 2, noSwap: true });
+        });
+        [[72, 176], [126, 232], [164, 266], [408, 176], [354, 232], [316, 266]].forEach(([x, y], idx) => {
+          slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 3, squad: idx < 3 ? 4 : 5 });
+        });
+        [[194, 166], [286, 166], [84, 244], [396, 244]].forEach(([x, y], idx) => {
+          slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 2, squad: 2 + (idx % 2) });
+        });
+      } else {
+        slots.push({ type: 'POLYMORPH', homeX: 240, homeY: 158, rowIdx: 1, squad: 0, noSwap: true });
+        [[148, 216], [240, 244], [332, 216]].forEach(([x, y], idx) => {
+          slots.push({ type: 'BOTNET', homeX: x, homeY: y, rowIdx: 2, squad: 2 + (idx % 2), noSwap: true });
+        });
+        [[104, 164], [182, 164], [298, 164], [376, 164]].forEach(([x, y], idx) => {
+          slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 3, squad: 4 + (idx % 2) });
+        });
+        [[92, 236], [388, 236]].forEach(([x, y], idx) => {
+          slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 2, squad: 2 + idx });
+        });
+      }
+    }
+  } else if (MIRAI_FORMATIONS.includes(style)) {
+    // 3 Sector 05+ Mirai Legion Unlock Formations (1 Offense/Defense Legion + Sector Enforcers & recruitment escorts)
+    if (style === 'MIRAI_LEGION_SPEAR') {
+      const top4 = top.types.slice(0, 4);
+      [[68, 86], [134, 96], [346, 96], [412, 86]].forEach(([x, y], idx) => {
+        if (top4[idx]) slots.push({ type: top4[idx], homeX: x, homeY: y, rowIdx: 0, squad: idx < 2 ? 0 : 1 });
+      });
+      miraiSpawns.push({ type: 'MIRAI_LEGION_OFFENSE', arch: 'OFFENSE', homeX: 240, homeY: 168, delay: 0.40, tightSway: true });
+      const flanks = fullFormation
+        ? [[64, 164], [104, 224], [376, 224], [416, 164]]
+        : [[68, 178], [412, 178]];
+      flanks.forEach(([x, y]) => {
+        slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 2, squad: x < 240 ? 2 : 3 });
+      });
+      const drones = fullFormation
+        ? [[64, 272], [136, 278], [344, 278], [416, 272]]
+        : [[96, 260], [384, 260]];
+      drones.forEach(([x, y]) => {
+        slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 3, squad: x < 240 ? 4 : 5 });
+      });
+    } else if (style === 'MIRAI_LEGION_BASTION') {
+      const top4 = top.types.slice(0, 4);
+      [[84, 84], [182, 84], [298, 84], [396, 84]].forEach(([x, y], idx) => {
+        if (top4[idx]) slots.push({ type: top4[idx], homeX: x, homeY: y, rowIdx: 0, squad: idx < 2 ? 0 : 1 });
+      });
+      miraiSpawns.push({ type: 'MIRAI_LEGION_DEFENSE', arch: 'DEFENSE', homeX: 240, homeY: 198, delay: 0.45, tightSway: true });
+      const escorts = fullFormation
+        ? [[66, 152], [66, 224], [414, 152], [414, 224]]
+        : [[68, 184], [412, 184]];
+      escorts.forEach(([x, y]) => {
+        slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 2, squad: x < 240 ? 2 : 3 });
+      });
+      const drones = fullFormation
+        ? [[94, 280], [142, 296], [338, 296], [386, 280]]
+        : [[102, 278], [378, 278]];
+      drones.forEach(([x, y]) => {
+        slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 3, squad: x < 240 ? 4 : 5 });
+      });
+    } else {
+      // MIRAI_TWIN_VECTOR (50/50 random Offense or Defense Mirai Legion + Botnet & Interceptor diagonal wings)
+      const arch = Math.random() < 0.5 ? 'OFFENSE' : 'DEFENSE';
+      const top4 = top.types.slice(0, 4);
+      [[78, 84], [156, 92], [324, 92], [402, 84]].forEach(([x, y], idx) => {
+        if (top4[idx]) slots.push({ type: top4[idx], homeX: x, homeY: y, rowIdx: 0, squad: idx < 2 ? 0 : 1 });
+      });
+      miraiSpawns.push({
+        type: arch === 'DEFENSE' ? 'MIRAI_LEGION_DEFENSE' : 'MIRAI_LEGION_OFFENSE',
+        arch,
+        homeX: 240,
+        homeY: arch === 'DEFENSE' ? 192 : 168,
+        delay: 0.45,
+        tightSway: true
+      });
+      const bots = fullFormation
+        ? [[64, 156], [96, 266], [384, 266], [416, 156]]
+        : [[70, 182], [410, 182]];
+      bots.forEach(([x, y]) => {
+        slots.push({ type: 'BOTNET', homeX: x, homeY: y, rowIdx: 2, squad: x < 240 ? 2 : 3, noSwap: true });
+      });
+      const wings = fullFormation
+        ? [[76, 212], [148, 292], [332, 292], [404, 212]]
+        : [[116, 268], [364, 268]];
+      wings.forEach(([x, y]) => {
+        slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 2, squad: x < 240 ? 2 : 3 });
+      });
+      if (fullFormation) {
+        [[64, 296], [416, 296]].forEach(([x, y], idx) => {
+          slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 3, squad: 4 + idx });
+        });
+      }
+    }
+  } else if (SENTRY_FORMATIONS.includes(style)) {
+    // 3 Sector 06+ Sentry Vanguard Unlock Formations (Sentries + Master Enforcers!)
+    if (style === 'SENTRY_BYTESHIELD_LINE') {
+      top.types.forEach((type, idx) => {
+        slots.push({ type, homeX: top.xs[idx], homeY: 86, rowIdx: 0, squad: idx % 2 });
+      });
+      const midXs = fullFormation ? [76, 142, 208, 272, 338, 404] : [108, 196, 284, 372];
+      midXs.forEach((x, idx) => {
+        slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: 158, rowIdx: 1, squad: idx < midXs.length / 2 ? 2 : 3 });
+      });
+      if (fullFormation) {
+        [96, 192, 288, 384].forEach((x, idx) => {
+          slots.push({ type: 'DRONE', homeX: x, homeY: 204, rowIdx: 2, squad: 4 + (idx % 2) });
+        });
+      }
+      const sentryXs = fullFormation ? [114, 240, 366] : [162, 318];
+      sentryXs.forEach((x, idx) => {
+        slots.push({ type: 'SENTRY', homeX: x, homeY: 274, rowIdx: 3, squad: idx < 2 ? 4 : 5, noSwap: true });
+      });
+    } else if (style === 'SENTRY_AEGIS_CHEVRON') {
+      top.types.forEach((type, idx) => {
+        slots.push({ type, homeX: top.xs[idx], homeY: 86, rowIdx: 0, squad: idx % 2 });
+      });
+      const intCoords = fullFormation
+        ? [[86, 152], [154, 174], [240, 150], [326, 174], [394, 152]]
+        : [[112, 162], [240, 150], [368, 162]];
+      intCoords.forEach(([x, y], idx) => {
+        slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 1, squad: idx < 2 ? 2 : 3 });
+      });
+      const droneCoords = fullFormation
+        ? [[118, 202], [202, 214], [278, 214], [362, 202]]
+        : [[176, 206], [304, 206]];
+      droneCoords.forEach(([x, y], idx) => {
+        slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 2, squad: 4 + (idx % 2) });
+      });
+      const sentryCoords = fullFormation
+        ? [[88, 246], [186, 294], [294, 294], [392, 246]]
+        : [[148, 266], [332, 266]];
+      sentryCoords.forEach(([x, y], idx) => {
+        slots.push({ type: 'SENTRY', homeX: x, homeY: y, rowIdx: 3, squad: idx < 2 ? 4 : 5, noSwap: true });
+      });
+    } else {
+      // SENTRY_TWIN_GATE
+      top.types.forEach((type, idx) => {
+        slots.push({ type, homeX: top.xs[idx], homeY: 88, rowIdx: 0, squad: idx % 2 });
+      });
+      const intCoords = fullFormation
+        ? [[76, 154], [148, 154], [240, 164], [332, 154], [404, 154]]
+        : [[94, 162], [168, 162], [312, 162], [386, 162]];
+      intCoords.forEach(([x, y], idx) => {
+        slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 1, squad: x < 240 ? 2 : 3 });
+      });
+      const droneCoords = fullFormation
+        ? [[70, 204], [184, 214], [296, 214], [410, 204]]
+        : [[112, 208], [368, 208]];
+      droneCoords.forEach(([x, y], idx) => {
+        slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 2, squad: 4 + (idx % 2) });
+      });
+      const sentryCoords = fullFormation
+        ? [[114, 244], [240, 292], [366, 244]]
+        : [[138, 262], [342, 262]];
+      sentryCoords.forEach(([x, y], idx) => {
+        slots.push({ type: 'SENTRY', homeX: x, homeY: y, rowIdx: 3, squad: idx === 0 ? 4 : 5, noSwap: true });
+      });
+    }
+  } else if (METAMORPH_FORMATIONS.includes(style)) {
+    // 2 Sector 09+ Metamorph Unlock Formations (Metamorph + Master/Elite absorption targets + Sentry vanguard)
+    if (style === 'METAMORPH_PRISM_CROWN') {
+      slots.push({ type: 'METAMORPH', homeX: 240, homeY: 94, rowIdx: 0, squad: 0, noSwap: true });
+      const flankEnf = top.types.slice(0, 4);
+      [[74, 108], [148, 134], [332, 134], [406, 108]].forEach(([x, y], idx) => {
+        if (flankEnf[idx]) slots.push({ type: flankEnf[idx], homeX: x, homeY: y, rowIdx: 0, squad: idx < 2 ? 0 : 1 });
+      });
+      const intCoords = fullFormation
+        ? [[76, 184], [156, 198], [240, 182], [324, 198], [404, 184]]
+        : [[102, 188], [240, 182], [378, 188]];
+      intCoords.forEach(([x, y]) => {
+        slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 1, squad: x < 240 ? 2 : 3 });
+      });
+      if (fullFormation) {
+        [[72, 244], [240, 236], [408, 244]].forEach(([x, y], idx) => {
+          slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 2, squad: 4 + (idx % 2) });
+        });
+        slots.push(
+          { type: 'SENTRY', homeX: 154, homeY: 274, rowIdx: 3, squad: 4, noSwap: true },
+          { type: 'SENTRY', homeX: 326, homeY: 274, rowIdx: 3, squad: 5, noSwap: true }
+        );
+      } else {
+        [[116, 242], [364, 242]].forEach(([x, y], idx) => {
+          slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 2, squad: 4 + idx });
+        });
+        slots.push({ type: 'SENTRY', homeX: 240, homeY: 272, rowIdx: 3, squad: 4, noSwap: true });
+      }
+    } else {
+      // METAMORPH_SNIPER_CITADEL
+      slots.push({ type: 'METAMORPH', homeX: 240, homeY: 88, rowIdx: 0, squad: 0, noSwap: true });
+      const cornerEnf = top.types.slice(0, 2);
+      if (cornerEnf[0]) slots.push({ type: cornerEnf[0], homeX: 88, homeY: 98, rowIdx: 0, squad: 0 });
+      if (cornerEnf[1]) slots.push({ type: cornerEnf[1], homeX: 392, homeY: 98, rowIdx: 0, squad: 1 });
+      if (fullFormation) {
+        slots.push(
+          { type: 'PULSAR', homeX: 146, homeY: 168, rowIdx: 1, squad: 2, noSwap: true },
+          { type: 'PULSAR', homeX: 334, homeY: 168, rowIdx: 1, squad: 3, noSwap: true }
+        );
+        [[70, 184], [210, 198], [270, 198], [410, 184]].forEach(([x, y]) => {
+          slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 2, squad: x < 240 ? 2 : 3 });
+        });
+        [[72, 260], [408, 260]].forEach(([x, y], idx) => {
+          slots.push({ type: 'BOTNET', homeX: x, homeY: y, rowIdx: 3, squad: 4 + idx, noSwap: true });
+        });
+        slots.push(
+          { type: 'SENTRY', homeX: 168, homeY: 274, rowIdx: 3, squad: 4, noSwap: true },
+          { type: 'SENTRY', homeX: 312, homeY: 274, rowIdx: 3, squad: 5, noSwap: true }
+        );
+      } else {
+        slots.push({ type: 'PULSAR', homeX: 240, homeY: 168, rowIdx: 1, squad: 2, noSwap: true });
+        [[112, 182], [368, 182], [154, 224], [326, 224]].forEach(([x, y]) => {
+          slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 2, squad: x < 240 ? 2 : 3 });
+        });
+        slots.push({ type: 'SENTRY', homeX: 240, homeY: 274, rowIdx: 3, squad: 4, noSwap: true });
+      }
+    }
+  } else if (CENTOID_FORMATIONS.includes(style)) {
     // 4 Radically Distinct Centoid Formations (Sec 04+)
     if (style === 'CENTOID_SERPENT_NEST') {
       // TWIN CASTLE TOWERS: Two fortified vertical left/right bastions framing a wide hollow serpent pit!
@@ -1229,6 +1692,16 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
         slots.push({ type: 'DRONE', homeX: 140 + c * 40, homeY: 244 + (c % 2) * 26, rowIdx: 3, squad: 4 + (c % 2) });
       }
     }
+    // Sector 07 Wave 4 (Full Formation) debuts BOTH Pulsars & Super Centoids together!
+    if (!game.hardMode && !opts.forcedStyle && sec === PULSAR_START_SECTOR && fullFormation) {
+      centoidSpawns.push({
+        type: 'ALPHA_CENTOID',
+        startX: opts.instant ? 186 : 34,
+        startY: 178,
+        dirX: 1,
+        delay: 0.70
+      });
+    }
   } else if (CENTOPHAGE_FORMATIONS.includes(style)) {
     // 4 Radically Distinct Master Centophage Formations (Sec 08+ Normal / H01+ Hard)
     if (style === 'CENTOPHAGE_FEEDING_GROUNDS') {
@@ -1382,42 +1855,19 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
   }
 
   // Cost-Based Enemy Swap System (5% per mob per wave, strictly +-1 tier!)
-  if (!opts.skipSwaps) {
-    slots = applyCostBasedSwaps(slots, sec, !!game.hardMode);
+  // Choreographed Malware Syndicate full formations preserve their exact unit composition and coordinates.
+  if (!opts.skipSwaps && !isSyndicateForm) {
+    slots = applyCostBasedSwaps(slots, sec, !!game.hardMode, waveNum);
   }
 
-  // Sector 06+ / Hard Mode Vanguard Positioning for SENTRY:
-  // Sentries protect the Nexus fleet from the front or middle lines (never back-row rowIdx === 0!).
-  const secForSentry = game.hardMode ? Math.max(sec, HARD_MODE_MAX_UNLOCK_SECTOR) : sec;
-  for (const s of slots) {
-    if (s.type === 'SENTRY' && (s.rowIdx === 0 || s.homeY < 168)) {
-      s.rowIdx = 2;
-      s.homeY = clamp(s.homeY + 116, 198, 268);
-    }
-  }
-  if (secForSentry >= SENTRY_START_SECTOR && !opts.skipSwaps) {
-    const existingSentries = slots.filter(s => s.type === 'SENTRY').length;
-    const targetSentries = (fullFormation || waveNum >= 2) ? 2 : 1;
-    const needSentries = Math.max(0, targetSentries - existingSentries);
-    if (needSentries > 0) {
-      // Pick front/middle-line Normal slots (rowIdx >= 2, spaced nicely near center/flanks)
-      const candidates = slots
-        .map((s, idx) => ({ s, idx }))
-        .filter(({ s }) => (s.type === 'INTERCEPTOR' || s.type === 'DRONE') && s.rowIdx >= 2 && s.homeY >= 186);
-      if (candidates.length > 0) {
-        const cx = LOGICAL_W * 0.5;
-        candidates.sort((a, b) => Math.abs(a.s.homeX - cx) - Math.abs(b.s.homeX - cx));
-        const picked = [];
-        for (const c of candidates) {
-          if (picked.length >= needSentries) break;
-          if (picked.every(p => Math.abs(p.s.homeX - c.s.homeX) >= 92)) {
-            picked.push(c);
-          }
-        }
-        if (picked.length === 0) picked.push(candidates[0]);
-        for (const p of picked) {
-          p.s.type = 'SENTRY';
-        }
+  // Vanguard Positioning for swapped-in SENTRY units:
+  // Sentries are strictly swap-ins (never forced every wave!), and whenever one swaps onto the back row,
+  // shift it to the front/middle line so its curved ByteShield guards the Nexus fleet cleanly.
+  if (!isSyndicateForm) {
+    for (const s of slots) {
+      if (s.type === 'SENTRY' && (s.rowIdx === 0 || s.homeY < 168)) {
+        s.rowIdx = 2;
+        s.homeY = clamp(s.homeY + 116, 198, 268);
       }
     }
   }
@@ -1458,6 +1908,14 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
     for (const cs of centoidSpawns) {
       spawnCentoidChain(game, cs.type, cs.startX, cs.startY, cs.dirX);
     }
+    for (const ms of miraiSpawns) {
+      spawnMiraiLegion(game, ms.arch, ms.homeX, ms.homeY, {
+        instant: true,
+        challenge: false,
+        tightSway: !!ms.tightSway,
+        silent: true
+      });
+    }
     game.waveQueue = [];
     game.waveSpawnTimer = 0;
     return;
@@ -1493,6 +1951,19 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
       dirX: cs.dirX,
       homeX: cs.startX,
       homeY: cs.startY,
+      challenge: false,
+      challengeElite: false
+    });
+  });
+
+  miraiSpawns.forEach((ms) => {
+    game.waveQueue.push({
+      delay: ms.delay,
+      type: ms.type,
+      homeX: ms.homeX,
+      homeY: ms.homeY,
+      tightSway: !!ms.tightSway,
+      silent: true,
       challenge: false,
       challengeElite: false
     });
@@ -2107,7 +2578,12 @@ export function spawnEnemyFromItem(game, item) {
       arch,
       item.homeX !== undefined ? item.homeX : LOGICAL_W * 0.5,
       item.homeY !== undefined ? item.homeY : 152,
-      { instant: !!item.instant, challenge: !!item.challenge }
+      {
+        instant: !!item.instant,
+        challenge: !!item.challenge,
+        tightSway: !!item.tightSway,
+        silent: !!item.silent
+      }
     );
     if (item.challenge && leg && leg.botnetIds) {
       // Include the Legion's Botnets in challengeTotal so percentages stay accurate!
@@ -2868,7 +3344,9 @@ export function updateSectorPhase(game, dt) {
     }
     if (game.waveQueue.length === 0) {
       if (game.sectorPhase === 'ENTRY') {
-        const stillEntering = game.enemies.some(e => e.state === 'ENTERING');
+        const stillEntering =
+          game.enemies.some(e => e.state === 'ENTERING') ||
+          (game.miraiLegions && [...game.miraiLegions.values()].some(l => l.entering));
         if (!stillEntering) {
           game.sectorPhase = 'COMBAT';
           game.diveTimer = 0.75;
@@ -3469,16 +3947,6 @@ export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white,
     !(opts && opts.fromVirusBullet)
   ) {
     dmg = Math.max(dmg, e.hp);
-  }
-
-  // Shooting an individual Polymorph that holds corrupted Botnets releases & restores them back to normal!
-  if (
-    !isFriendlyFire &&
-    e.type === 'POLYMORPH' &&
-    !e.miraiLegionId &&
-    !(opts && opts.fromVirusBullet)
-  ) {
-    releaseSoloPolymorphBotnets(game, e, false);
   }
 
   e.hp -= dmg;
@@ -4394,9 +4862,13 @@ export function updateEnemies(game, dt) {
         e.angle = Math.atan2(vy, vx) - Math.PI * 0.5;
       }
 
+      const isEliteEnforcerDive = e.type === 'FLUX_ENFORCER' || e.type === 'NULL_ENFORCER';
+      const metaIsEliteEnforcerDive = e.type === 'METAMORPH' && (e.absorbedType === 'FLUX_ENFORCER' || e.absorbedType === 'NULL_ENFORCER');
       const metaIsPulsarDive = e.type === 'METAMORPH' && e.absorbedType === 'PULSAR';
       const metaIsMiraiDive = e.type === 'METAMORPH' && (e.absorbedType === 'POLYMORPH' || e.absorbedType === 'MIRAI_LEGION');
       if (
+        !isEliteEnforcerDive &&
+        !metaIsEliteEnforcerDive &&
         e.type !== 'PULSAR' &&
         !metaIsPulsarDive &&
         !metaIsMiraiDive &&

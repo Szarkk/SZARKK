@@ -17,6 +17,8 @@ import {
   CENTOPHAGE_SPEED_MULT,
   COLORS,
   COST_SWAP_CHANCE,
+  ELITE_FLUX_START_SECTOR,
+  ELITE_FLUX_START_WAVE,
   HARD_MODE_MAX_UNLOCK_SECTOR,
   LOGICAL_H,
   LOGICAL_W,
@@ -883,11 +885,17 @@ export function spawnPulsarDeathSparks(game, x, y) {
  * - Master   (6): Down (1 Master -> 2 Elite) | Sideways (Master <-> Master)
  * Respects sector unlock rules (Hard Mode automatically unlocks up to HARD_MODE_MAX_UNLOCK_SECTOR).
  */
-export function applyCostBasedSwaps(slots, effSec, hardMode = false) {
+export function applyCostBasedSwaps(slots, effSec, hardMode = false, waveNum = 4) {
   const sec = hardMode ? Math.max(effSec, HARD_MODE_MAX_UNLOCK_SECTOR) : effSec;
   const unlockedByTier = (tier) =>
     Object.entries(UNIT_META)
-      .filter(([, meta]) => meta.tier === tier && !meta.noFullFormSwap && sec >= meta.minSec)
+      .filter(([type, meta]) => {
+        if (meta.tier !== tier || meta.noFullFormSwap || sec < meta.minSec) return false;
+        if (type === 'FLUX_ENFORCER' && !hardMode && sec === ELITE_FLUX_START_SECTOR && waveNum < ELITE_FLUX_START_WAVE) {
+          return false;
+        }
+        return true;
+      })
       .map(([type]) => type);
 
   const normalPool = unlockedByTier(1);
@@ -907,7 +915,7 @@ export function applyCostBasedSwaps(slots, effSec, hardMode = false) {
     if (consumed.has(i)) continue;
     const slot = slots[i];
     const meta = UNIT_META[slot.type];
-    if (!meta || Math.random() >= COST_SWAP_CHANCE) {
+    if (!meta || slot.noSwap || Math.random() >= COST_SWAP_CHANCE) {
       result.push(slot);
       continue;
     }
@@ -917,7 +925,7 @@ export function applyCostBasedSwaps(slots, effSec, hardMode = false) {
       if (advPool.length > 0 && Math.random() < 0.50) {
         let partnerIdx = -1;
         for (let j = i + 1; j < slots.length; j++) {
-          if (!consumed.has(j) && UNIT_META[slots[j].type]?.tier === 1) {
+          if (!consumed.has(j) && !slots[j].noSwap && UNIT_META[slots[j].type]?.tier === 1) {
             partnerIdx = j;
             break;
           }
@@ -944,7 +952,7 @@ export function applyCostBasedSwaps(slots, effSec, hardMode = false) {
       if (elitePool.length > 0 && roll < 0.35) {
         const partners = [];
         for (let j = i + 1; j < slots.length && partners.length < 2; j++) {
-          if (!consumed.has(j) && UNIT_META[slots[j].type]?.tier === 2) partners.push(j);
+          if (!consumed.has(j) && !slots[j].noSwap && UNIT_META[slots[j].type]?.tier === 2) partners.push(j);
         }
         if (partners.length === 2) {
           consumed.add(partners[0]);
@@ -972,7 +980,7 @@ export function applyCostBasedSwaps(slots, effSec, hardMode = false) {
       if (masterPool.length > 0 && roll < 0.30) {
         let partnerIdx = -1;
         for (let j = i + 1; j < slots.length; j++) {
-          if (!consumed.has(j) && UNIT_META[slots[j].type]?.tier === 3) {
+          if (!consumed.has(j) && !slots[j].noSwap && UNIT_META[slots[j].type]?.tier === 3) {
             partnerIdx = j;
             break;
           }
@@ -986,7 +994,7 @@ export function applyCostBasedSwaps(slots, effSec, hardMode = false) {
         // Swap down -1 tier: 2x Elite (Cost 6) -> 3x Advanced (Cost 2 + 2 + 2 = 6)
         let partnerIdx = -1;
         for (let j = i + 1; j < slots.length; j++) {
-          if (!consumed.has(j) && UNIT_META[slots[j].type]?.tier === 3) {
+          if (!consumed.has(j) && !slots[j].noSwap && UNIT_META[slots[j].type]?.tier === 3) {
             partnerIdx = j;
             break;
           }

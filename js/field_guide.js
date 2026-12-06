@@ -24,12 +24,16 @@ import {
   ELITE_ABDUCTION_CHANCE,
   FLOATING_CAPSULE_CHANCE,
   FLUX_THREAD_BULLET_SLOW,
+  FLUX_THREAD_MAX_REFRACTIONS,
+  FLUX_THREAD_SLOW_DUR,
   FORCEFIELD_MAX_HP,
   HARD_FIELD_DEBUFF_CHANCE,
   HARD_FIELD_DEBUFF_DUR,
   HARD_MODE_CHALLENGE_OFFSET,
   HARD_MODE_MAX_UNLOCK_SECTOR,
   HARD_MODE_SECTOR_OFFSET,
+  HOMING_VS_FLUX_MULT,
+  HOMING_VS_NULL_MULT,
   MASTER_ABDUCTION_CHANCE,
   MASTER_STREAK_REWARD_COUNT,
   MAX_ACTIVE_POWERUPS,
@@ -40,8 +44,13 @@ import {
   METAMORPH_REGEN_INTERVAL,
   METAMORPH_REGEN_TOTAL,
   NULL_FIELD_DMG_MULT,
+  NULL_THREAD_DMG_DEBUFF_DUR,
   NULL_THREAD_HITS,
   PRISM_SHIELD_HP,
+  RED_LASER_FLUX_REFRACT_SPEED_MULT,
+  RED_LASER_VS_FLUX_MULT,
+  RED_LASER_VS_NORMAL_MULT,
+  RED_LASER_VS_NULL_MULT,
   SENTRY_BURST_COUNT,
   SENTRY_BURST_INTERVAL,
   SENTRY_FIRE_CHECK_INTERVAL,
@@ -173,8 +182,8 @@ export const FIELD_GUIDE_ENTRIES = [
     tag: 'COUNTERS & RESISTS',
     accent: 'cyan',
     lines: [
-      `Homing Missiles shatter crimson Null Threads (${NULL_THREAD_HITS}-hit walls) in 1 hit and deal 1.3x to Null Enforcers; Continuous Laser deals 1.3x to Flux Enforcers, 2x vs Normal ships, and pierces straight through Cyan Flux Threads without dissolving (blocked by Null Threads, ByteShields & Mirai Legions).`,
-      `Innate resistances: All Centoids resist Arc Wave/Cannon by 50%, Pulsars resist Chain Lightning/Cannon by 50% (and cannot be chained), and Mirai Legion Polymorphs/Botnets + Solo Polymorphs resist Continuous Laser by 33%.`
+      `Homing Missiles shatter crimson Null Threads (${NULL_THREAD_HITS}-hit walls; ${NULL_THREAD_DMG_DEBUFF_DUR}s -20% DMG, no slow) in 1 hit and deal ${HOMING_VS_NULL_MULT}x to Null Enforcers (${HOMING_VS_FLUX_MULT}x vs Flux Enforcers). Continuous Laser deals ${RED_LASER_VS_FLUX_MULT}x to Flux Enforcers (${RED_LASER_VS_NULL_MULT}x vs Null Enforcers), ${RED_LASER_VS_NORMAL_MULT}x vs Normal ships, and refracts on Cyan Flux Threads (${FLUX_THREAD_SLOW_DUR}s stasis slow; breaks after ${FLUX_THREAD_MAX_REFRACTIONS} refractions) into ${RED_LASER_FLUX_REFRACT_SPEED_MULT}x-speed laser bolts.`,
+      `Innate resistances: All Centoids resist Arc Wave/Cannon by 50%, Pulsars resist Chain Lightning/Cannon by 50% (and cannot be chained), and Mirai Legion Polymorphs/Botnets + Solo Polymorphs resist Continuous Laser by 33% (Legions also block Laser piercing).`
     ]
   },
   {

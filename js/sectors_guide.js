@@ -37,6 +37,8 @@ import {
   ELITE_FLUX_START_WAVE,
   FIRE_COOLDOWN,
   FLOATING_CAPSULE_CHANCE,
+  FLUX_THREAD_MAX_REFRACTIONS,
+  FLUX_THREAD_SLOW_DUR,
   FORCEFIELD_MAX_HP,
   HARD_FIELD_DEBUFF_CHANCE,
   HARD_FIELD_DEBUFF_DUR,
@@ -56,6 +58,7 @@ import {
   MIRAI_OFFENSE_MAX_BOTNETS,
   MIRAI_POLY_PAYLOAD_DROP,
   NULL_FIELD_DMG_MULT,
+  NULL_THREAD_DMG_DEBUFF_DUR,
   NULL_THREAD_HITS,
   PLASMA_RING_COUNT,
   PLASMA_RING_DMG,
@@ -133,7 +136,7 @@ export const SECTOR_ENTRIES = [
     ],
     notes: [
       `Waves 1–2 run classic V1 Enforcers; Wave ${ELITE_FLUX_START_WAVE} introduces 1 Elite Enforcer [Flux] (${pct(ELITE_ABDUCTION_CHANCE)}/wave Elite abduction roll) + Cyan Capsules, escalating to 2 Elites on Wave 4.`,
-      `Floating capsules (${pct(FLOATING_CAPSULE_CHANCE)}/wave), 0.1% mob drops, Flux Threads, and V1 Cyan Synergy (+30% enemy speed pulse) activate at Wave ${CYAN_POWERUP_START_WAVE}+.`,
+      `Floating capsules (${pct(FLOATING_CAPSULE_CHANCE)}/wave), 0.1% mob drops, Flux Threads (${FLUX_THREAD_SLOW_DUR}s slow, shatter after ${FLUX_THREAD_MAX_REFRACTIONS} refractions), and V1 Cyan Synergy (+30% enemy speed pulse) activate at Wave ${CYAN_POWERUP_START_WAVE}+.`,
       `Clearing Sector 02 launches Challenge 01 (CH.01 Data Stream) — after any Challenge, a V1 Enforcer has an ${pct(TRACTOR_POST_CHALLENGE_CHANCE)} abduction chance!`
     ]
   },
@@ -157,9 +160,9 @@ export const SECTOR_ENTRIES = [
       { id: 'CAPSULE_RED', name: 'CONT. LASER', sub: `~${LASER_DPS}/s • ${LASER_SECS}s`, badgeCls: 'elite-red' }
     ],
     notes: [
-      'Wave 1 debuts Elite Enforcer [Null]; Waves 2–4 combine Flux & Null Elites (up to 3 Elites on Wave 4). Null Threads block shots and cut outgoing DMG by 20% for 4s.',
-      `Solo Polymorphs enter as wave swaps (33% Laser resist), pulling up to ${POLYMORPH_MAX_BOTNETS} Normal–Elite enemies into Botnets — shoot the Polymorph to release & restore them!`,
-      'Continuous Laser pierces ships and Cyan Flux Threads cleanly, deals 2x DPS to Normal tier & 1.3x to Flux Enforcers, and unlocks V1 Red Synergy (+33% enemy HP pulse).'
+      `Wave 1 debuts Elite Enforcer [Null]; Waves 2–4 combine Flux & Null Elites (up to 3 Elites on Wave 4). Null Threads block shots and cut outgoing DMG by 20% for ${NULL_THREAD_DMG_DEBUFF_DUR}s (no stasis slow).`,
+      `Unlocks 3 Breach Formations (Polymorph Nest, Botnet Pincer, Swarm Cell) showcasing Botnets & Solo Polymorphs (33% Laser resist; defeat Polymorph to release & restore infected Botnets)!`,
+      'Continuous Laser deals 2x DPS to Normal tier & 1.5x to Flux Enforcers (0.5x vs Null Enforcers), refracts into 1.5x-speed bolts on Flux Threads, and unlocks V1 Red Synergy (+33% enemy HP pulse).'
     ]
   },
   {
@@ -205,7 +208,7 @@ export const SECTOR_ENTRIES = [
       { id: 'CAPSULE_PAYLOAD', name: 'ZERO-DAY', sub: `0 DMG • ${ZERO_DAY_BONUS_DMG_MULT}x (${ZERO_DAY_BONUS_DUR}s)`, badgeCls: 'payload' }
     ],
     notes: [
-      `First Master-tier entity! Mid-wave Mirai Legions deploy in Offense (≤${MIRAI_OFFENSE_MAX_BOTNETS} Botnets, 1-shot when launched) or Defense (≤${MIRAI_DEFENSE_MAX_BOTNETS} Botnets, half blitz speed) swarms.`,
+      `First Master-tier entity! Unlocks 3 Mirai Legion Formations (Legion Spear, Legion Bastion, Twin Vector) plus mid-wave Legions in Offense (≤${MIRAI_OFFENSE_MAX_BOTNETS} Botnets) or Defense (≤${MIRAI_DEFENSE_MAX_BOTNETS} Botnets) swarms.`,
       `Destroying the Legion Polymorph core shatters all its linked Botnets and rolls a ${pct(MIRAI_POLY_PAYLOAD_DROP)} Zero-Day Payload drop (Solo Polymorphs also roll ${pct(SOLO_POLY_PAYLOAD_DROP)}).`,
       `Zero-Day Payload's cannon deals 0 direct HP dmg but spreads ${ZERO_DAY_VIRUS_DUR}s enemy-vs-enemy virus infection + ${ZERO_DAY_BONUS_DUR}s of ${ZERO_DAY_BONUS_DMG_MULT}x damage across ALL weapons!`
     ]
@@ -219,7 +222,7 @@ export const SECTOR_ENTRIES = [
     accent: 'forcefield',
     metaChips: [
       { text: 'MASTERS JOIN W2–W4', cls: 'warn' },
-      { text: `${SENTRY_SHIELD_HP} HP BYTESHIELDS`, cls: 'emerald' },
+      { text: '3 SENTRY FORMATIONS', cls: 'emerald' },
       { text: `CH.0${CHALLENGE_MASTER_START}: GUARDED MASTERS`, cls: 'gold' }
     ],
     enemies: [
@@ -232,7 +235,7 @@ export const SECTOR_ENTRIES = [
     ],
     notes: [
       `Master Flux & Null Enforcers (${MASTER_ENFORCER_HP} HP) enter Wave 2 (1 Master) through Wave 4 (2 Masters), with ${pct(MASTER_ABDUCTION_CHANCE)}/wave abductions & ${MASTER_STREAK_REWARD_COUNT}-kill streak reward capsules.`,
-      `Sentries (${pct(SENTRY_DROP_FORCEFIELD)} Forcefield drop) project ${SENTRY_SHIELD_HP}-HP ByteShields that stop Laser piercing, halt Arc Waves, block Lightning chains & bounce Plasma Rings.`,
+      `Unlocks 3 Sentry Formations (ByteShield Line, Aegis Chevron, Twin Gate) plus wave swap-ins (${pct(SENTRY_DROP_FORCEFIELD)} Forcefield drop), projecting ${SENTRY_SHIELD_HP}-HP ByteShields that stop Laser piercing, halt Arc Waves, block Lightning chains & bounce Plasma Rings.`,
       `Clearing Sector 06 unlocks CH.0${CHALLENGE_MASTER_START}: Guarded Master Enforcers & Specialist Extra Rounds (Tesla Surge, Serpent Stampede, Mirai Legion Siege)!`
     ]
   },
@@ -305,9 +308,10 @@ export const SECTOR_ENTRIES = [
       { id: 'CAPSULE_BEACON', name: 'PULSE BEACON', sub: `${BEACON_PULSE_DMG}/s • ${BEACON_METAMORPH_DMG_MULT}x META`, badgeCls: 'beacon' }
     ],
     notes: [
-      `Completes the full SZARKK roster! Adaptive ${METAMORPH_HP}-HP Metamorphs spawn mid-wave alongside Masters, Mirai Legions & Centophages (snipes every 1–6s with friendly-fire piercing).`,
+      `Completes the full SZARKK roster! Unlocks 2 Metamorph Formations (Prism Crown, Sniper Citadel) plus adaptive ${METAMORPH_HP}-HP mid-wave Metamorphs (snipes every 1–6s with friendly-fire piercing).`,
       `At ${METAMORPH_ADAPT_HP} HP, Metamorph gains 75% resistance to your top power-up (never standard shots); at ${METAMORPH_ABSORB_HP} HP it absorbs an Elite/Master and regens 12 HP.`,
-      `Pulse Beacons (${pct(METAMORPH_DROP_BEACON)} Metamorph drop; up to ${BEACON_MAX_ACTIVE} active for ${BEACON_DURATION}s) deal ${BEACON_METAMORPH_DMG_MULT}x damage to Metamorphs while charging up to a 3-HP Beacon Shield!`
+      `Pulse Beacons (${pct(METAMORPH_DROP_BEACON)} Metamorph drop; up to ${BEACON_MAX_ACTIVE} active for ${BEACON_DURATION}s) deal ${BEACON_METAMORPH_DMG_MULT}x damage to Metamorphs while charging up to a 3-HP Beacon Shield!`,
+      'Wave 4 full formations also unlock all 5 Malware Syndicate Full Formations (Mirai Hive, Apex Citadel, Aegis Bastion, Vanguard Trap, Firewall Blitz).'
     ]
   },
   {
@@ -319,7 +323,7 @@ export const SECTOR_ENTRIES = [
     accent: 'hard',
     metaChips: [
       { text: `ALL SEC 01–0${HARD_MODE_MAX_UNLOCK_SECTOR} UNLOCKED`, cls: 'warn' },
-      { text: '3 FREE LIGHT PRISMS', cls: 'emerald' },
+      { text: '5 MALWARE SYNDICATE FORMATIONS', cls: 'emerald' },
       { text: `${pct(HARD_FIELD_DEBUFF_CHANCE)} FIELD DEBUFFS`, cls: 'gold' }
     ],
     enemies: [],
@@ -327,7 +331,7 @@ export const SECTOR_ENTRIES = [
     emptyRosterBanner: `ALL SECTOR 01–0${HARD_MODE_MAX_UNLOCK_SECTOR} ENEMIES, FORMATIONS & CAPSULES ARE LIVE FROM H01 WAVE 1!`,
     notes: [
       'Opens with 3 animated Light Prisms granting 3 free random unlocked capsules before H01 starts, plus 1 guaranteed capsule on your first H01 Master kill.',
-      `H01 runs full formations every wave at Sector 0${1 + HARD_MODE_SECTOR_OFFSET}+ intensity (2 Masters on top row from Wave 1, plus ${pct(COST_SWAP_CHANCE)} ±1 tier wave swaps).`,
+      `H01 runs full formations every wave at Sector 0${1 + HARD_MODE_SECTOR_OFFSET}+ intensity (including all 5 choreographed Malware Syndicate Full Formations: Mirai Hive, Apex Citadel, Aegis Bastion, Vanguard Trap & Firewall Blitz).`,
       `Surviving Elite & Master Enforcers returning from dives roll ${pct(HARD_FIELD_DEBUFF_CHANCE)} for a ${HARD_FIELD_DEBUFF_DUR}s Flux Field (1.5x slow) or Null Field (${NULL_FIELD_DMG_MULT}x DMG). Challenges begin at CH.0${1 + HARD_MODE_CHALLENGE_OFFSET}+!`
     ]
   }

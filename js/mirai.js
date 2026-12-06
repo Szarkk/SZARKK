@@ -594,8 +594,10 @@ export function spawnMiraiLegion(game, archetype = 'OFFENSE', cx = LOGICAL_W * 0
   const pattern = opts.pattern || pool[Math.floor(Math.random() * pool.length)];
 
   const legionId = (game.miraiLegionIdSeq = (game.miraiLegionIdSeq || 0) + 1);
-  const targetX = clamp(cx, 108, LOGICAL_W - 108);
-  const targetY = clamp(cy, 112, 238);
+  const tightSway = !!opts.tightSway;
+  const minX = tightSway ? 92 : 108;
+  const targetX = clamp(cx, minX, LOGICAL_W - minX);
+  const targetY = clamp(cy, 106, tightSway ? 296 : 238);
   const startY = opts.instant ? targetY : -72;
   const slots = buildLegionSlots(arch, pattern);
 
@@ -613,6 +615,7 @@ export function spawnMiraiLegion(game, archetype = 'OFFENSE', cx = LOGICAL_W * 0
     clock: 0,
     swayClock: 0,
     swayDir: Math.random() < 0.5 ? 1 : -1,
+    tightSway,
     blitzTimer: arch === 'OFFENSE' ? 1.35 : MIRAI_DEFENSE_ENTRY_FIRE_DELAY,
     launchCursor: 0,
     polyId: null,
@@ -1063,7 +1066,7 @@ export function handleMiraiEnemyDestroyed(game, e, directKill = true, destroyEne
 
   // 2) Solo Polymorph (or Metamorph mimicking Polymorph/Mirai Legion) destroyed -> release & restore any remaining Botnets
   if ((e.type === 'POLYMORPH' && !e.miraiLegionId) || e.type === 'METAMORPH') {
-    releaseSoloPolymorphBotnets(game, e, true);
+    releaseSoloPolymorphBotnets(game, e, !directKill);
   }
 }
 
@@ -1122,12 +1125,14 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
     } else if (!game.sandboxPauseAnim) {
       // Autonomous entity movement: separate swayClock starts at 0 post-entry with sin/sin so ZERO spawn teleport!
       leg.swayClock = (leg.swayClock || 0) + dt;
-      const ampX = leg.archetype === 'OFFENSE' ? 92 : 66;
+      const ampX = leg.tightSway ? 18 : (leg.archetype === 'OFFENSE' ? 92 : 66);
       const spdX = leg.archetype === 'OFFENSE' ? 0.92 : 0.52;
-      const ampY = leg.archetype === 'OFFENSE' ? 16 : 11;
+      const ampY = leg.tightSway ? 8 : (leg.archetype === 'OFFENSE' ? 16 : 11);
       const spdY = leg.archetype === 'OFFENSE' ? 1.35 : 0.85;
-      leg.x = clamp(leg.baseX + Math.sin(leg.swayClock * spdX * leg.swayDir) * ampX, 102, LOGICAL_W - 102);
-      leg.y = clamp(leg.baseY + Math.sin(leg.swayClock * spdY) * ampY, 96, 255);
+      const minX = leg.tightSway ? 88 : 102;
+      const maxY = Math.max(255, Math.min(312, leg.baseY + ampY + 4));
+      leg.x = clamp(leg.baseX + Math.sin(leg.swayClock * spdX * leg.swayDir) * ampX, minX, LOGICAL_W - minX);
+      leg.y = clamp(leg.baseY + Math.sin(leg.swayClock * spdY) * ampY, 96, maxY);
 
       if (leg.challenge && !game.sandboxIdle) {
         leg.challengeTimer -= dt;

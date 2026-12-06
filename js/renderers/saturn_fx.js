@@ -808,20 +808,20 @@ export function drawPixelThreadTrail(ctx, trail) {
     ctx.restore();
   }
 
-  // Crisp integer-snapped Null Thread shield durability pips
-  if (isNull && trail.hitsRemaining < trail.maxHits && trail.segments.length > 0) {
+  // Crisp integer-snapped Thread durability pips (Null = 5 red hits, Flux = 10 cyan refractions)
+  if (trail.hitsRemaining < trail.maxHits && trail.segments.length > 0) {
     const midSeg = trail.segments[Math.floor(trail.segments.length / 2)];
     const mx = Math.round((midSeg.x1 + midSeg.x2) * 0.5);
     const my = Math.round((midSeg.y1 + midSeg.y2) * 0.5 - 12);
-    const pipW = 4;
-    const pipGap = 2;
+    const pipW = isNull ? 4 : 3;
+    const pipGap = isNull ? 2 : 1;
     const totalW = trail.maxHits * pipW + (trail.maxHits - 1) * pipGap;
     const startX = Math.round(mx - totalW * 0.5);
     ctx.save();
     ctx.fillStyle = 'rgba(2, 6, 14, 0.88)';
     ctx.fillRect(startX - 1, my - 1, totalW + 2, 5);
     for (let p = 0; p < trail.maxHits; p++) {
-      ctx.fillStyle = p < trail.hitsRemaining ? COLORS.nullRed : 'rgba(255, 255, 255, 0.18)';
+      ctx.fillStyle = p < trail.hitsRemaining ? (isNull ? COLORS.nullRed : COLORS.cyan) : 'rgba(255, 255, 255, 0.18)';
       ctx.fillRect(startX + p * (pipW + pipGap), my, pipW, 3);
     }
     ctx.restore();

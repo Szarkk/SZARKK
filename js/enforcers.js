@@ -6,9 +6,12 @@ import {
   COLORS,
   ELITE_SURGE_CHANCE,
   ELITE_SURGE_INTERVAL,
+  ELITE_SURGE_MAX_EXTRA,
+  FLUX_THREAD_MAX_REFRACTIONS,
   LOGICAL_H,
   LOGICAL_W,
   MASTER_SURGE_CHANCE,
+  MASTER_SURGE_MAX_EXTRA,
   NULL_THREAD_HITS,
   PRISM_SHIELD_HP,
   THREAD_LIFETIME,
@@ -256,7 +259,8 @@ export function spawnEnforcerWing(
 
   const surgeChance = isMaster ? MASTER_SURGE_CHANCE : ELITE_SURGE_CHANCE;
   if (allowSurge && boss.wingSurgeQueue <= 0 && Math.random() < surgeChance) {
-    const extraCount = 1 + Math.floor(Math.random() * 4); // 1, 2, 3, or 4
+    const maxExtra = isMaster ? MASTER_SURGE_MAX_EXTRA : ELITE_SURGE_MAX_EXTRA;
+    const extraCount = 1 + Math.floor(Math.random() * maxExtra); // Elites: 1-2, Masters: 1-4
     boss.wingSurgeQueue = extraCount;
     boss.wingSurgeTimer = ELITE_SURGE_INTERVAL;
     boss.surgePulse = 0.9;
@@ -274,8 +278,8 @@ export function spawnEnforcerWing(
     id: game.threadIdSeq++,
     variant: isNull ? 'NULL' : 'FLUX',
     segments: [],
-    hitsRemaining: isNull ? NULL_THREAD_HITS : 999,
-    maxHits: NULL_THREAD_HITS,
+    hitsRemaining: isNull ? NULL_THREAD_HITS : FLUX_THREAD_MAX_REFRACTIONS,
+    maxHits: isNull ? NULL_THREAD_HITS : FLUX_THREAD_MAX_REFRACTIONS,
     flashTimer: 0
   };
   game.threadTrails.push(trail);

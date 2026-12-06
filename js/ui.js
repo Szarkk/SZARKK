@@ -38,6 +38,7 @@ import {
   disarmSandboxDeploy,
   endSandboxDrag,
   handleSandboxCanvasDeploy,
+  handleSandboxCanvasErase,
   moveSandboxDrag,
   setSandboxDrawerOpen,
   startSandboxDrag,
@@ -2663,6 +2664,12 @@ export function bindEvents(game) {
         if (e.pointerType !== 'mouse' || e.button === 0) {
           e.preventDefault();
           startSandboxDrag(game, e.pointerId, lx, ly);
+          return;
+        }
+      } else if (game.sandbox.deployMode === 'ERASE') {
+        if (e.pointerType !== 'mouse' || e.button === 0) {
+          e.preventDefault();
+          handleSandboxCanvasErase(game, lx, ly);
           return;
         }
       } else if (game.sandbox.deployMode === 'DEPLOY' && game.sandbox.deployKind) {

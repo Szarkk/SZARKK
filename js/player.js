@@ -20,6 +20,7 @@ import {
   COLORS,
   CYAN_SHOT_ENERGY_COST,
   FIRE_COOLDOWN,
+  FLUX_THREAD_SLOW_DUR,
   FORCEFIELD_DEMAT_DUR,
   FORCEFIELD_IFRAMES,
   FORCEFIELD_MAT_DUR,
@@ -27,6 +28,7 @@ import {
   LOGICAL_H,
   LOGICAL_W,
   NULL_FIELD_DMG_MULT,
+  NULL_THREAD_DMG_DEBUFF_DUR,
   PLASMA_AIM_TIMEOUT,
   PLASMA_RING_SHOT_INTERVAL,
   PLAYER_BULLET_SPEED,
@@ -95,9 +97,9 @@ export function createPlayerState() {
     vibrateAmp: 0,
     missileVibTimer: 0,
     slowTimer: 0,
-    slowMax: 4.0,
+    slowMax: FLUX_THREAD_SLOW_DUR,
     dmgDebuffTimer: 0,
-    dmgDebuffMax: 4.0,
+    dmgDebuffMax: NULL_THREAD_DMG_DEBUFF_DUR,
     fireJamTimer: 0,
     fireJamMax: PULSAR_JAM_DUR,
     sparkSlowTimer: 0,
@@ -507,21 +509,20 @@ export function applyThreadDebuff(game, variant) {
   const p = game.player;
   if (!p.alive || isPlasmaShieldActive(game) || isLightningShieldActive(game)) return;
   if (variant === 'FLUX') {
-    if (p.slowTimer < 3.6) {
+    if (p.slowTimer < FLUX_THREAD_SLOW_DUR - 0.4) {
       game.synth.playDebuff(false);
-      game.spawnPopup(p.x, p.y - 26, 'STASIS SLOW 4.0S', COLORS.cyan, 1.15);
+      game.spawnPopup(p.x, p.y - 26, `STASIS SLOW ${FLUX_THREAD_SLOW_DUR.toFixed(1)}S`, COLORS.cyan, 1.15);
     }
-    p.slowTimer = 4.0;
-    p.slowMax = 4.0;
+    p.slowTimer = FLUX_THREAD_SLOW_DUR;
+    p.slowMax = FLUX_THREAD_SLOW_DUR;
   } else {
-    if (p.dmgDebuffTimer < 3.6) {
+    // Null Thread: NO stasis slow; inflicts -20% outgoing damage for 10.0s!
+    if (p.dmgDebuffTimer < NULL_THREAD_DMG_DEBUFF_DUR - 0.4) {
       game.synth.playDebuff(true);
-      game.spawnPopup(p.x, p.y - 26, '-20% DMG 4.0S', COLORS.nullRed, 1.15);
+      game.spawnPopup(p.x, p.y - 26, `-20% DMG ${NULL_THREAD_DMG_DEBUFF_DUR.toFixed(1)}S`, COLORS.nullRed, 1.15);
     }
-    p.slowTimer = Math.max(p.slowTimer, 1.0);
-    if (p.slowMax < 1.0 || p.slowTimer <= 1.0) p.slowMax = 1.0;
-    p.dmgDebuffTimer = 4.0;
-    p.dmgDebuffMax = 4.0;
+    p.dmgDebuffTimer = NULL_THREAD_DMG_DEBUFF_DUR;
+    p.dmgDebuffMax = NULL_THREAD_DMG_DEBUFF_DUR;
   }
 }
 

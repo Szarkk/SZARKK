@@ -32,7 +32,6 @@ import {
   METAMORPH_DROP_PAYLOAD,
   METAMORPH_DROP_PLASMA,
   METAMORPH_DROP_PURPLE,
-  MIRAI_BOTNET_DROP_CHANCE,
   MIRAI_POLY_PAYLOAD_DROP,
   PLASMA_AIM_TIMEOUT,
   PLASMA_BORDER_DUR,
@@ -601,14 +600,15 @@ export function rollEnemyCapsuleDrop(game, enemy, opts = null) {
   const unlocked = getUnlockedCapsuleTypes(effSec, game.sectorWave || 1, game.hardMode, game.isChallengeStage);
   const isMiraiLegionPoly = enemy.type === 'POLYMORPH' && !!enemy.miraiLegionId;
   const isMiraiLegionBotnet = enemy.type === 'BOTNET' && !!enemy.miraiLegionId;
+  // Mirai Legion Botnets never drop power-ups (Solo Botnets keep standard 0.1% Normal-tier drop!)
+  if (isMiraiLegionBotnet) return;
   if (
     unlocked.length === 0 &&
     enemy.type !== 'CENTOPHAGE' &&
     enemy.type !== 'METAMORPH' &&
     enemy.type !== 'POLYMORPH' &&
     enemy.type !== 'SENTRY' &&
-    !isMiraiLegionPoly &&
-    !isMiraiLegionBotnet
+    !isMiraiLegionPoly
   ) return;
 
   const allowCyan = unlocked.includes('CYAN');
@@ -625,18 +625,6 @@ export function rollEnemyCapsuleDrop(game, enemy, opts = null) {
   } else if (isMiraiLegionPoly) {
     // Mirai Legion Polymorph ONLY: drops Payload Capsule at typical Master rate (25%)!
     if (Math.random() < MIRAI_POLY_PAYLOAD_DROP) drops.push('PAYLOAD');
-  } else if (isMiraiLegionBotnet) {
-    // Mirai Legion Botnets ONLY (when directly shot down, NOT chain-deleted by Polymorph death):
-    // Individual 3% drop roll for every standard capsule type (Payload stays Mirai Polymorph exclusive on enemy kills)!
-    if (!(opts && opts.chainKilled) && !enemy._chainKilledByPoly) {
-      const nonPayload = unlocked.filter(t => t !== 'PAYLOAD');
-      const botDropPool = nonPayload.length > 0 ? nonPayload : ['CYAN', 'RED', 'PURPLE'];
-      for (const capType of botDropPool) {
-        if (Math.random() < MIRAI_BOTNET_DROP_CHANCE) {
-          drops.push(capType);
-        }
-      }
-    }
   } else if (enemy.type === 'SENTRY') {
     // Sector 6 Elite Sentry: Independent rolls — 10% Forcefield, 1% Arc Wave, 1% Plasma Rings!
     if (Math.random() < SENTRY_DROP_FORCEFIELD) drops.push('FORCEFIELD');

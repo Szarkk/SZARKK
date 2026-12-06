@@ -444,6 +444,45 @@ export function renderFrame(game) {
     drawMeasurementGridUnderlay(ctx);
   }
 
+  // Formation Designer Snap Grid & Mirror X Center Axis (strictly above dodge zone!)
+  if (
+    game.sandboxMode &&
+    game.sandbox &&
+    game.state !== 'MENU' &&
+    !game.sandbox.drawerOpen &&
+    game.sandbox.deployMode !== 'OFF' &&
+    ((game.sandbox.snapStep || 0) > 0 || game.sandbox.mirrorX)
+  ) {
+    ctx.save();
+    const step = game.sandbox.snapStep || 0;
+    const minY = 64;
+    const maxY = Math.round(PLAYER_MIN_Y - 24);
+    if (step > 0) {
+      ctx.fillStyle = 'rgba(0, 246, 255, 0.28)';
+      const startX = Math.ceil(34 / step) * step;
+      const startY = Math.ceil(minY / step) * step;
+      for (let gx = startX; gx <= LOGICAL_W - 34; gx += step) {
+        for (let gy = startY; gy <= maxY; gy += step) {
+          const isAxis = gx === LOGICAL_W * 0.5;
+          ctx.fillStyle = isAxis ? 'rgba(0, 255, 170, 0.52)' : 'rgba(0, 246, 255, 0.28)';
+          ctx.fillRect(gx - 1, gy - 1, 2, 2);
+        }
+      }
+    }
+    if (game.sandbox.mirrorX) {
+      const cx = Math.round(LOGICAL_W * 0.5);
+      ctx.strokeStyle = 'rgba(0, 255, 170, 0.48)';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(cx, 66);
+      ctx.lineTo(cx, Math.round(PLAYER_MIN_Y - 12));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
   if (game.state === 'MENU') {
     for (const d of game.demoFleet) {
       drawEnemySprite(ctx, {
@@ -528,17 +567,17 @@ export function renderFrame(game) {
       ctx.restore();
     }
 
-    if (isNull && trail.hitsRemaining < trail.maxHits && trail.segments.length > 0) {
+    if (trail.hitsRemaining < trail.maxHits && trail.segments.length > 0) {
       const midSeg = trail.segments[Math.floor(trail.segments.length / 2)];
       const mx = (midSeg.x1 + midSeg.x2) * 0.5;
       const my = (midSeg.y1 + midSeg.y2) * 0.5 - 12;
-      const pipW = 4;
-      const pipGap = 2;
+      const pipW = isNull ? 4 : 3;
+      const pipGap = isNull ? 2 : 1;
       const totalW = trail.maxHits * pipW + (trail.maxHits - 1) * pipGap;
       const startX = mx - totalW * 0.5;
       ctx.save();
       for (let p = 0; p < trail.maxHits; p++) {
-        ctx.fillStyle = p < trail.hitsRemaining ? COLORS.nullRed : 'rgba(255, 255, 255, 0.18)';
+        ctx.fillStyle = p < trail.hitsRemaining ? (isNull ? COLORS.nullRed : COLORS.cyan) : 'rgba(255, 255, 255, 0.18)';
         ctx.fillRect(startX + p * (pipW + pipGap), my, pipW, 3);
       }
       ctx.restore();
@@ -1974,11 +2013,18 @@ export function renderFrame(game) {
   if (game.sandboxMode && game.sandbox && game.sandbox.deployMode !== 'OFF' && !game.sandbox.drawerOpen) {
     ctx.save();
     const isDrag = game.sandbox.deployMode === 'DRAG';
+    const isErase = game.sandbox.deployMode === 'ERASE';
     const isCap = game.sandbox.deployKind === 'CAPSULE';
-    const col = isDrag ? COLORS.emerald : (isCap ? COLORS.gold : COLORS.cyan);
-    const msg = isDrag
-      ? 'DRAG MODE: GRAB ANY ENEMY, CAPSULE OR SHIP'
-      : `TAP / CLICK ARENA TO DEPLOY: ${game.sandbox.deployLabel}`;
+    const col = isErase ? COLORS.nullRed : (isDrag ? COLORS.emerald : (isCap ? COLORS.gold : COLORS.cyan));
+    const tags = [];
+    if ((game.sandbox.snapStep || 0) > 0) tags.push(`SNAP ${game.sandbox.snapStep}`);
+    if (game.sandbox.mirrorX) tags.push('MIRROR');
+    const suffix = tags.length > 0 ? ` [${tags.join(' • ')}]` : '';
+    const msg = isErase
+      ? `ERASE MODE: TAP ANY ENEMY TO REMOVE${suffix}`
+      : (isDrag
+        ? `DRAG MODE: MOVE UNITS${suffix || ' (ANY ENEMY / SHIP)'}`
+        : `TAP TO PLACE: ${game.sandbox.deployLabel}${suffix}`);
     const bx = 34;
     const by = 42;
     const bw = LOGICAL_W - 68;

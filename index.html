@@ -3,39 +3,40 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>SZARKK — Alpha Test 0.2.21</title>
+  <title>SZARKK — Alpha Test 0.2.22</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=0.2.21h">
+  <link rel="stylesheet" href="css/style.css?v=0.2.22g">
   <script type="importmap">
     {
       "imports": {
         "./js/animator.js": "./js/animator.js?v=0.1.3",
         "./js/audio.js": "./js/audio.js?v=0.2.19",
-        "./js/config.js": "./js/config.js?v=0.2.21h",
-        "./js/enemies.js": "./js/enemies.js?v=0.2.21",
-        "./js/enforcers.js": "./js/enforcers.js?v=0.2.21",
-        "./js/field_guide.js": "./js/field_guide.js?v=0.2.21",
+        "./js/config.js": "./js/config.js?v=0.2.22g",
+        "./js/enemies.js": "./js/enemies.js?v=0.2.22e",
+        "./js/enforcers.js": "./js/enforcers.js?v=0.2.22",
+        "./js/field_guide.js": "./js/field_guide.js?v=0.2.22",
+        "./js/formation_designer.js": "./js/formation_designer.js?v=0.2.22g",
         "./js/leaderboard.js": "./js/leaderboard.js?v=0.2.5d",
         "./js/main.js": "./js/main.js?v=0.2.21f",
-        "./js/mirai.js": "./js/mirai.js?v=0.2.21",
-        "./js/player.js": "./js/player.js?v=0.2.21",
-        "./js/powerups.js": "./js/powerups.js?v=0.2.21",
+        "./js/mirai.js": "./js/mirai.js?v=0.2.22c",
+        "./js/player.js": "./js/player.js?v=0.2.22",
+        "./js/powerups.js": "./js/powerups.js?v=0.2.22f",
         "./js/prism_reveal.js": "./js/prism_reveal.js?v=0.2.19",
-        "./js/projectiles.js": "./js/projectiles.js?v=0.2.21f",
-        "./js/renderer.js": "./js/renderer.js?v=0.2.19",
+        "./js/projectiles.js": "./js/projectiles.js?v=0.2.22",
+        "./js/renderer.js": "./js/renderer.js?v=0.2.22g",
         "./js/renderers/saturn_enemy_sprites.js": "./js/renderers/saturn_enemy_sprites.js?v=0.2.19",
-        "./js/renderers/saturn_fx.js": "./js/renderers/saturn_fx.js?v=0.2.21",
+        "./js/renderers/saturn_fx.js": "./js/renderers/saturn_fx.js?v=0.2.22",
         "./js/renderers/saturn_pixel_sprites.js": "./js/renderers/saturn_pixel_sprites.js?v=0.2.19",
-        "./js/sandbox.js": "./js/sandbox.js?v=0.2.21",
-        "./js/sectors_guide.js": "./js/sectors_guide.js?v=0.2.21h",
+        "./js/sandbox.js": "./js/sandbox.js?v=0.2.22g",
+        "./js/sectors_guide.js": "./js/sectors_guide.js?v=0.2.22e",
         "./js/skins.js": "./js/skins.js?v=0.1.3",
-        "./js/special_enemies.js": "./js/special_enemies.js?v=0.2.19",
+        "./js/special_enemies.js": "./js/special_enemies.js?v=0.2.22e",
         "./js/sprite_loader.js": "./js/sprite_loader.js?v=0.1.3",
         "./js/sprite_manifest.js": "./js/sprite_manifest.js?v=0.1.3",
         "./js/sprites.js": "./js/sprites.js?v=0.2.19",
-        "./js/ui.js": "./js/ui.js?v=0.2.21h",
+        "./js/ui.js": "./js/ui.js?v=0.2.22g",
         "./js/utils.js": "./js/utils.js?v=0.1.3"
       }
     }
@@ -138,12 +139,22 @@
       <!-- TRANSPARENT THIN FLOATING POWER-UP GAUGE (WHEN ACTIVE POWER-UPS COEXIST WITH READY BUTTONS) -->
       <div id="floating-gauge-overlay" class="floating-gauge-overlay hidden" aria-live="polite"></div>
 
-      <div id="sandbox-deploy-bar" class="sandbox-deploy-bar hidden" aria-label="Deploy &amp; Drag Controls">
-        <span id="sbx-deploy-entity-tag" class="sbx-deploy-tag">DRONE</span>
-        <div class="sbx-deploy-btns">
-          <button type="button" id="sbx-mode-deploy" class="sbx-dep-btn is-deploy selected">DEPLOY</button>
-          <button type="button" id="sbx-mode-drag" class="sbx-dep-btn is-drag">DRAG</button>
-          <button type="button" id="sbx-mode-stop" class="sbx-dep-btn is-stop">STOP</button>
+      <div id="sandbox-deploy-bar" class="sandbox-deploy-bar hidden" aria-label="Deploy, Drag &amp; Designer Controls">
+        <div class="sbx-deploy-row top-row">
+          <span id="sbx-deploy-entity-tag" class="sbx-deploy-tag">DRONE</span>
+          <div class="sbx-deploy-tools">
+            <button type="button" id="sbx-dep-snap" class="sbx-dep-mini" title="Cycle Grid Snap (OFF / 20px / 16px)">SNAP:OFF</button>
+            <button type="button" id="sbx-dep-mirror" class="sbx-dep-mini" title="Toggle Left-Right Mirror Symmetry">MIR:OFF</button>
+            <button type="button" id="sbx-dep-undo" class="sbx-dep-mini" title="Undo Last Placement / Move / Erase">UNDO</button>
+          </div>
+        </div>
+        <div class="sbx-deploy-row bot-row">
+          <div class="sbx-deploy-btns">
+            <button type="button" id="sbx-mode-deploy" class="sbx-dep-btn is-deploy selected">DEPLOY</button>
+            <button type="button" id="sbx-mode-drag" class="sbx-dep-btn is-drag">DRAG</button>
+            <button type="button" id="sbx-mode-erase" class="sbx-dep-btn is-erase">ERASE</button>
+            <button type="button" id="sbx-mode-stop" class="sbx-dep-btn is-stop">STOP</button>
+          </div>
         </div>
       </div>
 
@@ -157,7 +168,14 @@
             <button type="button" id="sbx-btn-close-drawer" class="archive-back-btn">&#9664; BACK</button>
           </div>
 
-          <div class="sbx-scroll">
+          <div class="sbx-tabs-wrap">
+            <div class="lb-tabs" role="tablist" aria-label="Sandbox Workspace">
+              <button type="button" id="sbx-tab-arena" class="lb-tab-btn selected">ARENA</button>
+              <button type="button" id="sbx-tab-designer" class="lb-tab-btn">DESIGNER</button>
+            </div>
+          </div>
+
+          <div id="sbx-panel-arena" class="sbx-scroll">
             <!-- 1. FORMATION BUILDER -->
             <div class="sbx-section">
               <div class="sbx-sec-title">FORMATION &amp; RHYTHM BUILDER</div>
@@ -287,6 +305,74 @@
               <button type="button" id="sbx-btn-stop-training" class="sbx-action-btn danger hidden">STOP TRAINING ROUND</button>
             </div>
           </div>
+
+          <!-- =================================================================
+               FORMATION DESIGNER TAB (GRID SNAP, MIRROR X, 10 SAVES, IMPORT/EXPORT)
+               ================================================================= -->
+          <div id="sbx-panel-designer" class="sbx-scroll hidden">
+            <!-- 1. DESIGNER WORKSPACE & GRID CONTROLS -->
+            <div class="sbx-section sbx-designer-box">
+              <div class="sbx-sec-head">
+                <span class="sbx-sec-title">FORMATION DESIGNER</span>
+                <span id="sbx-des-unit-count" class="sbx-sec-hint">0 UNITS ON ARENA</span>
+              </div>
+              <div class="btn-pair">
+                <button type="button" id="sbx-des-enter-canvas" class="sbx-action-btn emerald">DESIGN ON CANVAS</button>
+                <button type="button" id="sbx-des-test-live" class="sbx-action-btn gold">TEST LIVE</button>
+              </div>
+              <div class="btn-pair">
+                <button type="button" id="sbx-des-snap" class="sbx-action-btn primary">GRID SNAP: 20PX</button>
+                <button type="button" id="sbx-des-mirror" class="sbx-action-btn emerald">MIRROR X: ON</button>
+              </div>
+              <div class="sbx-des-tri">
+                <button type="button" id="sbx-des-snap-all" class="sbx-action-btn secondary">SNAP ALL</button>
+                <button type="button" id="sbx-des-undo" class="sbx-action-btn secondary">UNDO (0)</button>
+                <button type="button" id="sbx-des-clear" class="sbx-action-btn danger">CLEAR</button>
+              </div>
+              <div class="btn-pair">
+                <button type="button" id="sbx-des-drag" class="sbx-action-btn secondary">DRAG UNITS</button>
+                <button type="button" id="sbx-des-erase" class="sbx-action-btn danger">ERASE UNITS</button>
+              </div>
+            </div>
+
+            <!-- 2. ENEMY PALETTE -->
+            <div class="sbx-section">
+              <div class="sbx-sec-head">
+                <span class="sbx-sec-title">UNIT PALETTE</span>
+                <span class="sbx-sec-hint">PICK &rarr; TAP CANVAS</span>
+              </div>
+              <div id="sbx-des-enemy-grid" class="sbx-chip-grid"></div>
+            </div>
+
+            <!-- 3. SAVED FORMATIONS (MAX 10 SLOTS) -->
+            <div class="sbx-section sbx-des-saves-box">
+              <div class="sbx-sec-head">
+                <span class="sbx-sec-title">SAVED FORMATIONS</span>
+                <span id="sbx-des-save-count" class="sbx-sec-hint">0 / 10 SLOTS</span>
+              </div>
+              <div class="sbx-des-save-row">
+                <input type="text" id="sbx-des-name" class="arcade-input sbx-des-name-input" maxlength="24" autocomplete="off" spellcheck="false" placeholder="FORMATION NAME" aria-label="Custom Formation Name">
+                <button type="button" id="sbx-des-save" class="sbx-action-btn emerald sbx-des-save-btn">SAVE</button>
+              </div>
+              <div id="sbx-des-save-status" class="sbx-des-status hidden"></div>
+              <div id="sbx-des-saved-list" class="sbx-des-saved-list"></div>
+            </div>
+
+            <!-- 4. IMPORT / EXPORT JSON -->
+            <div class="sbx-section sbx-des-io-box">
+              <div class="sbx-sec-head">
+                <span class="sbx-sec-title">IMPORT / EXPORT JSON</span>
+                <span class="sbx-sec-hint">SHARE OR BACKUP</span>
+              </div>
+              <textarea id="sbx-des-json" class="sbx-json-box" rows="3" spellcheck="false" placeholder="CLICK EXPORT ARENA OR PASTE FORMATION JSON HERE..." aria-label="Formation JSON"></textarea>
+              <div class="sbx-des-tri">
+                <button type="button" id="sbx-des-export" class="sbx-action-btn primary">EXPORT</button>
+                <button type="button" id="sbx-des-copy" class="sbx-action-btn secondary">COPY</button>
+                <button type="button" id="sbx-des-import" class="sbx-action-btn emerald">IMPORT</button>
+              </div>
+              <div id="sbx-des-io-status" class="sbx-des-status hidden"></div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -303,7 +389,7 @@
             </div>
             <h1 class="nexus-title szarkk-title">SZARKK</h1>
             <div class="nexus-subtitle szarkk-acronym">SENTIENT ZENITH AUGMENTATION RECURSIVE KNOWLEDGE KERNEL</div>
-            <div class="version-badge" id="menu-version">Alpha Test 0.2.21</div>
+            <div class="version-badge" id="menu-version">Alpha Test 0.2.22</div>
             <div class="wire-accent">
               <span class="wire-line"></span>
               <span class="wire-diamond"></span>
@@ -487,7 +573,7 @@
         <div class="nexus-card">
           <div class="nexus-subtitle">// NEXUS SUSPENDED //</div>
           <h2 class="nexus-title modal-heading">SYSTEM PAUSED</h2>
-          <div class="version-badge" id="pause-version">Alpha Test 0.2.21</div>
+          <div class="version-badge" id="pause-version">Alpha Test 0.2.22</div>
 
           <button type="button" id="btn-resume" class="nexus-cta">RESUME</button>
 

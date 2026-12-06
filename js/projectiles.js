@@ -33,6 +33,8 @@ import {
   FLUX_THREAD_BULLET_SLOW,
   HOMING_MISSILE_SPEED,
   HOMING_TRACK_HALF_WIDTH,
+  HOMING_VS_FLUX_MULT,
+  HOMING_VS_NULL_MULT,
   LOGICAL_H,
   LOGICAL_W,
   METAMORPH_BULLET_SPEED,
@@ -50,9 +52,13 @@ import {
   PULSAR_JAM_DUR,
   PULSAR_SPARK_SLOW_DUR,
   RED_LASER_DRAIN_PER_SEC,
+  RED_LASER_FLUX_REFRACT_SPEED_MULT,
   RED_LASER_THREAD_CHIP,
   RED_LASER_TICK_DMG,
   RED_LASER_TICK_MULT,
+  RED_LASER_VS_FLUX_MULT,
+  RED_LASER_VS_NORMAL_MULT,
+  RED_LASER_VS_NULL_MULT,
   SENTRY_SHIELD_HALF_W,
   SLOWED_BULLET_DISSOLVE_TIME,
   ZERO_DAY_BULLET_INFECT_CHANCE
@@ -303,11 +309,9 @@ export function updateContinuousLaserBeams(game, dt = 0) {
     let stopY = 0;
     let threadBlock = null; // { y, kind: 'NULL_THREAD' | 'FLUX_THREAD', idx, trailId }
 
-    // 1) Find the closest crimson Null Thread blocking this glider's beam
-    //    (Continuous Laser now pierces straight through cyan Flux Threads without dissolving into bullets!)
+    // 1) Find the closest Null or Flux Thread blocking/refracting this glider's beam
     for (let ti = game.threadTrails.length - 1; ti >= 0; ti--) {
       const trail = game.threadTrails[ti];
-      if (trail.variant !== 'NULL') continue;
       let hitSegY = null;
       for (const seg of trail.segments) {
         const yCross = verticalRaySegIntersectY(beamX, beamBottomY, seg.x1, seg.y1, seg.x2, seg.y2);
@@ -318,7 +322,7 @@ export function updateContinuousLaserBeams(game, dt = 0) {
       if (hitSegY !== null && (!threadBlock || hitSegY > threadBlock.y)) {
         threadBlock = {
           y: hitSegY,
-          kind: 'NULL_THREAD',
+          kind: trail.variant === 'NULL' ? 'NULL_THREAD' : 'FLUX_THREAD',
           idx: ti,
           trailId: trail.id
         };
@@ -410,10 +414,13 @@ export function updateContinuousLaserBeams(game, dt = 0) {
         beamHitAny = true;
         if (shouldDamageTick) {
           const isFluxBoss = e.type === 'FLUX_ENFORCER' || e.type === 'MASTER_FLUX_ENFORCER';
+          const isNullBoss = e.type === 'NULL_ENFORCER' || e.type === 'MASTER_NULL_ENFORCER';
           const isNormalTier = e.type === 'DRONE' || e.type === 'INTERCEPTOR';
           const finalDmg = isNormalTier
-            ? tickBeamDmg * 2.0
-            : (isFluxBoss ? tickBeamDmg * 1.3 : tickBeamDmg);
+            ? tickBeamDmg * RED_LASER_VS_NORMAL_MULT
+            : (isFluxBoss
+              ? tickBeamDmg * RED_LASER_VS_FLUX_MULT
+              : (isNullBoss ? tickBeamDmg * RED_LASER_VS_NULL_MULT : tickBeamDmg));
           damageEnemy(
             game,
             ei,
@@ -435,7 +442,7 @@ export function updateContinuousLaserBeams(game, dt = 0) {
       }
     }
 
-    // 5) Resolve Null Thread interaction (Flux Threads are pierced straight through without refracting!)
+    // 5) Resolve Null Thread chipping & Flux Thread laser refraction (1.5x faster than other refracted bullets; 10 refractions shatter Flux Thread!)
     if (shouldFxTick) {
       game.shotsFired++;
       if (beamHitAny) game.shotsHit++;
@@ -450,6 +457,33 @@ export function updateContinuousLaserBeams(game, dt = 0) {
         } else if (shouldFxTick) {
           game.synth.playThreadDeflect();
           game.spawnDeleteBurst(beamX, stopY, COLORS.amber, 5, 95);
+        }
+      }
+    } else if (threadBlock && threadBlock.kind === 'FLUX_THREAD' && shouldFxTick) {
+      // Refract Continuous Laser into slowed red laser-bullets moving 1.5x faster than regular refracted bullets!
+      game.playerBullets.push({
+        x: beamX,
+        y: stopY - 6,
+        vy: -(PLAYER_BULLET_SPEED / FLUX_THREAD_BULLET_SLOW) * RED_LASER_FLUX_REFRACT_SPEED_MULT,
+        dmg: refractBoltDmg,
+        weakened,
+        purple: false,
+        redLaserBullet: true,
+        slowedByFlux: true,
+        dissolveTimer: 0,
+        dissolveMax: 0,
+        skipAccuracyHit: true
+      });
+      const trail = game.threadTrails[threadBlock.idx];
+      if (trail && trail.id === threadBlock.trailId) {
+        trail.hitsRemaining -= 1;
+        trail.flashTimer = 0.14;
+        if (trail.hitsRemaining <= 0.001) {
+          shatterThreadTrail(game, threadBlock.idx, beamX, stopY, COLORS.cyan);
+        } else {
+          game.synth.playShotSlow();
+          game.spawnDeleteBurst(beamX, stopY, COLORS.cyan, 4, 65);
+          game.spawnDeleteBurst(beamX, stopY, COLORS.nullRed, 3, 55);
         }
       }
     }
@@ -469,7 +503,7 @@ export function updateContinuousLaserBeams(game, dt = 0) {
       hit: !!(threadBlock || botnetBlock || byteShieldBlock),
       hitColor: byteShieldBlock
         ? COLORS.forcefieldIce
-        : (botnetBlock ? miraiHitCol : COLORS.nullRed),
+        : (botnetBlock ? miraiHitCol : (threadBlock && threadBlock.kind === 'FLUX_THREAD' ? COLORS.cyan : COLORS.nullRed)),
       impacts
     });
   }
@@ -709,8 +743,15 @@ export function updatePlayerBullets(game, dt) {
               b.dissolveTimer = SLOWED_BULLET_DISSOLVE_TIME;
               b.dissolveMax = SLOWED_BULLET_DISSOLVE_TIME;
             }
-            game.synth.playShotSlow();
-            game.spawnDeleteBurst(b.x, b.y, COLORS.cyan, 4, 55);
+            trail.hitsRemaining -= 1;
+            trail.flashTimer = 0.14;
+            if (trail.hitsRemaining <= 0) {
+              shatterThreadTrail(game, ti, b.x, b.y, COLORS.cyan);
+            } else {
+              game.synth.playShotSlow();
+              game.spawnDeleteBurst(b.x, b.y, COLORS.cyan, 4, 55);
+            }
+            break;
           }
         } else {
           // Crimson Null Threads block regular/purple/laser-bolt shots (5 hits to shatter)
@@ -798,9 +839,14 @@ export function updatePlayerBullets(game, dt) {
       if (Math.hypot(b.x - e.x, b.y - e.y) < e.hitRadius) {
         if (!b.skipAccuracyHit) game.shotsHit++;
         const isFluxBoss = e.type === 'FLUX_ENFORCER' || e.type === 'MASTER_FLUX_ENFORCER';
+        const isNullBoss = e.type === 'NULL_ENFORCER' || e.type === 'MASTER_NULL_ENFORCER';
         const isNormalTier = e.type === 'DRONE' || e.type === 'INTERCEPTOR';
         const finalDmg = b.redLaserBullet
-          ? (isNormalTier ? b.dmg * 2.0 : (isFluxBoss ? b.dmg * 1.3 : b.dmg))
+          ? (isNormalTier
+            ? b.dmg * RED_LASER_VS_NORMAL_MULT
+            : (isFluxBoss
+              ? b.dmg * RED_LASER_VS_FLUX_MULT
+              : (isNullBoss ? b.dmg * RED_LASER_VS_NULL_MULT : b.dmg)))
           : b.dmg;
         const sparkCol = b.zeroDayBullet
           ? COLORS.payloadTeal
@@ -966,13 +1012,16 @@ export function updateHomingMissiles(game, dt) {
       continue;
     }
 
-    // 3) Check Enemies (1.3x damage bonus against Elite & Master Enforcers [Null])
+    // 3) Check Enemies (+50% damage vs Elite/Master Null Enforcers; -50% damage vs Elite/Master Flux Enforcers)
     for (let ei = game.enemies.length - 1; ei >= 0; ei--) {
       const e = game.enemies[ei];
       if (Math.hypot(m.x - e.x, m.y - e.y) < e.hitRadius + 3) {
         game.shotsHit++;
         const isNullBoss = e.type === 'NULL_ENFORCER' || e.type === 'MASTER_NULL_ENFORCER';
-        const finalDmg = isNullBoss ? m.dmg * 1.3 : m.dmg;
+        const isFluxBoss = e.type === 'FLUX_ENFORCER' || e.type === 'MASTER_FLUX_ENFORCER';
+        const finalDmg = isNullBoss
+          ? m.dmg * HOMING_VS_NULL_MULT
+          : (isFluxBoss ? m.dmg * HOMING_VS_FLUX_MULT : m.dmg);
         damageEnemy(game, ei, finalDmg, m.x, m.y, COLORS.cyan, false, { source: 'CYAN' });
         removed = true;
         break;
