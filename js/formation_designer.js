@@ -7,9 +7,12 @@
 import {
   COLORS,
   CUSTOM_FORMATION_MAX_SAVES,
+  DESIGNER_COST_BASELINE,
+  DESIGNER_MASTER_SOFT_WARN,
   LOGICAL_W,
   PLAYER_MIN_Y,
-  STORAGE_KEYS
+  STORAGE_KEYS,
+  UNIT_META
 } from './config.js';
 import { clamp, readLS, writeLS } from './utils.js';
 import {
@@ -51,10 +54,106 @@ export const VALID_DESIGNER_TYPES = new Set([
 const CENTOID_TYPES = new Set(['CENTOID', 'ALPHA_CENTOID', 'CENTOPHAGE']);
 const LEGION_TYPES = new Set(['MIRAI_LEGION_OFFENSE', 'MIRAI_LEGION_DEFENSE']);
 
+export const DESIGNER_TIER_INFO = {
+  1: { name: 'NORMAL', short: 'N', cost: 1 },
+  2: { name: 'ADVANCED', short: 'A', cost: 2 },
+  3: { name: 'ELITE', short: 'E', cost: 3 },
+  4: { name: 'MASTER', short: 'M', cost: 6 }
+};
+
+export function getDesignerUnitMeta(type) {
+  const key = LEGION_TYPES.has(type) ? 'MIRAI_LEGION' : type;
+  const meta = UNIT_META[key] || { tier: 1, cost: 1, minSec: 1 };
+  const tierInfo = DESIGNER_TIER_INFO[meta.tier] || DESIGNER_TIER_INFO[1];
+  return {
+    tier: meta.tier,
+    cost: meta.cost,
+    minSec: meta.minSec || 1,
+    tierName: tierInfo.name,
+    tierShort: tierInfo.short
+  };
+}
+
+export function getDesignerUnitCost(type) {
+  return getDesignerUnitMeta(type).cost;
+}
+
+/**
+ * Evaluates total threat cost & tier distribution for a formation unit list against the 50-cost baseline
+ * (derived from the average max full-formation cost across all 33 built-in waves: 1333 / 33 = 40.39 -> 50).
+ */
+export function evaluateFormationCost(units, baseline = DESIGNER_COST_BASELINE) {
+  const tierCounts = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const tierCosts = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  let totalCost = 0;
+  const list = Array.isArray(units) ? units : [];
+
+  for (const u of list) {
+    if (!u) continue;
+    const type = typeof u === 'string' ? u : (u.t || u.type);
+    if (!type) continue;
+    const m = getDesignerUnitMeta(type);
+    const t = m.tier >= 1 && m.tier <= 4 ? m.tier : 1;
+    tierCounts[t]++;
+    tierCosts[t] += m.cost;
+    totalCost += m.cost;
+  }
+
+  const overBy = Math.max(0, totalCost - baseline);
+  const masterWarn = tierCounts[4] >= DESIGNER_MASTER_SOFT_WARN;
+  let status = 'EMPTY';
+  let label = 'EMPTY';
+  let tone = 'empty';
+  if (totalCost === 0) {
+    status = 'EMPTY'; label = 'EMPTY'; tone = 'empty';
+  } else if (totalCost <= 29) {
+    status = 'LIGHT'; label = 'LIGHT'; tone = 'light';
+  } else if (totalCost <= 42) {
+    status = 'BALANCED'; label = 'BALANCED'; tone = 'ok';
+  } else if (totalCost <= baseline) {
+    status = 'HEAVY'; label = 'HEAVY'; tone = 'heavy';
+  } else if (totalCost < baseline + 20) {
+    status = 'OVER'; label = `OVER +${overBy}`; tone = 'over';
+  } else {
+    status = 'EXTREME'; label = `EXTREME +${overBy}`; tone = 'extreme';
+  }
+
+  let warning = '';
+  if (overBy > 0 && masterWarn) {
+    warning = `OVER ${baseline} BASELINE (+${overBy}) & ${tierCounts[4]} MASTERS — MAY FEEL UNBEATABLE!`;
+  } else if (status === 'EXTREME') {
+    warning = `EXTREME COST (+${overBy} OVER ${baseline}) — EXPECT IMPOSSIBLE PRESSURE!`;
+  } else if (overBy > 0) {
+    warning = `OVER ${baseline} BASELINE (+${overBy}) — HARDER THAN OFFICIAL FULL WAVES`;
+  } else if (masterWarn) {
+    warning = `${tierCounts[4]} MASTERS ACTIVE (OFFICIAL MAX IS 3–4) — HEAVY PRESSURE!`;
+  }
+
+  return {
+    totalCost,
+    baseline,
+    overBy,
+    ratio: baseline > 0 ? totalCost / baseline : 0,
+    unitCount: list.length,
+    tierCounts,
+    tierCosts,
+    masterCount: tierCounts[4],
+    masterWarn,
+    isOver: overBy > 0,
+    status,
+    label,
+    tone,
+    warning
+  };
+}
+
 export function snapCoord(val, step, minVal, maxVal) {
   const clamped = clamp(val, minVal, maxVal);
   if (!step || step <= 1) return Math.round(clamped);
+  const gridMin = Math.ceil(minVal / step) * step;
+  const gridMax = Math.floor(maxVal / step) * step;
   const snapped = Math.round(clamped / step) * step;
+  if (gridMin <= gridMax) return clamp(snapped, gridMin, gridMax);
   return clamp(snapped, minVal, maxVal);
 }
 
@@ -280,16 +379,13 @@ export function getSavedFormationById(id) {
 }
 
 export function summarizeFormationUnits(units) {
-  if (!Array.isArray(units) || units.length === 0) return '0 UNITS';
-  let legions = 0;
-  let masters = 0;
-  for (const u of units) {
-    if (LEGION_TYPES.has(u.t)) legions++;
-    else if (u.t === 'METAMORPH' || u.t === 'CENTOPHAGE' || u.t.startsWith('MASTER_')) masters++;
-  }
-  const parts = [`${units.length} UNIT${units.length === 1 ? '' : 'S'}`];
-  if (legions > 0) parts.push(`${legions} LEGION${legions === 1 ? '' : 'S'}`);
-  if (masters > 0) parts.push(`${masters} MASTER${masters === 1 ? '' : 'S'}`);
+  if (!Array.isArray(units) || units.length === 0) return '0 UNITS • 0 COST';
+  const ev = evaluateFormationCost(units);
+  const parts = [
+    `${units.length}U`,
+    `${ev.totalCost}/${ev.baseline} COST`
+  ];
+  if (ev.masterCount > 0) parts.push(`${ev.masterCount}M`);
   return parts.join(' • ');
 }
 
@@ -478,37 +574,60 @@ export function eraseEntityAt(game, lx, ly, mirrorX = false) {
   const primary = findClosest(lx, ly);
   if (!primary) return false;
 
-  const pType = primary.type;
-  const pLegArch = primary.miraiLegionId ? primary.miraiArchetype : null;
-  const px = primary.miraiLegionId && game.miraiLegions?.get(primary.miraiLegionId)
-    ? game.miraiLegions.get(primary.miraiLegionId).x
-    : primary.x;
-  const py = primary.miraiLegionId && game.miraiLegions?.get(primary.miraiLegionId)
-    ? game.miraiLegions.get(primary.miraiLegionId).y
-    : primary.y;
+  const pLeg = primary.miraiLegionId ? game.miraiLegions?.get(primary.miraiLegionId) : null;
+  const pHead = primary.isCentoid
+    ? (game.enemies.find(e => e.isCentoid && e.centoidChainId === primary.centoidChainId && e.isCentoidHead) || primary)
+    : primary;
+  const pChain = primary.isCentoid ? game.centoidChains?.get(primary.centoidChainId) : null;
+  const pType = pHead.type;
+  const pLegArch = pLeg ? pLeg.archetype : null;
+  const pPairId = pLeg ? pLeg.mirrorPairId : (pChain ? pChain.mirrorPairId : pHead.mirrorPairId);
+  const px = pLeg ? (pLeg.baseX ?? pLeg.x) : (pHead.homeX ?? pHead.x);
+  const py = pLeg ? (pLeg.baseY ?? pLeg.y) : (pHead.homeY ?? pHead.y);
 
   let mirrorTarget = null;
-  if (mirrorX && Math.abs(px - LOGICAL_W * 0.5) >= 12) {
-    const mx = LOGICAL_W - px;
-    let bestD = Infinity;
-    for (const e of game.enemies) {
-      if (e === primary) continue;
-      if (primary.miraiLegionId && e.miraiLegionId === primary.miraiLegionId) continue;
-      if (primary.isCentoid && e.isCentoid && e.centoidChainId === primary.centoidChainId) continue;
-      const ex = e.miraiLegionId && game.miraiLegions?.get(e.miraiLegionId)
-        ? game.miraiLegions.get(e.miraiLegionId).x
-        : e.x;
-      const ey = e.miraiLegionId && game.miraiLegions?.get(e.miraiLegionId)
-        ? game.miraiLegions.get(e.miraiLegionId).y
-        : e.y;
-      const sameKind = pLegArch
-        ? (!!e.miraiLegionId && e.miraiArchetype === pLegArch)
-        : (!e.miraiLegionId && e.type === pType);
-      if (!sameKind) continue;
-      const d = Math.hypot(ex - mx, ey - py);
-      if (d <= 22 && d < bestD) {
-        bestD = d;
-        mirrorTarget = e;
+  if (mirrorX) {
+    // 1) Exact explicit mirrorPairId link first (works even after sway or moving across center!)
+    if (pPairId) {
+      if (pLeg && game.miraiLegions) {
+        for (const other of game.miraiLegions.values()) {
+          if (other && other.id !== pLeg.id && other.mirrorPairId === pPairId) {
+            mirrorTarget = game.enemies.find(e => e.miraiLegionId === other.id) || null;
+            break;
+          }
+        }
+      } else if (primary.isCentoid && game.centoidChains) {
+        for (const ch of game.centoidChains.values()) {
+          if (ch && ch.chainId !== primary.centoidChainId && ch.mirrorPairId === pPairId) {
+            mirrorTarget = game.enemies.find(e => e.isCentoid && e.centoidChainId === ch.chainId && e.isCentoidHead) || null;
+            break;
+          }
+        }
+      } else {
+        mirrorTarget = game.enemies.find(e => e !== pHead && !e.miraiLegionId && !e.isCentoid && e.mirrorPairId === pPairId) || null;
+      }
+    }
+    // 2) Spatial fallback using anchor homeX/homeY (unaffected by live formation sway!)
+    if (!mirrorTarget && Math.abs(px - LOGICAL_W * 0.5) >= 6) {
+      const mx = LOGICAL_W - px;
+      let bestD = Infinity;
+      for (const e of game.enemies) {
+        if (e === primary || e === pHead) continue;
+        if (primary.miraiLegionId && e.miraiLegionId === primary.miraiLegionId) continue;
+        if (primary.isCentoid && e.isCentoid && e.centoidChainId === primary.centoidChainId) continue;
+        if (e.isCentoid && !e.isCentoidHead) continue;
+        const oLeg = e.miraiLegionId ? game.miraiLegions?.get(e.miraiLegionId) : null;
+        const sameKind = pLegArch
+          ? (!!oLeg && oLeg.archetype === pLegArch)
+          : (!oLeg && e.type === pType);
+        if (!sameKind) continue;
+        const ex = oLeg ? (oLeg.baseX ?? oLeg.x) : (e.homeX ?? e.x);
+        const ey = oLeg ? (oLeg.baseY ?? oLeg.y) : (e.homeY ?? e.y);
+        const d = Math.hypot(ex - mx, ey - py);
+        if (d <= 28 && d < bestD) {
+          bestD = d;
+          mirrorTarget = e;
+        }
       }
     }
   }
@@ -583,36 +702,61 @@ export function deployDesignerEnemy(game, type, lx, ly, opts = {}) {
   const step = opts.snapStep || 0;
   const pt = snapDesignerPoint(lx, ly, step);
   const centerX = LOGICAL_W * 0.5;
-  const isMirrored = !!opts.mirrorX && Math.abs(pt.x - centerX) >= Math.max(12, step * 0.5);
+  // When grid snap is on, ONLY place 1 centered unit if snapped literally onto x=240;
+  // when grid snap is off, use a tight 6px center deadzone so near-center pairs still mirror!
+  const isCentered = step > 0 ? Math.abs(pt.x - centerX) < 0.5 : Math.abs(pt.x - centerX) < 6;
+  const isMirrored = !!opts.mirrorX && !isCentered;
 
-  const spawnOne = (x, y, forceDir = null) => {
+  const spawnOne = (x, y, forceDir = null, legionPattern = null, pairId = null) => {
     if (LEGION_TYPES.has(type)) {
       const arch = type === 'MIRAI_LEGION_DEFENSE' ? 'DEFENSE' : 'OFFENSE';
-      spawnMiraiLegion(game, arch, x, y, {
+      const leg = spawnMiraiLegion(game, arch, x, y, {
         instant: true,
         challenge: false,
         tightSway: true,
-        silent: true
+        silent: true,
+        pattern: legionPattern || undefined
       });
-      return;
+      if (leg && pairId) leg.mirrorPairId = pairId;
+      return leg;
     }
     if (CENTOID_TYPES.has(type)) {
       const dirX = forceDir !== null ? forceDir : (x < centerX ? 1 : -1);
+      const beforeIds = new Set(game.centoidChains ? game.centoidChains.keys() : []);
       spawnCentoidChain(game, type, x, y, dirX);
-      return;
+      if (pairId && game.centoidChains) {
+        for (const [cid, ch] of game.centoidChains.entries()) {
+          if (!beforeIds.has(cid)) {
+            ch.mirrorPairId = pairId;
+            break;
+          }
+        }
+      }
+      return null;
     }
+    const beforeLen = game.enemies.length;
     spawnDirectEnemy(game, type, x, y);
+    if (pairId && game.enemies.length > beforeLen) {
+      const spawned = game.enemies[game.enemies.length - 1];
+      if (spawned) spawned.mirrorPairId = pairId;
+    }
+    return null;
   };
 
   if (isMirrored) {
     const mx = clamp(LOGICAL_W - pt.x, DESIGNER_MIN_X, DESIGNER_MAX_X);
-    if (CENTOID_TYPES.has(type)) {
+    const pairId = `mp_${(game._mirrorPairSeq = (game._mirrorPairSeq || 0) + 1)}`;
+    if (LEGION_TYPES.has(type)) {
+      // Match Legion pattern across left & right twins so mirrored Legions actually look mirrored!
+      const firstLeg = spawnOne(pt.x, pt.y, null, null, pairId);
+      spawnOne(mx, pt.y, null, firstLeg ? firstLeg.pattern : null, pairId);
+    } else if (CENTOID_TYPES.has(type)) {
       const leftDir = pt.x < centerX ? 1 : -1;
-      spawnOne(pt.x, pt.y, leftDir);
-      spawnOne(mx, pt.y, -leftDir);
+      spawnOne(pt.x, pt.y, leftDir, null, pairId);
+      spawnOne(mx, pt.y, -leftDir, null, pairId);
     } else {
-      spawnOne(pt.x, pt.y);
-      spawnOne(mx, pt.y);
+      spawnOne(pt.x, pt.y, null, null, pairId);
+      spawnOne(mx, pt.y, null, null, pairId);
     }
   } else {
     const cx = opts.mirrorX ? centerX : pt.x;

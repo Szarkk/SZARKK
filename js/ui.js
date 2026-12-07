@@ -2660,7 +2660,7 @@ export function bindEvents(game) {
       const lx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * LOGICAL_W;
       const ly = ((e.clientY - rect.top) / Math.max(1, rect.height)) * LOGICAL_H;
 
-      if (game.sandbox.deployMode === 'DRAG') {
+      if (game.sandbox.deployMode === 'DRAG' || game.sandbox.deployMode === 'SELECT') {
         if (e.pointerType !== 'mouse' || e.button === 0) {
           e.preventDefault();
           startSandboxDrag(game, e.pointerId, lx, ly);

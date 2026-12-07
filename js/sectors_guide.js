@@ -273,7 +273,7 @@ export const SECTOR_ENTRIES = [
     badge: 'CH.04 AFTER',
     accent: 'plasma',
     metaChips: [
-      { text: '4 CENTOPHAGE FORMATIONS', cls: 'emerald' },
+      { text: '5 CENTOPHAGE FORMATIONS', cls: 'emerald' },
       { text: 'DUAL MASTERS ON W3+', cls: 'warn' },
       { text: 'CH.04: 3 EXTRA ROUNDS', cls: 'gold' }
     ],
@@ -284,7 +284,7 @@ export const SECTOR_ENTRIES = [
       { id: 'CAPSULE_PLASMA', name: 'PLASMA RINGS', sub: `${PLASMA_RING_DMG} DMG/PASS (x${PLASMA_RING_COUNT})`, badgeCls: 'centophage' }
     ],
     notes: [
-      `Unlocks 4 Centophage Formations (Feeding Grounds, Hive Ambush, Apex Gauntlet, Parasite Nexus) plus mid-wave Centophages moving ${CENTOPHAGE_SPEED_MULT}x faster while devouring allies to grow.`,
+      `Unlocks 5 Centophage Formations (Feeding Grounds, Hive Ambush, Apex Gauntlet, Parasite Nexus, plus Phage Overflow on Wave 4 / Hard Mode) and mid-wave Centophages moving ${CENTOPHAGE_SPEED_MULT}x faster while devouring allies to grow.`,
       `Wave 3 now escalates to BOTH Master Flux & Master Null Enforcers simultaneously. Centophages drop Plasma Rings at ${pct(CENTOPHAGE_DROP_PLASMA)} (+7% Clones / +7% Lightning).`,
       'Clearing Sector 08 triggers CH.04 Overdrive: 3 Guarded Masters + 3 Extra Rounds including Predator Frenzy & Apex Nexus Gauntlet!'
     ]

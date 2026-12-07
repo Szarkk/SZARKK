@@ -1122,6 +1122,19 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
         game.miraiLegions.delete(legId);
         continue;
       }
+    } else if (
+      game.sandboxMode &&
+      game.sandbox &&
+      game.sandbox.deployMode !== 'OFF' &&
+      (game.sandbox.designerActive ||
+        game.sandboxPauseAnim ||
+        (game.sandbox.snapStep || 0) > 0 ||
+        game.sandbox.mirrorX)
+    ) {
+      // Lock Mirai Legion center onto its exact snapped/mirrored base anchor while editing in Sandbox!
+      leg.x = leg.baseX;
+      leg.y = leg.baseY;
+      leg.swayClock = 0;
     } else if (!game.sandboxPauseAnim) {
       // Autonomous entity movement: separate swayClock starts at 0 post-entry with sin/sin so ZERO spawn teleport!
       leg.swayClock = (leg.swayClock || 0) + dt;

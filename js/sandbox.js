@@ -2,7 +2,7 @@
    TRAINING / SANDBOX ARENA & TRAINING ROUNDS CONTROLLER
    ========================================================================= */
 
-import { COLORS, CUSTOM_FORMATION_MAX_SAVES, HARD_FIELD_DEBUFF_DUR, LOGICAL_H, LOGICAL_W, MAX_READY_SLOTS, PLAYER_DEFAULT_Y, PLAYER_MIN_Y, PRISM_SHIELD_HP } from './config.js';
+import { COLORS, CUSTOM_FORMATION_MAX_SAVES, DESIGNER_COST_AVG_MAX, DESIGNER_COST_BASELINE, DESIGNER_MASTER_SOFT_WARN, HARD_FIELD_DEBUFF_DUR, LOGICAL_H, LOGICAL_W, MAX_ACTIVE_POWERUPS, MAX_READY_SLOTS, PLAYER_DEFAULT_Y, PLAYER_MIN_Y, PRISM_SHIELD_HP } from './config.js';
 import { clamp } from './utils.js';
 import {
   clearActivePowerup,
@@ -47,6 +47,8 @@ import {
   deployCustomFormation,
   deployDesignerEnemy,
   eraseEntityAt,
+  evaluateFormationCost,
+  getDesignerUnitMeta,
   getSavedFormationById,
   loadSavedFormations,
   parseFormationImport,
@@ -98,6 +100,41 @@ export const SANDBOX_FIELD_EFFECTS = [
   { id: 'RED', label: 'NULL FIELD', sub: '0.33x DMG', kind: 'DEBUFF', dur: HARD_FIELD_DEBUFF_DUR, cls: 'sbx-c-red' }
 ];
 
+function getFormationTierPreset(style) {
+  const s = String(style || '');
+  if (s.startsWith('CUSTOM:')) {
+    return { fixedRoster: true, defaultSec: null, defaultHard: null, hint: 'FIXED UNITS • ONLY CHANGES SECTOR DIFFICULTY' };
+  }
+  if (MALWARE_SYNDICATE_FORMATIONS.includes(s)) {
+    return { fixedRoster: true, defaultSec: 9, defaultHard: true, hint: 'FIXED UNITS (HARD / W4) • ONLY CHANGES DIFFICULTY' };
+  }
+  if (s === 'PHAGE_OVERFLOW') {
+    return { fixedRoster: true, defaultSec: 8, defaultHard: false, hint: 'FIXED UNITS (SEC 08+ W4 / HARD) • ONLY CHANGES DIFFICULTY' };
+  }
+  if (METAMORPH_FORMATIONS.includes(s)) {
+    return { fixedRoster: false, defaultSec: 9, defaultHard: false, hint: 'DEFAULT: SEC 09 • SETS TOP ENFORCERS & DIFFICULTY' };
+  }
+  if (CENTOPHAGE_FORMATIONS.includes(s)) {
+    return { fixedRoster: false, defaultSec: 8, defaultHard: false, hint: 'DEFAULT: SEC 08 • SETS TOP ENFORCERS & DIFFICULTY' };
+  }
+  if (PULSAR_FORMATIONS.includes(s)) {
+    return { fixedRoster: false, defaultSec: 7, defaultHard: false, hint: 'DEFAULT: SEC 07 • SETS TOP ENFORCERS & DIFFICULTY' };
+  }
+  if (SENTRY_FORMATIONS.includes(s)) {
+    return { fixedRoster: false, defaultSec: 6, defaultHard: false, hint: 'DEFAULT: SEC 06 • SETS TOP ENFORCERS & DIFFICULTY' };
+  }
+  if (MIRAI_FORMATIONS.includes(s)) {
+    return { fixedRoster: false, defaultSec: 5, defaultHard: false, hint: 'DEFAULT: SEC 05 • SETS TOP ENFORCERS & DIFFICULTY' };
+  }
+  if (CENTOID_FORMATIONS.includes(s)) {
+    return { fixedRoster: false, defaultSec: 4, defaultHard: false, hint: 'DEFAULT: SEC 04 • SEC 07+ UPGRADES SUPER CENTOID' };
+  }
+  if (BREACH_FORMATIONS.includes(s)) {
+    return { fixedRoster: false, defaultSec: 3, defaultHard: false, hint: 'DEFAULT: SEC 03 • SETS TOP ENFORCERS & DIFFICULTY' };
+  }
+  return { fixedRoster: false, defaultSec: null, defaultHard: null, hint: 'SETS TOP ENFORCERS & DIFFICULTY (NO EXTRA MOBS)' };
+}
+
 function createDefaultSandboxConfig() {
   return {
     formation: 'PHALANX',
@@ -105,7 +142,7 @@ function createDefaultSandboxConfig() {
     sway: 'SWAY',
     tierSec: 7,
     hardTier: false,
-    deployMode: 'OFF', // 'OFF' | 'DEPLOY' | 'DRAG' | 'ERASE'
+    deployMode: 'OFF', // 'OFF' | 'DEPLOY' | 'DRAG' | 'SELECT' | 'ERASE'
     deployKind: null,  // null | 'ENEMY' | 'CAPSULE'
     deployValue: null,
     deployLabel: '',
@@ -121,9 +158,193 @@ function createDefaultSandboxConfig() {
     mirrorX: false,
     designerTouchedOpts: false,
     designerName: '',
+    selectedKeys: new Set(),
     undoStack: [],
     pwrTrayOpen: false,
-    cornerCollapsed: false
+    cornerCollapsed: false,
+    leftCornerCollapsed: false
+  };
+}
+
+function getSelectableKeyForEnemy(e) {
+  if (!e) return null;
+  if (e.miraiLegionId) return `L:${e.miraiLegionId}`;
+  if (e.isCentoid) return `C:${e.centoidChainId}`;
+  return `E:${e.id}`;
+}
+
+function getAllSelectableKeys(game) {
+  const keys = [];
+  const seen = new Set();
+  if (game.miraiLegions) {
+    for (const leg of game.miraiLegions.values()) {
+      if (!leg || leg.isMetamorphLegion) continue;
+      const k = `L:${leg.id}`;
+      if (!seen.has(k)) { seen.add(k); keys.push(k); }
+    }
+  }
+  for (const e of game.enemies) {
+    if (!e || e.miraiLegionId) continue;
+    if (e.isCentoid && !e.isCentoidHead) continue;
+    const k = getSelectableKeyForEnemy(e);
+    if (k && !seen.has(k)) { seen.add(k); keys.push(k); }
+  }
+  return keys;
+}
+
+function pruneSandboxSelection(game) {
+  if (!game.sandbox) return new Set();
+  if (!(game.sandbox.selectedKeys instanceof Set)) {
+    game.sandbox.selectedKeys = new Set();
+  }
+  if (game.sandbox.selectedKeys.size === 0) return game.sandbox.selectedKeys;
+  const alive = new Set(getAllSelectableKeys(game));
+  for (const k of [...game.sandbox.selectedKeys]) {
+    if (!alive.has(k)) game.sandbox.selectedKeys.delete(k);
+  }
+  return game.sandbox.selectedKeys;
+}
+
+function resetDesignerAnchors(game) {
+  if (!game) return;
+  game.formationClock = 0;
+  if (game.miraiLegions) {
+    for (const leg of game.miraiLegions.values()) {
+      if (!leg || leg.isMetamorphLegion) continue;
+      moveMiraiLegionTo(game, leg.id, leg.baseX ?? leg.x, leg.baseY ?? leg.y);
+    }
+  }
+  for (const e of game.enemies) {
+    if (!e || e.miraiLegionId || e.isCentoid) continue;
+    if (e.state === 'FORMATION') {
+      if (Number.isFinite(e.homeX)) e.x = e.homeX;
+      if (Number.isFinite(e.homeY)) e.y = e.homeY;
+      if (e.type === 'SENTRY') e.sentrySwayClock = 0;
+    }
+  }
+}
+
+function toggleSelectAllUnits(game) {
+  if (!game.sandbox) return;
+  const sb = game.sandbox;
+  const sel = pruneSandboxSelection(game);
+  const all = getAllSelectableKeys(game);
+  if (all.length === 0) {
+    game.spawnPopup(LOGICAL_W * 0.5, 195, 'NO UNITS ON ARENA', COLORS.amber, 1.0);
+    syncSandboxUI(game);
+    return;
+  }
+  if (sel.size === all.length) {
+    sel.clear();
+    game.spawnPopup(LOGICAL_W * 0.5, 195, 'SELECTION CLEARED', COLORS.white, 0.95);
+  } else {
+    sel.clear();
+    for (const k of all) sel.add(k);
+    game.sandboxIdle = true;
+    game.sandboxPauseAnim = true;
+    sb.designerActive = true;
+    sb.deployMode = 'DRAG';
+    sb.drawerOpen = false;
+    resetDesignerAnchors(game);
+    game.spawnPopup(LOGICAL_W * 0.5, 195, `ALL ${all.length} SELECTED — DRAG ANYWHERE`, COLORS.gold, 1.15);
+  }
+  syncSandboxUI(game);
+}
+
+function buildGroupDragState(game, pointerId, lx, ly, keySet, anchorEnemy = null) {
+  const mirrorOn = !!(game.sandbox && game.sandbox.mirrorX);
+  const items = [];
+  const mirrorItems = [];
+  const seenMirrorKeys = new Set();
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const record = (x, y) => {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  };
+  for (const key of keySet) {
+    if (key.startsWith('L:')) {
+      const legId = Number(key.slice(2));
+      const leg = game.miraiLegions && game.miraiLegions.get(legId);
+      if (leg) {
+        const sx = leg.baseX ?? leg.x;
+        const sy = leg.baseY ?? leg.y;
+        const item = { kind: 'LEGION', legionId: legId, startX: sx, startY: sy };
+        items.push(item);
+        record(sx, sy);
+        if (mirrorOn) {
+          const rep = game.enemies.find(e => e.miraiLegionId === legId);
+          const tw = rep ? findMirrorDragTwin(game, rep) : null;
+          const tk = tw ? `L:${tw.legionId}` : null;
+          if (tw && tk && !keySet.has(tk) && !seenMirrorKeys.has(tk)) {
+            seenMirrorKeys.add(tk);
+            mirrorItems.push({ source: item, twin: tw });
+          }
+        }
+      }
+    } else if (key.startsWith('C:')) {
+      const cid = Number(key.slice(2));
+      const head = game.enemies.find(e => e.isCentoid && e.centoidChainId === cid && e.isCentoidHead);
+      if (head) {
+        const item = { kind: 'CENTOID', chainId: cid, headRef: head, startX: head.x, startY: head.y };
+        items.push(item);
+        record(head.x, head.y);
+        if (mirrorOn) {
+          const tw = findMirrorDragTwin(game, head);
+          const tk = tw ? `C:${tw.chainId}` : null;
+          if (tw && tk && !keySet.has(tk) && !seenMirrorKeys.has(tk)) {
+            seenMirrorKeys.add(tk);
+            mirrorItems.push({ source: item, twin: tw });
+          }
+        }
+      }
+    } else if (key.startsWith('E:')) {
+      const eid = Number(key.slice(2));
+      const e = game.enemies.find(en => en.id === eid && !en.miraiLegionId && !en.isCentoid);
+      if (e) {
+        const sx = e.homeX ?? e.x;
+        const sy = e.homeY ?? e.y;
+        const item = { kind: 'ENEMY', ref: e, startX: sx, startY: sy };
+        items.push(item);
+        record(sx, sy);
+        if (mirrorOn) {
+          const tw = findMirrorDragTwin(game, e);
+          const tk = tw ? `E:${tw.ref.id}` : null;
+          if (tw && tk && !keySet.has(tk) && !seenMirrorKeys.has(tk)) {
+            seenMirrorKeys.add(tk);
+            mirrorItems.push({ source: item, twin: tw });
+          }
+        }
+      }
+    }
+  }
+  if (items.length === 0) return null;
+  let anchorItem = items[0];
+  if (anchorEnemy) {
+    const ak = getSelectableKeyForEnemy(anchorEnemy);
+    const found = items.find(it =>
+      (it.kind === 'LEGION' && `L:${it.legionId}` === ak) ||
+      (it.kind === 'CENTOID' && `C:${it.chainId}` === ak) ||
+      (it.kind === 'ENEMY' && `E:${it.ref.id}` === ak)
+    );
+    if (found) anchorItem = found;
+  }
+  return {
+    pointerId,
+    kind: 'GROUP',
+    items,
+    mirrorItems,
+    anchorStartX: anchorItem.startX,
+    anchorStartY: anchorItem.startY,
+    minX,
+    maxX,
+    minY,
+    maxY,
+    startLx: lx,
+    startLy: ly,
+    lastX: lx,
+    lastY: ly
   };
 }
 
@@ -147,6 +368,7 @@ function undoDesignerAction(game) {
   if (snap && snap.units && snap.units.length > 0) {
     deployCustomFormation(game, snap, true);
   }
+  resetDesignerAnchors(game);
   if (game.synth) game.synth.playArmorPing();
   game.spawnPopup(LOGICAL_W * 0.5, 195, 'UNDO APPLIED', COLORS.cyan, 0.9);
   syncSandboxUI(game);
@@ -159,6 +381,9 @@ function cycleDesignerSnap(game) {
   const curIdx = DESIGNER_SNAP_STEPS.indexOf(game.sandbox.snapStep || 0);
   const nextStep = DESIGNER_SNAP_STEPS[(curIdx + 1) % DESIGNER_SNAP_STEPS.length];
   game.sandbox.snapStep = nextStep;
+  if (nextStep > 0 && game.sandbox.deployMode !== 'OFF') {
+    resetDesignerAnchors(game);
+  }
   game.spawnPopup(
     LOGICAL_W * 0.5,
     190,
@@ -173,6 +398,9 @@ function toggleDesignerMirror(game) {
   if (!game.sandbox) return;
   game.sandbox.designerTouchedOpts = true;
   game.sandbox.mirrorX = !game.sandbox.mirrorX;
+  if (game.sandbox.mirrorX && game.sandbox.deployMode !== 'OFF') {
+    resetDesignerAnchors(game);
+  }
   game.spawnPopup(
     LOGICAL_W * 0.5,
     190,
@@ -210,7 +438,8 @@ function refreshCustomFormationDropdown(game) {
   for (const d of saved) {
     const opt = document.createElement('option');
     opt.value = `CUSTOM:${d.id}`;
-    opt.textContent = `${d.name} (${d.units.length})`;
+    const ev = evaluateFormationCost(d.units);
+    opt.textContent = `${d.name} (${d.units.length}U • ${ev.totalCost}C${ev.isOver ? '!' : ''})`;
     og.appendChild(opt);
   }
   selFmt.appendChild(og);
@@ -287,6 +516,10 @@ export function clearSandboxArena(game, keepCapsules = false) {
   game.midWaveSpawns = [];
   game.waveSpawnTimer = 0;
   game.sandboxDrag = null;
+  game.sandboxSelectBox = null;
+  if (game.sandbox && game.sandbox.selectedKeys instanceof Set) {
+    game.sandbox.selectedKeys.clear();
+  }
   if (game.centoidChains) game.centoidChains.clear();
   if (game.miraiLegions) game.miraiLegions.clear();
   if (!keepCapsules) {
@@ -445,11 +678,30 @@ export function handleSandboxCanvasDeploy(game, lx, ly) {
   }
   const sb = game.sandbox;
   if (sb.deployKind === 'ENEMY') {
+    const prevEv = evaluateFormationCost(captureArenaFormation(game).units);
     pushDesignerUndo(game);
     deployDesignerEnemy(game, sb.deployValue, lx, ly, {
       snapStep: sb.snapStep || 0,
       mirrorX: !!sb.mirrorX
     });
+    const nextEv = evaluateFormationCost(captureArenaFormation(game).units);
+    if (prevEv.totalCost <= DESIGNER_COST_BASELINE && nextEv.totalCost > DESIGNER_COST_BASELINE) {
+      game.spawnPopup(
+        LOGICAL_W * 0.5,
+        186,
+        `OVER BUDGET: ${nextEv.totalCost}/${DESIGNER_COST_BASELINE}!`,
+        COLORS.nullRed,
+        1.35
+      );
+    } else if (prevEv.masterCount < DESIGNER_MASTER_SOFT_WARN && nextEv.masterCount >= DESIGNER_MASTER_SOFT_WARN) {
+      game.spawnPopup(
+        LOGICAL_W * 0.5,
+        186,
+        `WARNING: ${nextEv.masterCount} MASTERS!`,
+        COLORS.amber,
+        1.25
+      );
+    }
     game.synth.playCapsuleSpawn();
     syncSandboxUI(game);
     return true;
@@ -477,43 +729,90 @@ function findMirrorDragTwin(game, primary) {
   if (!primary) return null;
   const isLeg = !!primary.miraiLegionId;
   const leg = isLeg && game.miraiLegions ? game.miraiLegions.get(primary.miraiLegionId) : null;
-  const px = leg ? leg.x : primary.x;
-  const py = leg ? leg.y : primary.y;
-  if (Math.abs(px - LOGICAL_W * 0.5) < 12) return null;
-  const mx = LOGICAL_W - px;
-  let best = null;
-  let bestD = Infinity;
 
   if (isLeg && leg) {
+    // 1) Exact explicit mirrorPairId link first
+    if (leg.mirrorPairId) {
+      for (const other of game.miraiLegions.values()) {
+        if (other && other.id !== leg.id && other.mirrorPairId === leg.mirrorPairId) {
+          return { kind: 'LEGION', legionId: other.id, startX: other.baseX ?? other.x, startY: other.baseY ?? other.y };
+        }
+      }
+    }
+    // 2) Spatial fallback using baseX/baseY (unaffected by live sway!)
+    const px = leg.baseX ?? leg.x;
+    const py = leg.baseY ?? leg.y;
+    if (Math.abs(px - LOGICAL_W * 0.5) < 6) return null;
+    const mx = LOGICAL_W - px;
+    let best = null;
+    let bestD = Infinity;
     for (const other of game.miraiLegions.values()) {
       if (!other || other.id === leg.id || other.archetype !== leg.archetype) continue;
-      const d = Math.hypot(other.x - mx, other.y - py);
-      if (d <= 22 && d < bestD) {
+      const ox = other.baseX ?? other.x;
+      const oy = other.baseY ?? other.y;
+      const d = Math.hypot(ox - mx, oy - py);
+      if (d <= 28 && d < bestD) {
         bestD = d;
-        best = { kind: 'LEGION', legionId: other.id, startX: other.x, startY: other.y };
+        best = { kind: 'LEGION', legionId: other.id, startX: ox, startY: oy };
       }
     }
     return best;
   }
 
   if (primary.isCentoid) {
+    // Normalize any clicked body segment to its chain's head!
+    const pHead = primary.isCentoidHead
+      ? primary
+      : (game.enemies.find(e => e.isCentoid && e.centoidChainId === primary.centoidChainId && e.isCentoidHead) || primary);
+    const pChain = game.centoidChains?.get(pHead.centoidChainId);
+    if (pChain && pChain.mirrorPairId && game.centoidChains) {
+      for (const ch of game.centoidChains.values()) {
+        if (ch && ch.chainId !== pHead.centoidChainId && ch.mirrorPairId === pChain.mirrorPairId) {
+          const mHead = game.enemies.find(e => e.isCentoid && e.centoidChainId === ch.chainId && e.isCentoidHead);
+          if (mHead) return { kind: 'CENTOID', chainId: ch.chainId, headRef: mHead, startX: mHead.x, startY: mHead.y };
+        }
+      }
+    }
+    const px = pHead.x;
+    const py = pHead.y;
+    if (Math.abs(px - LOGICAL_W * 0.5) < 6) return null;
+    const mx = LOGICAL_W - px;
+    let best = null;
+    let bestD = Infinity;
     for (const e of game.enemies) {
-      if (!e.isCentoid || !e.isCentoidHead || e.centoidChainId === primary.centoidChainId || e.type !== primary.type) continue;
+      if (!e.isCentoid || !e.isCentoidHead || e.centoidChainId === pHead.centoidChainId || e.type !== pHead.type) continue;
       const d = Math.hypot(e.x - mx, e.y - py);
-      if (d <= 26 && d < bestD) {
+      if (d <= 30 && d < bestD) {
         bestD = d;
-        best = { kind: 'CENTOID', chainId: e.centoidChainId, startX: e.x, startY: e.y };
+        best = { kind: 'CENTOID', chainId: e.centoidChainId, headRef: e, startX: e.x, startY: e.y };
       }
     }
     return best;
   }
 
+  // Standalone enemy: mirrorPairId first, then anchor homeX/homeY fallback!
+  if (primary.mirrorPairId) {
+    const linked = game.enemies.find(
+      e => e !== primary && !e.miraiLegionId && !e.isCentoid && e.mirrorPairId === primary.mirrorPairId
+    );
+    if (linked) {
+      return { kind: 'ENEMY', ref: linked, startX: linked.homeX ?? linked.x, startY: linked.homeY ?? linked.y };
+    }
+  }
+  const px = primary.homeX ?? primary.x;
+  const py = primary.homeY ?? primary.y;
+  if (Math.abs(px - LOGICAL_W * 0.5) < 6) return null;
+  const mx = LOGICAL_W - px;
+  let best = null;
+  let bestD = Infinity;
   for (const e of game.enemies) {
     if (e === primary || e.miraiLegionId || e.isCentoid || e.type !== primary.type) continue;
-    const d = Math.hypot(e.x - mx, e.y - py);
-    if (d <= 22 && d < bestD) {
+    const ex = e.homeX ?? e.x;
+    const ey = e.homeY ?? e.y;
+    const d = Math.hypot(ex - mx, ey - py);
+    if (d <= 28 && d < bestD) {
       bestD = d;
-      best = { kind: 'ENEMY', ref: e, startX: e.x, startY: e.y };
+      best = { kind: 'ENEMY', ref: e, startX: ex, startY: ey };
     }
   }
   return best;
@@ -569,29 +868,94 @@ function shiftCentoidChainBy(game, chainId, dx, dy) {
  * Respects Grid Snap & Mirror X symmetry when toggled on!
  */
 export function startSandboxDrag(game, pointerId, lx, ly) {
-  if (!game.sandboxMode || !game.sandbox || game.sandbox.deployMode !== 'DRAG') return false;
+  if (!game.sandboxMode || !game.sandbox) return false;
+  const mode = game.sandbox.deployMode;
+  if (mode !== 'DRAG' && mode !== 'SELECT') return false;
   const mirrorOn = !!game.sandbox.mirrorX;
+  const sel = pruneSandboxSelection(game);
 
-  // 1) Check Capsules first
-  for (let i = game.capsules.length - 1; i >= 0; i--) {
-    const cap = game.capsules[i];
-    if (Math.hypot(cap.x - lx, cap.y - ly) <= cap.hitRadius + 10) {
-      game.sandboxDrag = { pointerId, kind: 'CAPSULE', ref: cap, lastX: lx, lastY: ly };
+  const findHitEnemy = () => {
+    let bestEnemy = null;
+    let bestDist = Infinity;
+    for (const e of game.enemies) {
+      const d = Math.hypot(e.x - lx, e.y - ly);
+      if (d <= e.hitRadius + 12 && d < bestDist) {
+        bestDist = d;
+        bestEnemy = e;
+      }
+    }
+    return bestEnemy;
+  };
+
+  // SELECT MODE: tap to toggle units, drag selected unit to move group, or box-drag empty space!
+  // (When MIR:ON, dragging a one-sided selection mirrors its unselected twins symmetrically!)
+  if (mode === 'SELECT') {
+    const hit = findHitEnemy();
+    if (hit) {
+      const key = getSelectableKeyForEnemy(hit);
+      if (sel.has(key)) {
+        // Defer toggle vs group drag until pointer moves > 6px!
+        game.sandboxDrag = {
+          pointerId,
+          kind: 'SELECT_PENDING',
+          key,
+          twinKey: null,
+          anchorEnemy: hit,
+          startLx: lx,
+          startLy: ly,
+          lastX: lx,
+          lastY: ly
+        };
+        return true;
+      }
+      sel.add(key);
+      if (game.synth) game.synth.playCapsuleSpawn();
+      syncSandboxUI(game);
       return true;
+    }
+
+    // Empty canvas -> start marquee selection rectangle
+    game.sandboxSelectBox = { x0: lx, y0: ly, x1: lx, y1: ly };
+    game.sandboxDrag = {
+      pointerId,
+      kind: 'MARQUEE',
+      x0: lx,
+      y0: ly,
+      x1: lx,
+      y1: ly,
+      moved: false,
+      lastX: lx,
+      lastY: ly
+    };
+    return true;
+  }
+
+  // DRAG MODE:
+  // 1) Check Capsules first (unless dragging a selected all-units group above dodge zone)
+  const allKeys = getAllSelectableKeys(game);
+  const allSelected = sel.size > 0 && sel.size === allKeys.length;
+  if (!allSelected) {
+    for (let i = game.capsules.length - 1; i >= 0; i--) {
+      const cap = game.capsules[i];
+      if (Math.hypot(cap.x - lx, cap.y - ly) <= cap.hitRadius + 10) {
+        game.sandboxDrag = { pointerId, kind: 'CAPSULE', ref: cap, lastX: lx, lastY: ly };
+        return true;
+      }
     }
   }
 
   // 2) Check Enemies (closest hit within hitRadius + 12)
-  let bestEnemy = null;
-  let bestDist = Infinity;
-  for (const e of game.enemies) {
-    const d = Math.hypot(e.x - lx, e.y - ly);
-    if (d <= e.hitRadius + 12 && d < bestDist) {
-      bestDist = d;
-      bestEnemy = e;
-    }
-  }
+  const bestEnemy = findHitEnemy();
   if (bestEnemy) {
+    const hitKey = getSelectableKeyForEnemy(bestEnemy);
+    if (sel.size > 0 && sel.has(hitKey)) {
+      const grp = buildGroupDragState(game, pointerId, lx, ly, sel, bestEnemy);
+      if (grp) {
+        pushDesignerUndo(game);
+        game.sandboxDrag = grp;
+        return true;
+      }
+    }
     pushDesignerUndo(game);
     if (bestEnemy.miraiLegionId && game.miraiLegions?.has(bestEnemy.miraiLegionId)) {
       const leg = game.miraiLegions.get(bestEnemy.miraiLegionId);
@@ -602,8 +966,8 @@ export function startSandboxDrag(game, pointerId, lx, ly) {
         legionId: leg.id,
         startLx: lx,
         startLy: ly,
-        startEx: leg.x,
-        startEy: leg.y,
+        startEx: leg.baseX ?? leg.x,
+        startEy: leg.baseY ?? leg.y,
         lastX: lx,
         lastY: ly,
         mirrorTwin
@@ -634,14 +998,24 @@ export function startSandboxDrag(game, pointerId, lx, ly) {
         ref: bestEnemy,
         startLx: lx,
         startLy: ly,
-        startEx: bestEnemy.x,
-        startEy: bestEnemy.y,
+        startEx: bestEnemy.homeX ?? bestEnemy.x,
+        startEy: bestEnemy.homeY ?? bestEnemy.y,
         lastX: lx,
         lastY: ly,
         mirrorTwin
       };
     }
     return true;
+  }
+
+  // 2b) When a multi-selection (or ALL) is active, dragging empty canvas above dodge zone moves the whole selection!
+  if (sel.size > 0 && ly < PLAYER_MIN_Y) {
+    const grp = buildGroupDragState(game, pointerId, lx, ly, sel, null);
+    if (grp) {
+      pushDesignerUndo(game);
+      game.sandboxDrag = grp;
+      return true;
+    }
   }
 
   // 3) Check Player ship or lower dodge zone
@@ -655,13 +1029,79 @@ export function startSandboxDrag(game, pointerId, lx, ly) {
 }
 
 export function moveSandboxDrag(game, pointerId, lx, ly) {
-  const d = game.sandboxDrag;
+  let d = game.sandboxDrag;
   if (!d || d.pointerId !== pointerId) return false;
   const dx = lx - d.lastX;
   const dy = ly - d.lastY;
   d.lastX = lx;
   d.lastY = ly;
   const snapStep = (game.sandbox && game.sandbox.snapStep) || 0;
+
+  if (d.kind === 'MARQUEE') {
+    d.x1 = lx;
+    d.y1 = ly;
+    if (Math.hypot(lx - d.x0, ly - d.y0) > 6) d.moved = true;
+    game.sandboxSelectBox = { x0: d.x0, y0: d.y0, x1: lx, y1: ly };
+    return true;
+  }
+
+  if (d.kind === 'SELECT_PENDING') {
+    if (Math.hypot(lx - d.startLx, ly - d.startLy) <= 6) return true;
+    // Promote smoothly to group drag!
+    const sel = pruneSandboxSelection(game);
+    const grp = buildGroupDragState(game, pointerId, d.startLx, d.startLy, sel, d.anchorEnemy);
+    if (!grp) return true;
+    pushDesignerUndo(game);
+    game.sandboxDrag = grp;
+    d = grp;
+  }
+
+  if (d.kind === 'GROUP') {
+    let rawDx = lx - d.startLx;
+    let rawDy = ly - d.startLy;
+    if (snapStep > 0) {
+      const snappedAnchor = snapDesignerPoint(d.anchorStartX + rawDx, d.anchorStartY + rawDy, snapStep);
+      rawDx = snappedAnchor.x - d.anchorStartX;
+      rawDy = snappedAnchor.y - d.anchorStartY;
+    }
+    const cdx = clamp(rawDx, DESIGNER_MIN_X - d.minX, DESIGNER_MAX_X - d.maxX);
+    const cdy = clamp(rawDy, DESIGNER_MIN_Y - d.minY, DESIGNER_MAX_Y - d.maxY);
+    for (const it of d.items) {
+      const tx = Math.round(it.startX + cdx);
+      const ty = Math.round(it.startY + cdy);
+      if (it.kind === 'LEGION') {
+        moveMiraiLegionTo(game, it.legionId, tx, ty);
+      } else if (it.kind === 'CENTOID' && it.headRef) {
+        shiftCentoidChainBy(game, it.chainId, tx - it.headRef.x, ty - it.headRef.y);
+      } else if (it.kind === 'ENEMY' && it.ref) {
+        it.ref.x = tx;
+        it.ref.y = ty;
+        it.ref.homeX = tx;
+        it.ref.homeY = ty;
+      }
+    }
+    // Mirror unselected twins symmetrically when MIR:ON!
+    if (d.mirrorItems && d.mirrorItems.length > 0) {
+      for (const pair of d.mirrorItems) {
+        const tx = Math.round(pair.source.startX + cdx);
+        const ty = Math.round(pair.source.startY + cdy);
+        const mx = Math.round(clamp(LOGICAL_W - tx, DESIGNER_MIN_X, DESIGNER_MAX_X));
+        const tw = pair.twin;
+        if (tw.kind === 'LEGION') {
+          moveMiraiLegionTo(game, tw.legionId, mx, ty);
+        } else if (tw.kind === 'CENTOID') {
+          const mHead = game.enemies.find(e => e.isCentoid && e.centoidChainId === tw.chainId && e.isCentoidHead);
+          if (mHead) shiftCentoidChainBy(game, tw.chainId, mx - mHead.x, ty - mHead.y);
+        } else if (tw.kind === 'ENEMY' && tw.ref) {
+          tw.ref.x = mx;
+          tw.ref.y = ty;
+          tw.ref.homeX = mx;
+          tw.ref.homeY = ty;
+        }
+      }
+    }
+    return true;
+  }
 
   if (d.kind === 'CAPSULE' && d.ref) {
     const cap = d.ref;
@@ -745,12 +1185,48 @@ export function moveSandboxDrag(game, pointerId, lx, ly) {
 }
 
 export function endSandboxDrag(game, pointerId) {
-  if (game.sandboxDrag && game.sandboxDrag.pointerId === pointerId) {
-    game.sandboxDrag = null;
-    syncSandboxUI(game);
-    return true;
+  const d = game.sandboxDrag;
+  if (!d || d.pointerId !== pointerId) return false;
+
+  if (d.kind === 'SELECT_PENDING' && game.sandbox) {
+    const sel = pruneSandboxSelection(game);
+    sel.delete(d.key);
+    if (d.twinKey) sel.delete(d.twinKey);
+    if (game.synth) game.synth.playArmorPing();
+  } else if (d.kind === 'MARQUEE' && game.sandbox) {
+    const sel = pruneSandboxSelection(game);
+    if (!d.moved) {
+      sel.clear();
+    } else {
+      const xMin = Math.min(d.x0, d.x1);
+      const xMax = Math.max(d.x0, d.x1);
+      const yMin = Math.min(d.y0, d.y1);
+      const yMax = Math.max(d.y0, d.y1);
+      const inBox = (x, y) => x >= xMin && x <= xMax && y >= yMin && y <= yMax;
+      sel.clear();
+      if (game.miraiLegions) {
+        for (const leg of game.miraiLegions.values()) {
+          if (leg && !leg.isMetamorphLegion && inBox(leg.x, leg.y)) {
+            sel.add(`L:${leg.id}`);
+          }
+        }
+      }
+      for (const e of game.enemies) {
+        if (!e || e.miraiLegionId) continue;
+        if (e.isCentoid && !e.isCentoidHead) continue;
+        if (inBox(e.x, e.y)) {
+          sel.add(getSelectableKeyForEnemy(e));
+        }
+      }
+      if (sel.size > 0 && game.synth) game.synth.playCapsuleSpawn();
+    }
+    game.sandboxSelectBox = null;
   }
-  return false;
+
+  game.sandboxDrag = null;
+  game.sandboxSelectBox = null;
+  syncSandboxUI(game);
+  return true;
 }
 
 export function setSandboxDrawerOpen(game, open) {
@@ -766,7 +1242,9 @@ export function disarmSandboxDeploy(game) {
   game.sandbox.deployValue = null;
   game.sandbox.deployLabel = '';
   game.sandbox.designerActive = false;
+  if (game.sandbox.selectedKeys instanceof Set) game.sandbox.selectedKeys.clear();
   game.sandboxDrag = null;
+  game.sandboxSelectBox = null;
   syncSandboxUI(game);
 }
 
@@ -780,8 +1258,25 @@ export function syncSandboxPowerupTray(game) {
 
   const active = !!game.sandboxMode && game.state === 'PLAYING' && !!game.sandbox;
   const drawerOpen = active && !!game.sandbox.drawerOpen;
-  const hideForDesigner = active && !!game.sandbox.designerActive && game.sandbox.deployMode !== 'OFF';
-  corner.classList.toggle('hidden', !active || drawerOpen || hideForDesigner);
+  const hideForBar = active && game.sandbox.deployMode !== 'OFF';
+  corner.classList.toggle('hidden', !active || drawerOpen || hideForBar);
+
+  // Sync mirror bottom-left collapsible Sandbox stack
+  const leftCorner = document.getElementById('sandbox-left-corner');
+  const leftBody = document.getElementById('sbx-left-body');
+  const btnCollapseLeft = document.getElementById('sbx-btn-collapse-left');
+  if (leftCorner) {
+    leftCorner.classList.toggle('hidden', !active || drawerOpen || hideForBar);
+    if (active) {
+      const leftCollapsed = !!game.sandbox.leftCornerCollapsed;
+      leftCorner.classList.toggle('is-collapsed', leftCollapsed);
+      if (leftBody) leftBody.classList.toggle('hidden', leftCollapsed);
+      if (btnCollapseLeft) {
+        btnCollapseLeft.textContent = leftCollapsed ? 'SHOW ▲' : 'HIDE ▼';
+        btnCollapseLeft.classList.toggle('is-collapsed', leftCollapsed);
+      }
+    }
+  }
   if (!active) {
     tray.classList.add('hidden');
     return;
@@ -831,14 +1326,14 @@ export function syncSandboxPowerupTray(game) {
 }
 
 export function syncSandboxUI(game) {
-  const strip = document.getElementById('sandbox-strip');
+  const exitBtn = document.getElementById('sbx-btn-exit');
   const drawer = document.getElementById('sandbox-drawer');
   const deployBar = document.getElementById('sandbox-deploy-bar');
-  if (!strip || !drawer) return;
+  if (!drawer) return;
 
   const active = !!game.sandboxMode && (game.state === 'PLAYING' || game.state === 'PAUSED');
   document.body.classList.toggle('sandbox-active', active);
-  strip.classList.toggle('hidden', !active);
+  if (exitBtn) exitBtn.classList.toggle('hidden', !active);
   syncSandboxPowerupTray(game);
   if (!active || !game.sandbox) {
     drawer.classList.add('hidden');
@@ -847,6 +1342,8 @@ export function syncSandboxUI(game) {
   }
 
   const sb = game.sandbox;
+  const sel = pruneSandboxSelection(game);
+  const allCount = getAllSelectableKeys(game).length;
   drawer.classList.toggle('hidden', !sb.drawerOpen);
 
   // Sync ARENA | DESIGNER tabs inside Sandbox Drawer
@@ -856,25 +1353,40 @@ export function syncSandboxUI(game) {
   document.getElementById('sbx-panel-arena')?.classList.toggle('hidden', isDesTab);
   document.getElementById('sbx-panel-designer')?.classList.toggle('hidden', !isDesTab);
 
-  // Bottom Deploy / Drag / Erase / Stop Action Bar
+  // Bottom Deploy / Drag / Select / Erase / Stop Action Bar
   if (deployBar) {
     const showBar = sb.deployMode !== 'OFF' && !sb.drawerOpen;
     deployBar.classList.toggle('hidden', !showBar);
-    deployBar.classList.toggle('is-designer-wide', !!sb.designerActive);
 
     const tag = document.getElementById('sbx-deploy-entity-tag');
     if (tag) {
       if (sb.deployMode === 'ERASE') {
-        tag.textContent = 'ERASE UNITS';
+        tag.textContent = 'ERASE';
+      } else if (sb.deployMode === 'SELECT') {
+        tag.textContent = sel.size > 0 ? `SEL: ${sel.size}` : 'TAP / BOX SEL';
       } else if (sb.deployMode === 'DRAG') {
-        tag.textContent = sb.deployLabel ? `DRAG (${sb.deployLabel})` : 'DRAG ENTITIES';
+        tag.textContent = sel.size > 0 ? `DRAG (${sel.size})` : 'DRAG 1';
+      } else if (sb.deployKind === 'ENEMY' && sb.deployValue) {
+        const um = getDesignerUnitMeta(sb.deployValue);
+        tag.textContent = `${sb.deployLabel || 'DEPLOY'} [${um.cost}]`;
       } else {
         tag.textContent = sb.deployLabel || 'DEPLOY';
       }
     }
 
+    const depCostEl = document.getElementById('sbx-dep-cost');
+    if (depCostEl) {
+      const liveEv = evaluateFormationCost(captureArenaFormation(game).units);
+      depCostEl.textContent = `${liveEv.totalCost}/${liveEv.baseline}`;
+      depCostEl.className = `sbx-dep-cost is-${liveEv.tone}${liveEv.masterWarn && !liveEv.isOver ? ' is-master-warn' : ''}`;
+      depCostEl.title = liveEv.warning
+        ? `Cost ${liveEv.totalCost}/${liveEv.baseline} (${liveEv.unitCount} units, ${liveEv.masterCount} Masters) — ${liveEv.warning}`
+        : `Formation Cost: ${liveEv.totalCost}/${liveEv.baseline} (${liveEv.label}) • Official avg max: ${DESIGNER_COST_AVG_MAX}`;
+    }
+
     const btnDep = document.getElementById('sbx-mode-deploy');
     const btnDrg = document.getElementById('sbx-mode-drag');
+    const btnSel = document.getElementById('sbx-mode-select');
     const btnErs = document.getElementById('sbx-mode-erase');
     if (btnDep) {
       btnDep.disabled = !sb.deployKind;
@@ -883,8 +1395,19 @@ export function syncSandboxUI(game) {
     if (btnDrg) {
       btnDrg.classList.toggle('selected', sb.deployMode === 'DRAG');
     }
+    if (btnSel) {
+      btnSel.classList.toggle('selected', sb.deployMode === 'SELECT');
+    }
     if (btnErs) {
       btnErs.classList.toggle('selected', sb.deployMode === 'ERASE');
+    }
+
+    const btnDepAll = document.getElementById('sbx-dep-all');
+    if (btnDepAll) {
+      const isAll = allCount > 0 && sel.size === allCount;
+      btnDepAll.textContent = isAll ? `ALL(${sel.size})` : 'ALL';
+      btnDepAll.classList.toggle('is-on', isAll);
+      btnDepAll.disabled = allCount === 0;
     }
 
     const btnDepSnap = document.getElementById('sbx-dep-snap');
@@ -920,7 +1443,7 @@ export function syncSandboxUI(game) {
   const btnAi = document.getElementById('sbx-btn-ai');
   if (btnAi) {
     btnAi.textContent = game.sandboxIdle ? 'AI:IDLE' : 'AI:ATK';
-    btnAi.className = `sbx-pill ${game.sandboxIdle ? 'is-idle' : 'is-attack'}`;
+    btnAi.className = `sbx-corner-btn ${game.sandboxIdle ? 'is-idle' : 'is-attack'}`;
   }
 
   const btnAiDrawer = document.getElementById('sbx-drawer-ai');
@@ -931,8 +1454,8 @@ export function syncSandboxUI(game) {
 
   const btnAnim = document.getElementById('sbx-btn-anim');
   if (btnAnim) {
-    btnAnim.textContent = game.sandboxPauseAnim ? 'ANIM:PAUSED' : 'ANIM:ON';
-    btnAnim.className = `sbx-pill ${game.sandboxPauseAnim ? 'is-paused' : ''}`;
+    btnAnim.textContent = game.sandboxPauseAnim ? 'ANIM:OFF' : 'ANIM:ON';
+    btnAnim.className = `sbx-corner-btn ${game.sandboxPauseAnim ? 'is-paused' : ''}`;
   }
 
   const btnAnimDrawer = document.getElementById('sbx-drawer-anim');
@@ -956,7 +1479,7 @@ export function syncSandboxUI(game) {
   const btnDual = document.getElementById('sbx-btn-dual');
   if (btnDual) {
     btnDual.textContent = `DUAL:${game.player.dual ? 'ON' : 'OFF'}`;
-    btnDual.className = `sbx-pill ${game.player.dual ? 'is-on' : ''}`;
+    btnDual.className = `sbx-corner-btn ${game.player.dual ? 'is-on' : ''}`;
   }
 
   const btnDualDrawer = document.getElementById('sbx-drawer-dual');
@@ -1089,6 +1612,16 @@ export function syncSandboxUI(game) {
     const val = sb.hardTier ? 'HARD' : String(sb.tierSec);
     if (selTier.value !== val) selTier.value = val;
   }
+  const tierPreset = getFormationTierPreset(sb.formation);
+  const tierLabel = document.getElementById('sbx-tier-label');
+  if (tierLabel) {
+    tierLabel.textContent = 'SECTOR LEVEL';
+  }
+  const tierHint = document.getElementById('sbx-tier-hint');
+  if (tierHint) {
+    tierHint.textContent = tierPreset.hint;
+    tierHint.classList.toggle('is-fixed', !!tierPreset.fixedRoster);
+  }
   const selTrainSec = document.getElementById('sbx-sel-train-sec');
   if (selTrainSec && Number(selTrainSec.value) !== sb.trainingSec) {
     selTrainSec.value = String(sb.trainingSec);
@@ -1121,7 +1654,7 @@ function populateSandboxDom(game) {
     addGroup('MIRAI LEGION FORMATIONS [SEC 05+] (3)', MIRAI_FORMATIONS);
     addGroup('SENTRY FORMATIONS [SEC 06+] (3)', SENTRY_FORMATIONS);
     addGroup('PULSAR FORMATIONS [SEC 07+] (4)', PULSAR_FORMATIONS);
-    addGroup('CENTOPHAGE FORMATIONS [SEC 08+] (4)', CENTOPHAGE_FORMATIONS);
+    addGroup('CENTOPHAGE FORMATIONS [SEC 08+] (5)', CENTOPHAGE_FORMATIONS);
     addGroup('METAMORPH FORMATIONS [SEC 09+] (2)', METAMORPH_FORMATIONS);
     addGroup('MALWARE SYNDICATE [HARD / W4] (5)', MALWARE_SYNDICATE_FORMATIONS);
   }
@@ -1632,6 +2165,13 @@ export function bindSandboxEvents(game) {
     syncSandboxPowerupTray(game);
   });
 
+  document.getElementById('sbx-btn-collapse-left')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    if (!game.sandbox) return;
+    game.sandbox.leftCornerCollapsed = !game.sandbox.leftCornerCollapsed;
+    syncSandboxPowerupTray(game);
+  });
+
   document.getElementById('sbx-btn-ruler')?.addEventListener('click', (e) => {
     e.currentTarget.blur();
     game.sandboxShowRuler = !game.sandboxShowRuler;
@@ -1669,14 +2209,38 @@ export function bindSandboxEvents(game) {
   document.getElementById('sbx-pwr-all')?.addEventListener('click', (e) => {
     e.currentTarget.blur();
     game.synth.unlock();
-    for (const cap of SANDBOX_CAPSULES) {
+    // Fresh random selection of MAX_ACTIVE_POWERUPS (6) from all unlocked Sandbox capsules!
+    clearActivePowerup(game);
+    const pool = [...SANDBOX_CAPSULES];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = pool[i];
+      pool[i] = pool[j];
+      pool[j] = tmp;
+    }
+    const chosen = pool.slice(0, Math.min(MAX_ACTIVE_POWERUPS, pool.length));
+    for (const cap of chosen) {
       collectCapsule(game, { type: cap.id, x: game.player.x, y: game.player.y });
     }
+    game.spawnPopup(
+      game.player.x,
+      game.player.y - 34,
+      `RANDOM ${chosen.length} POWER-UPS!`,
+      COLORS.gold,
+      1.3
+    );
     syncSandboxPowerupTray(game);
   });
 
   document.getElementById('sbx-sel-formation')?.addEventListener('change', (e) => {
-    if (game.sandbox) game.sandbox.formation = e.target.value;
+    if (!game.sandbox) return;
+    game.sandbox.formation = e.target.value;
+    const preset = getFormationTierPreset(e.target.value);
+    if (preset.defaultSec !== null) {
+      game.sandbox.hardTier = !!preset.defaultHard;
+      game.sandbox.tierSec = preset.defaultSec;
+    }
+    syncSandboxUI(game);
   });
   document.getElementById('sbx-sel-entry')?.addEventListener('change', (e) => {
     if (game.sandbox) game.sandbox.entry = e.target.value;
@@ -1793,16 +2357,27 @@ export function bindSandboxEvents(game) {
     syncSandboxUI(game);
   });
 
-  // Populate Designer Unit Palette (separate chips from Arena tab, opens straight into Designer canvas Deploy mode)
+  // Populate Designer Unit Palette (separate chips from Arena tab, includes tier cost pill on each unit!)
   const desGrid = document.getElementById('sbx-des-enemy-grid');
   if (desGrid && desGrid.childElementCount === 0) {
     for (const en of SANDBOX_ENEMIES) {
+      const meta = getDesignerUnitMeta(en.id);
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `sbx-chip sbx-deploy-chip ${en.cls}`;
+      btn.className = `sbx-chip sbx-deploy-chip sbx-des-chip ${en.cls}`;
       btn.dataset.kind = 'ENEMY';
       btn.dataset.value = en.id;
-      btn.textContent = en.label;
+      btn.title = `${en.label} • ${meta.tierName} Tier • Cost ${meta.cost}`;
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'sbx-des-chip-name';
+      nameSpan.textContent = en.label;
+
+      const costSpan = document.createElement('span');
+      costSpan.className = `sbx-cost-pill is-t${meta.tier}`;
+      costSpan.textContent = String(meta.cost);
+
+      btn.append(nameSpan, costSpan);
       btn.addEventListener('click', () => {
         if (!game.sandbox) return;
         ensureDesignerDefaults(game);
@@ -1814,7 +2389,8 @@ export function bindSandboxEvents(game) {
         game.sandbox.deployLabel = en.label;
         game.sandbox.deployMode = 'DEPLOY';
         game.sandbox.drawerOpen = false;
-        game.spawnPopup(LOGICAL_W * 0.5, 190, `PLACE: ${en.label}`, COLORS.emerald, 1.05);
+        resetDesignerAnchors(game);
+        game.spawnPopup(LOGICAL_W * 0.5, 190, `PLACE: ${en.label} (COST ${meta.cost})`, COLORS.emerald, 1.05);
         syncSandboxUI(game);
       });
       desGrid.appendChild(btn);
@@ -1837,6 +2413,7 @@ export function bindSandboxEvents(game) {
       game.sandbox.deployMode = 'DEPLOY';
     }
     game.sandbox.drawerOpen = false;
+    resetDesignerAnchors(game);
     game.spawnPopup(LOGICAL_W * 0.5, 190, 'DESIGNER MODE ACTIVE', COLORS.emerald, 1.15);
     syncSandboxUI(game);
   });
@@ -1844,6 +2421,7 @@ export function bindSandboxEvents(game) {
   document.getElementById('sbx-des-test-live')?.addEventListener('click', (e) => {
     e.currentTarget.blur();
     if (!game.sandbox) return;
+    game.formationClock = 0;
     game.sandboxIdle = false;
     game.sandboxPauseAnim = false;
     game.sandbox.designerActive = false;
@@ -1889,6 +2467,7 @@ export function bindSandboxEvents(game) {
     const step = game.sandbox.snapStep > 0 ? game.sandbox.snapStep : 20;
     pushDesignerUndo(game);
     const n = snapAllArenaEntities(game, step);
+    resetDesignerAnchors(game);
     game.spawnPopup(LOGICAL_W * 0.5, 190, `SNAPPED ${n} UNITS (${step}PX)`, COLORS.cyan, 1.1);
     syncSandboxUI(game);
   });
@@ -1911,6 +2490,7 @@ export function bindSandboxEvents(game) {
     game.sandbox.deployMode = 'DRAG';
     game.sandbox.drawerOpen = false;
     game.sandboxDrag = null;
+    resetDesignerAnchors(game);
     syncSandboxUI(game);
   });
 
@@ -1920,6 +2500,7 @@ export function bindSandboxEvents(game) {
     game.sandbox.deployMode = 'ERASE';
     game.sandbox.drawerOpen = false;
     game.sandboxDrag = null;
+    resetDesignerAnchors(game);
     game.spawnPopup(LOGICAL_W * 0.5, 195, 'ERASE MODE: TAP ANY ENEMY', COLORS.nullRed, 1.05);
     syncSandboxUI(game);
   };
@@ -1933,6 +2514,64 @@ export function bindSandboxEvents(game) {
     enterEraseMode(e);
   });
   document.getElementById('sbx-mode-erase')?.addEventListener('click', enterEraseMode);
+
+  // Quick TOOLS button inside contextual bottom Deploy/Designer bar
+  document.getElementById('sbx-dep-tools')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    if (!game.sandbox) return;
+    game.sandbox.drawerOpen = true;
+    syncSandboxUI(game);
+  });
+
+  // SELECT SOME (tap or marquee box-select units, drag any selected unit to move group!)
+  const enterSelectMode = (e) => {
+    if (e && e.currentTarget) e.currentTarget.blur();
+    if (!game.sandbox) return;
+    game.sandbox.deployMode = 'SELECT';
+    game.sandbox.drawerOpen = false;
+    game.sandboxDrag = null;
+    game.sandboxSelectBox = null;
+    resetDesignerAnchors(game);
+    game.spawnPopup(LOGICAL_W * 0.5, 195, 'TAP OR BOX-DRAG TO SELECT', COLORS.cyan, 1.05);
+    syncSandboxUI(game);
+  };
+  document.getElementById('sbx-mode-select')?.addEventListener('click', enterSelectMode);
+  document.getElementById('sbx-des-select')?.addEventListener('click', (e) => {
+    if (game.sandbox) {
+      ensureDesignerDefaults(game);
+      game.sandboxIdle = true;
+      game.sandboxPauseAnim = true;
+      game.sandbox.designerActive = true;
+    }
+    enterSelectMode(e);
+  });
+
+  // ALL / DRAG ALL toggle
+  document.getElementById('sbx-dep-all')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    toggleSelectAllUnits(game);
+  });
+  document.getElementById('sbx-des-drag-all')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    if (!game.sandbox) return;
+    ensureDesignerDefaults(game);
+    const all = getAllSelectableKeys(game);
+    if (all.length === 0) {
+      game.spawnPopup(LOGICAL_W * 0.5, 195, 'NO UNITS ON ARENA', COLORS.amber, 1.0);
+      return;
+    }
+    const sel = pruneSandboxSelection(game);
+    sel.clear();
+    for (const k of all) sel.add(k);
+    game.sandboxIdle = true;
+    game.sandboxPauseAnim = true;
+    game.sandbox.designerActive = true;
+    game.sandbox.deployMode = 'DRAG';
+    game.sandbox.drawerOpen = false;
+    resetDesignerAnchors(game);
+    game.spawnPopup(LOGICAL_W * 0.5, 195, `ALL ${all.length} SELECTED — DRAG ANYWHERE`, COLORS.gold, 1.15);
+    syncSandboxUI(game);
+  });
 
   // Save Custom Formation (Max 10 slots)
   const nameInput = document.getElementById('sbx-des-name');
@@ -2033,6 +2672,7 @@ export function bindSandboxEvents(game) {
     game.sandboxIdle = true;
     game.sandboxPauseAnim = true;
     deployCustomFormation(game, res.design, true);
+    resetDesignerAnchors(game);
     game.sandbox.designerName = res.design.name;
     if (nameInput) nameInput.value = res.design.name;
     setDesignerStatus('sbx-des-io-status', `IMPORTED "${res.design.name}" (${res.design.units.length} UNITS)!`, false);
@@ -2047,9 +2687,57 @@ function syncDesignerDrawerUI(game) {
   if (!sb) return;
 
   const liveCaptured = captureArenaFormation(game);
+  const liveEv = evaluateFormationCost(liveCaptured.units);
   const unitCountEl = document.getElementById('sbx-des-unit-count');
   if (unitCountEl) {
     unitCountEl.textContent = `${liveCaptured.units.length} UNIT${liveCaptured.units.length === 1 ? '' : 'S'} ON ARENA`;
+  }
+
+  const costPanel = document.getElementById('sbx-des-cost-panel');
+  const costVal = document.getElementById('sbx-des-cost-val');
+  const costBadge = document.getElementById('sbx-des-cost-badge');
+  const costFill = document.getElementById('sbx-des-cost-fill');
+  const costAvgTick = document.getElementById('sbx-des-cost-avg-tick');
+  const costTiers = document.getElementById('sbx-des-cost-tiers');
+  const costWarn = document.getElementById('sbx-des-cost-warn');
+  if (costPanel) {
+    costPanel.className = `sbx-des-cost-panel is-${liveEv.tone}${liveEv.masterWarn && !liveEv.isOver ? ' is-master-warn' : ''}`;
+  }
+  if (costVal) {
+    costVal.textContent = `${liveEv.totalCost} / ${liveEv.baseline}`;
+  }
+  if (costBadge) {
+    costBadge.textContent = liveEv.label;
+    costBadge.className = `sbx-des-cost-badge is-${liveEv.tone}`;
+  }
+  if (costFill) {
+    const pct = clamp((liveEv.totalCost / Math.max(1, liveEv.baseline)) * 100, 0, 100);
+    costFill.style.width = `${pct.toFixed(1)}%`;
+  }
+  if (costAvgTick) {
+    const avgPct = clamp((DESIGNER_COST_AVG_MAX / Math.max(1, liveEv.baseline)) * 100, 0, 100);
+    costAvgTick.style.left = `${avgPct.toFixed(1)}%`;
+  }
+  if (costTiers) {
+    const tc = liveEv.tierCounts;
+    const tp = liveEv.tierCosts;
+    costTiers.innerHTML =
+      `<span class="is-t1">N:${tc[1]}${tc[1] ? `(${tp[1]})` : ''}</span>` +
+      `<span class="sbx-tier-sep">&bull;</span>` +
+      `<span class="is-t2">A:${tc[2]}${tc[2] ? `(${tp[2]})` : ''}</span>` +
+      `<span class="sbx-tier-sep">&bull;</span>` +
+      `<span class="is-t3">E:${tc[3]}${tc[3] ? `(${tp[3]})` : ''}</span>` +
+      `<span class="sbx-tier-sep">&bull;</span>` +
+      `<span class="is-t4">M:${tc[4]}${tc[4] ? `(${tp[4]})` : ''}</span>`;
+  }
+  if (costWarn) {
+    if (liveEv.warning) {
+      costWarn.textContent = liveEv.warning;
+      costWarn.classList.toggle('is-amber', !liveEv.isOver && liveEv.masterWarn);
+      costWarn.classList.remove('hidden');
+    } else {
+      costWarn.classList.add('hidden');
+    }
   }
 
   const btnSnap = document.getElementById('sbx-des-snap');
@@ -2103,8 +2791,9 @@ function syncDesignerDrawerUI(game) {
     const nm = document.createElement('span');
     nm.className = 'sbx-des-slot-name';
     nm.textContent = item.name;
+    const slotEv = evaluateFormationCost(item.units);
     const meta = document.createElement('span');
-    meta.className = 'sbx-des-slot-meta';
+    meta.className = `sbx-des-slot-meta${slotEv.isOver ? ' is-over' : (slotEv.masterWarn ? ' is-warn' : '')}`;
     meta.textContent = summarizeFormationUnits(item.units);
     head.append(nm, meta);
 
@@ -2121,6 +2810,7 @@ function syncDesignerDrawerUI(game) {
       game.sandboxIdle = true;
       game.sandboxPauseAnim = true;
       deployCustomFormation(game, item, true);
+      resetDesignerAnchors(game);
       sb.designerName = item.name;
       sb.designerActive = true;
       sb.deployMode = 'DRAG';

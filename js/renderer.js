@@ -1963,7 +1963,7 @@ export function renderFrame(game) {
   ) {
     ctx.save();
     const hasPlasmaPill = !!(game.plasmaRingState && game.plasmaRingState.borderActive);
-    const pillY = hasPlasmaPill ? (game.sandboxMode ? 55 : 29) : (game.sandboxMode ? 36 : 10);
+    const pillY = hasPlasmaPill ? 29 : 10;
     const pillW = 178;
     const pillX = Math.round(LOGICAL_W * 0.5 - pillW * 0.5);
     const left = Math.max(0, game.challengeSerpentTimer || 0);
@@ -2009,43 +2009,62 @@ export function renderFrame(game) {
     drawShipLightningRuler(ctx, game);
   }
 
-  // Sandbox Active Mode Hint Banner (crisp 32-bit double-bezel arcade box)
+  // Formation Designer Multi-Selection Brackets & Marquee Box (top hint banner removed for clean canvas!)
   if (game.sandboxMode && game.sandbox && game.sandbox.deployMode !== 'OFF' && !game.sandbox.drawerOpen) {
-    ctx.save();
-    const isDrag = game.sandbox.deployMode === 'DRAG';
-    const isErase = game.sandbox.deployMode === 'ERASE';
-    const isCap = game.sandbox.deployKind === 'CAPSULE';
-    const col = isErase ? COLORS.nullRed : (isDrag ? COLORS.emerald : (isCap ? COLORS.gold : COLORS.cyan));
-    const tags = [];
-    if ((game.sandbox.snapStep || 0) > 0) tags.push(`SNAP ${game.sandbox.snapStep}`);
-    if (game.sandbox.mirrorX) tags.push('MIRROR');
-    const suffix = tags.length > 0 ? ` [${tags.join(' • ')}]` : '';
-    const msg = isErase
-      ? `ERASE MODE: TAP ANY ENEMY TO REMOVE${suffix}`
-      : (isDrag
-        ? `DRAG MODE: MOVE UNITS${suffix || ' (ANY ENEMY / SHIP)'}`
-        : `TAP TO PLACE: ${game.sandbox.deployLabel}${suffix}`);
-    const bx = 34;
-    const by = 42;
-    const bw = LOGICAL_W - 68;
-    const bh = 22;
-    // Pixel-curved arcade box: 2px stepped cutout corners + subtle under-shadow
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
-    ctx.fillRect(bx + 2, by + 3, bw - 4, bh);
-    ctx.fillStyle = 'rgba(2, 12, 24, 0.94)';
-    ctx.fillRect(bx + 2, by + 2, bw - 4, bh - 4);
-    ctx.fillStyle = col;
-    ctx.fillRect(bx + 2, by, bw - 4, 2);
-    ctx.fillRect(bx + 2, by + bh - 2, bw - 4, 2);
-    ctx.fillRect(bx, by + 2, 2, bh - 4);
-    ctx.fillRect(bx + bw - 2, by + 2, 2, bh - 4);
-    ctx.textAlign = 'center';
-    ctx.font = `400 8.5px ${FONT_ARCADE_UI}`;
-    ctx.fillStyle = col;
-    ctx.shadowColor = col;
-    ctx.shadowBlur = 5;
-    ctx.fillText(msg, LOGICAL_W * 0.5, by + 14);
-    ctx.restore();
+    const sel = game.sandbox.selectedKeys;
+    if (sel instanceof Set && sel.size > 0) {
+      ctx.save();
+      const pulse = 1 + Math.sin(game.clock * 7) * 1.5;
+      const drawSelBracket = (cx, cy, r, col) => {
+        const half = Math.round(r + 5 + pulse);
+        const arm = Math.max(5, Math.round(half * 0.38));
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.8;
+        ctx.shadowColor = col;
+        ctx.shadowBlur = 7;
+        ctx.beginPath();
+        ctx.moveTo(cx - half, cy - half + arm); ctx.lineTo(cx - half, cy - half); ctx.lineTo(cx - half + arm, cy - half);
+        ctx.moveTo(cx + half - arm, cy - half); ctx.lineTo(cx + half, cy - half); ctx.lineTo(cx + half, cy - half + arm);
+        ctx.moveTo(cx - half, cy + half - arm); ctx.lineTo(cx - half, cy + half); ctx.lineTo(cx - half + arm, cy + half);
+        ctx.moveTo(cx + half - arm, cy + half); ctx.lineTo(cx + half, cy + half); ctx.lineTo(cx + half, cy + half - arm);
+        ctx.stroke();
+      };
+      if (game.miraiLegions) {
+        for (const leg of game.miraiLegions.values()) {
+          if (leg && sel.has(`L:${leg.id}`)) {
+            drawSelBracket(leg.x, leg.y, 32, COLORS.gold);
+          }
+        }
+      }
+      for (const e of game.enemies) {
+        if (!e || e.miraiLegionId) continue;
+        if (e.isCentoid) {
+          if (e.isCentoidHead && sel.has(`C:${e.centoidChainId}`)) {
+            drawSelBracket(e.x, e.y, e.hitRadius + 2, COLORS.gold);
+          }
+        } else if (sel.has(`E:${e.id}`)) {
+          drawSelBracket(e.x, e.y, e.hitRadius, COLORS.gold);
+        }
+      }
+      ctx.restore();
+    }
+
+    const box = game.sandboxSelectBox;
+    if (box && Math.hypot(box.x1 - box.x0, box.y1 - box.y0) > 6) {
+      const bx = Math.min(box.x0, box.x1);
+      const by = Math.min(box.y0, box.y1);
+      const bw = Math.abs(box.x1 - box.x0);
+      const bh = Math.abs(box.y1 - box.y0);
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 246, 255, 0.14)';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = COLORS.cyan;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 3]);
+      ctx.strokeRect(bx, by, bw, bh);
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
   }
 
   // Sector / Challenge / Extra Round / Reward Banner (32-bit Sega Saturn double-rail arcade marquee!)

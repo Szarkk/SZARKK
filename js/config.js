@@ -199,7 +199,7 @@ export const UNIT_META = {
   MASTER_FLUX_ENFORCER: { tier: 4, cost: 6, minSec: MASTER_START_SECTOR },
   MASTER_NULL_ENFORCER: { tier: 4, cost: 6, minSec: MASTER_START_SECTOR },
   CENTOPHAGE:           { tier: 4, cost: 6, minSec: CENTOPHAGE_START_SECTOR },
-  MIRAI_LEGION:         { tier: 4, cost: 6, minSec: MIRAI_LEGION_START_SECTOR, noFullFormSwap: true },
+  MIRAI_LEGION:         { tier: 4, cost: 6, minSec: MIRAI_LEGION_START_SECTOR },
   METAMORPH:            { tier: 4, cost: 6, minSec: METAMORPH_START_SECTOR }
 };
 
@@ -430,6 +430,11 @@ export const SATURN_PALETTE = {
 };
 
 export const CUSTOM_FORMATION_MAX_SAVES = 10;
+// Formation Designer Cost Baseline:
+// Official 34 built-in full formations (max sector / Hard H03+) span 32–50 cost, avg max 40.68 -> rounded up to nearest 10 = 50!
+export const DESIGNER_COST_BASELINE = 50;
+export const DESIGNER_COST_AVG_MAX = 40.7;
+export const DESIGNER_MASTER_SOFT_WARN = 4; // Official waves cap at 2–3 Masters (4 only on max-roll Centophage Hive Ambush)
 
 export const STORAGE_KEYS = {
   hi: 'szarkk_hi',

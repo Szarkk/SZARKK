@@ -159,8 +159,10 @@ export const CENTOPHAGE_FORMATIONS = [
   'CENTOPHAGE_FEEDING_GROUNDS',
   'CENTOPHAGE_HIVE_AMBUSH',
   'CENTOPHAGE_APEX_GAUNTLET',
-  'CENTOPHAGE_PARASITE_NEXUS'
+  'CENTOPHAGE_PARASITE_NEXUS',
+  'PHAGE_OVERFLOW'
 ];
+const CENTOPHAGE_BUILDUP_FORMATIONS = CENTOPHAGE_FORMATIONS.filter(f => f !== 'PHAGE_OVERFLOW');
 export const METAMORPH_FORMATIONS = [
   'METAMORPH_PRISM_CROWN',
   'METAMORPH_SNIPER_CITADEL'
@@ -370,7 +372,9 @@ function getSectorDebutFormations(effSec, isFullWave = false) {
   if (effSec === MIRAI_LEGION_START_SECTOR) return MIRAI_FORMATIONS;      // Sec 05: Mirai Legion
   if (effSec === SENTRY_START_SECTOR) return SENTRY_FORMATIONS;           // Sec 06: Sentries + Master Enforcers
   if (effSec === PULSAR_START_SECTOR) return PULSAR_FORMATIONS;           // Sec 07: Pulsars (+ Super Centoid on W4)
-  if (effSec === CENTOPHAGE_START_SECTOR) return CENTOPHAGE_FORMATIONS;   // Sec 08: Centophages
+  if (effSec === CENTOPHAGE_START_SECTOR) {
+    return isFullWave ? CENTOPHAGE_FORMATIONS : CENTOPHAGE_BUILDUP_FORMATIONS; // Sec 08: Phage Overflow on Wave 4 only!
+  }
   if (effSec === METAMORPH_START_SECTOR) {
     return isFullWave
       ? [...METAMORPH_FORMATIONS, 'SYNDICATE_APEX_CITADEL', 'SYNDICATE_AEGIS_BASTION', 'SYNDICATE_VANGUARD_TRAP']
@@ -395,7 +399,9 @@ export function prepareStandardWave(game, waveNum) {
   if (secForUnlocks >= MIRAI_LEGION_START_SECTOR) pool.push(...MIRAI_FORMATIONS);
   if (secForUnlocks >= SENTRY_START_SECTOR) pool.push(...SENTRY_FORMATIONS);
   if (secForUnlocks >= PULSAR_START_SECTOR) pool.push(...PULSAR_FORMATIONS);
-  if (secForUnlocks >= CENTOPHAGE_START_SECTOR) pool.push(...CENTOPHAGE_FORMATIONS);
+  if (secForUnlocks >= CENTOPHAGE_START_SECTOR) {
+    pool.push(...((game.hardMode || fullFormation) ? CENTOPHAGE_FORMATIONS : CENTOPHAGE_BUILDUP_FORMATIONS));
+  }
   if (secForUnlocks >= METAMORPH_START_SECTOR) pool.push(...METAMORPH_FORMATIONS);
   if (game.hardMode || (fullFormation && secForUnlocks >= METAMORPH_START_SECTOR)) {
     pool.push(...MALWARE_SYNDICATE_FORMATIONS);
@@ -1154,6 +1160,7 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
   const miraiSpawns = [];
   const style = opts.forcedStyle || game.formationStyle || 'PHALANX';
   const isSyndicateForm = MALWARE_SYNDICATE_FORMATIONS.includes(style);
+  const isExactCustomForm = isSyndicateForm || style === 'PHAGE_OVERFLOW';
   const entryPattern = opts.forcedEntry || pickDifferent(ENTRY_PATTERNS, game.lastEntryPattern);
   game.lastEntryPattern = entryPattern;
   const fullFormation = !!game.hardMode || waveNum >= STANDARD_WAVES_PER_SECTOR || !!opts.fullFormation;
@@ -1786,6 +1793,27 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
       [[66, 294], [414, 294], [198, 84], [282, 84], [198, 290], [282, 290]].forEach(([x, y], idx) => {
         slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 3, squad: 4 + (idx % 2) });
       });
+    } else if (style === 'PHAGE_OVERFLOW') {
+      // PHAGE OVERFLOW [W4 SEC 08+ / HARD] — 2x2 inward-facing cage of 4 Centophages feasting on 17 fodder units (exact 50/50 cost!)
+      centoidSpawns.push(
+        { type: 'CENTOPHAGE', startX: opts.instant ? 160 : 34, startY: 80, dirX: 1, delay: 0.40 },
+        { type: 'CENTOPHAGE', startX: opts.instant ? 320 : LOGICAL_W - 34, startY: 80, dirX: -1, delay: 0.55 },
+        { type: 'CENTOPHAGE', startX: opts.instant ? 160 : 34, startY: 240, dirX: 1, delay: 0.90 },
+        { type: 'CENTOPHAGE', startX: opts.instant ? 320 : LOGICAL_W - 34, startY: 240, dirX: -1, delay: 1.05 }
+      );
+      slots.push({ type: 'V1_ENFORCER', homeX: 240, homeY: 80, rowIdx: 0, squad: 0 });
+      [[200, 120], [280, 120], [129, 132], [351, 132], [166, 138], [314, 138]].forEach(([x, y]) => {
+        slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 1, squad: x < 240 ? 0 : 1 });
+      });
+      slots.push(
+        { type: 'PULSAR', homeX: 80, homeY: 140, rowIdx: 1, squad: 2 },
+        { type: 'PULSAR', homeX: 400, homeY: 140, rowIdx: 1, squad: 3 },
+        { type: 'SENTRY', homeX: 144, homeY: 176, rowIdx: 2, squad: 2 },
+        { type: 'SENTRY', homeX: 336, homeY: 176, rowIdx: 2, squad: 3 }
+      );
+      [[64, 336], [96, 336], [128, 336], [352, 336], [384, 336], [416, 336]].forEach(([x, y]) => {
+        slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 3, squad: x < 240 ? 4 : 5 });
+      });
     } else {
       // CENTOPHAGE_PARASITE_NEXUS — TRIPLE VERTICAL RIBCAGE COLUMNS + TWIN OPEN ALLEYS!
       const top3 = top.types.slice(0, 3);
@@ -1855,24 +1883,12 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
   }
 
   // Cost-Based Enemy Swap System (5% per mob per wave, strictly +-1 tier!)
-  // Choreographed Malware Syndicate full formations preserve their exact unit composition and coordinates.
-  if (!opts.skipSwaps && !isSyndicateForm) {
+  // Choreographed custom full formations (Malware Syndicate & Phage Overflow) preserve exact unit composition & coordinates.
+  if (!opts.skipSwaps && !isExactCustomForm) {
     slots = applyCostBasedSwaps(slots, sec, !!game.hardMode, waveNum);
   }
 
-  // Vanguard Positioning for swapped-in SENTRY units:
-  // Sentries are strictly swap-ins (never forced every wave!), and whenever one swaps onto the back row,
-  // shift it to the front/middle line so its curved ByteShield guards the Nexus fleet cleanly.
-  if (!isSyndicateForm) {
-    for (const s of slots) {
-      if (s.type === 'SENTRY' && (s.rowIdx === 0 || s.homeY < 168)) {
-        s.rowIdx = 2;
-        s.homeY = clamp(s.homeY + 116, 198, 268);
-      }
-    }
-  }
-
-  // Extract any Centoid / Super Centoid / Centophage created by cost swaps into centoidSpawns
+  // Extract any Centoid / Super Centoid / Centophage or Mirai Legion created by cost swaps
   const regularSlots = [];
   for (const s of slots) {
     if (s.type === 'CENTOID' || s.type === 'ALPHA_CENTOID' || s.type === 'CENTOPHAGE') {
@@ -1883,8 +1899,105 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
         dirX: s.homeX < LOGICAL_W * 0.5 ? 1 : -1,
         delay: 0.65 + centoidSpawns.length * 0.55
       });
+    } else if (s.type === 'MIRAI_LEGION' || s.type === 'MIRAI_LEGION_OFFENSE' || s.type === 'MIRAI_LEGION_DEFENSE') {
+      const arch = s.type === 'MIRAI_LEGION_DEFENSE'
+        ? 'DEFENSE'
+        : (s.type === 'MIRAI_LEGION_OFFENSE' ? 'OFFENSE' : (Math.random() < 0.5 ? 'OFFENSE' : 'DEFENSE'));
+      const baseHomeX = clamp(s.homeX, 108, LOGICAL_W - 108);
+      const baseHomeY = clamp(s.homeY + 64, 148, 212);
+      // Avoid stacking a swapped-in Mirai Legion directly on top of an existing Legion
+      let legX = baseHomeX;
+      let legY = baseHomeY;
+      if (miraiSpawns.some(ms => Math.hypot(ms.homeX - legX, ms.homeY - legY) < 96)) {
+        const candidates = [
+          [118, 168], [362, 168], [240, 152], [126, 232], [354, 232], [240, 216]
+        ];
+        let bestSpot = [legX, legY];
+        let bestClear = -1;
+        for (const [cx, cy] of candidates) {
+          const clear = Math.min(...miraiSpawns.map(ms => Math.hypot(ms.homeX - cx, ms.homeY - cy)));
+          if (clear > bestClear) {
+            bestClear = clear;
+            bestSpot = [cx, cy];
+          }
+        }
+        [legX, legY] = bestSpot;
+      }
+      miraiSpawns.push({
+        type: arch === 'DEFENSE' ? 'MIRAI_LEGION_DEFENSE' : 'MIRAI_LEGION_OFFENSE',
+        arch,
+        homeX: legX,
+        homeY: legY,
+        delay: 0.55 + miraiSpawns.length * 0.45,
+        tightSway: true
+      });
     } else {
       regularSlots.push(s);
+    }
+  }
+
+  // Vanguard Positioning for swapped-in SENTRY units:
+  // When a Sentry swaps onto the back row, move it down into an open front/middle guard spot
+  // without overlapping existing ships, other Sentry ByteShields (74px wide), or Mirai Legion cores.
+  if (!isExactCustomForm) {
+    const isSentrySpotClear = (self, cx, cy) => {
+      for (const o of regularSlots) {
+        if (o === self) continue;
+        const needX = o.type === 'SENTRY' ? 74 : 46;
+        const needY = o.type === 'SENTRY' ? 42 : 34;
+        if (Math.abs(o.homeX - cx) < needX && Math.abs(o.homeY - cy) < needY) return false;
+      }
+      for (const ms of miraiSpawns) {
+        if (Math.hypot(ms.homeX - cx, ms.homeY - cy) < 62) return false;
+      }
+      return true;
+    };
+    const minSentryClearance = (self, cx, cy) => {
+      let best = Infinity;
+      for (const o of regularSlots) {
+        if (o === self) continue;
+        const d = Math.hypot((o.homeX - cx) * (o.type === 'SENTRY' ? 0.65 : 1), o.homeY - cy);
+        if (d < best) best = d;
+      }
+      for (const ms of miraiSpawns) {
+        const d = Math.hypot(ms.homeX - cx, ms.homeY - cy) - 18;
+        if (d < best) best = d;
+      }
+      return best;
+    };
+    const xOffsets = [0, -28, 28, -56, 56, -84, 84, -112, 112, -140, 140];
+    for (const s of regularSlots) {
+      if (s.type === 'SENTRY' && (s.rowIdx === 0 || s.homeY < 168)) {
+        const origX = clamp(s.homeX, 54, LOGICAL_W - 54);
+        const prefY = clamp(s.homeY + 116, 198, 268);
+        const yBands = [prefY, 224, 256, 290, 314, 332];
+        let bestClear = null;
+        let bestClearScore = Infinity;
+        let bestFallback = { x: origX, y: 314 };
+        let bestFallbackDist = -Infinity;
+        for (const cy of yBands) {
+          for (const ox of xOffsets) {
+            const cx = clamp(origX + ox, 54, LOGICAL_W - 54);
+            if (isSentrySpotClear(s, cx, cy)) {
+              const score = Math.abs(cx - origX) + Math.abs(cy - prefY) * 0.85;
+              if (score < bestClearScore) {
+                bestClearScore = score;
+                bestClear = { x: cx, y: cy };
+              }
+            } else if (!bestClear) {
+              const clr = minSentryClearance(s, cx, cy);
+              if (clr > bestFallbackDist) {
+                bestFallbackDist = clr;
+                bestFallback = { x: cx, y: cy };
+              }
+            }
+          }
+        }
+        const chosen = bestClear || bestFallback;
+        s.homeX = chosen.x;
+        s.homeY = chosen.y;
+        s.rowIdx = chosen.y >= 280 ? 3 : 2;
+      }
     }
   }
 
@@ -4381,7 +4494,14 @@ function repelEnemyWithLightning(game, e) {
 }
 
 export function updateEnemies(game, dt) {
-  if (!game.sandboxPauseAnim) {
+  const holdFormationClock = !!(
+    game.sandboxPauseAnim ||
+    (game.sandboxMode &&
+      game.sandbox &&
+      game.sandbox.deployMode !== 'OFF' &&
+      (game.sandbox.designerActive || (game.sandbox.snapStep || 0) > 0 || game.sandbox.mirrorX))
+  );
+  if (!holdFormationClock) {
     game.formationClock += dt;
   }
   const p = game.player;
@@ -4790,12 +4910,27 @@ export function updateEnemies(game, dt) {
       if (!game.sandboxIdle && e.diveReadyTimer > 0) {
         e.diveReadyTimer = Math.max(0, e.diveReadyTimer - dt);
       }
-      if (e.type === 'SENTRY') {
+      const lockToHome = !!(
+        game.sandboxMode &&
+        game.sandbox &&
+        game.sandbox.deployMode !== 'OFF' &&
+        (game.sandbox.designerActive ||
+          game.sandboxPauseAnim ||
+          (game.sandbox.snapStep || 0) > 0 ||
+          game.sandbox.mirrorX)
+      );
+      if (lockToHome) {
+        // Keep placed/dragged enemies pixel-locked onto their exact homeX/homeY snap dot & Mirror X axis
+        // (bypasses frozen non-zero formationClock swayX, breath, and asymmetric e.homeX * 0.02 Y-bobbing!)
+        e.x = e.homeX;
+        e.y = e.homeY;
+        if (e.type === 'SENTRY') e.sentrySwayClock = 0;
+      } else if (game.sandboxMode && game.sandboxPauseAnim) {
+        // Animation paused outside active editing: preserve exact frozen coordinates without pulling into sway!
+      } else if (e.type === 'SENTRY') {
         // Shielded Sentries move 2x slower (0.5x sway speed); unshielded/broken Sentries move at 1.0x speed!
-        if (!game.sandboxPauseAnim) {
-          e.sentrySwayClock = (e.sentrySwayClock !== undefined ? e.sentrySwayClock : game.formationClock) +
-            dt * (isSentryByteShieldActive(e) ? 0.5 : 1.0);
-        }
+        e.sentrySwayClock = (e.sentrySwayClock !== undefined ? e.sentrySwayClock : game.formationClock) +
+          dt * (isSentryByteShieldActive(e) ? 0.5 : 1.0);
         const target = getFormationTarget(game, e, e.sentrySwayClock);
         e.x += (target.x - e.x) * Math.min(1, dt * 10);
         e.y += (target.y - e.y) * Math.min(1, dt * 10);
