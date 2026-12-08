@@ -10,7 +10,7 @@
      multi-stage 32-bit Sega Saturn fireball explosions + hot pixel shrapnel.
    ========================================================================= */
 
-import { BEACON_DURATION, BEACON_PULSE_INTERVAL, BEACON_PULSE_RADIUS, BEACON_SHIELD_MAX_HP, COLORS, LOGICAL_H, LOGICAL_W, PLASMA_RING_RADIUS, SENTRY_SHIELD_HALF_W } from '../config.js';
+import { BEACON_DURATION, BEACON_PULSE_INTERVAL, BEACON_PULSE_RADIUS, BEACON_SHIELD_MAX_HP, COLORS, FORCE_QUIT_TOGGLE_INTERVAL, LOGICAL_H, LOGICAL_W, PLASMA_RING_RADIUS, PLAYER_MIN_Y, SENTRY_SHIELD_HALF_W } from '../config.js';
 import { clamp } from '../utils.js';
 
 // Saved Palette A ("Obsidian Aurora") stops reserved for upcoming enemy
@@ -714,6 +714,43 @@ export function drawPixelEnemyBullet(ctx, eb, time = 0) {
       ctx.fillStyle = '#C8FFF3';
       ctx.fillRect(-4, -2, 1, 2);
       ctx.fillRect(3, -2, 1, 2);
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (eb.ghostFireball) {
+    // 1st-Form Ghost Process oversized 3x Obsidian Aurora glitch fireball (radius ~13px!)
+    const r = Math.round(eb.radius || 13);
+    const tick = Math.floor(time * 22 + (eb.age || 0) * 18);
+    ctx.save();
+    if (eb.trail && eb.trail.length > 0) {
+      const tLen = eb.trail.length;
+      for (let k = 0; k < tLen; k++) {
+        const frac = (k + 1) / tLen;
+        const pt = eb.trail[k];
+        const sw = Math.max(3, Math.round(r * 1.15 * frac));
+        const sh = Math.max(2, Math.round(4 * frac));
+        const jx = (((tick + k * 7) % 5) - 2) * 2;
+        ctx.globalAlpha = frac * 0.62;
+        ctx.fillStyle = k % 3 === 0 ? COLORS.ghostViolet : (k % 2 === 0 ? COLORS.ghostBlue : COLORS.ghostCyan);
+        ctx.fillRect(Math.round(pt.x - sw * 0.5 + jx), Math.round(pt.y - sh * 0.5), sw, sh);
+      }
+      ctx.globalAlpha = 1;
+    }
+    // Outer spectral white rim -> obsidian void shell -> scrolling aurora fire -> blinding core
+    drawPixelDisc(ctx, bx, by, r, '#f5f8ff');
+    drawPixelDisc(ctx, bx, by, r - 2, '#06080f');
+    drawPixelDisc(ctx, bx, by, r - 3, sampleObsidianAuroraGradient(time * 0.9 + 0.5));
+    drawPixelDisc(ctx, bx, by, Math.max(4, r - 6), sampleObsidianAuroraGradient(time * 0.9));
+    drawPixelDisc(ctx, bx, by, Math.max(2, r - 9), '#ffffff');
+    // Flickering horizontal glitch flame licks around orb
+    for (let f = 0; f < 4; f++) {
+      const gy = by + (((tick * 5 + f * 9) % (r * 2)) - r);
+      const gw = 6 + ((tick + f * 3) % 10);
+      const gx = bx - Math.floor(gw * 0.5) + (((tick + f) % 3) - 1) * 4;
+      ctx.fillStyle = f % 2 === 0 ? COLORS.ghostCyan : COLORS.ghostViolet;
+      ctx.fillRect(gx, gy, gw, 2);
     }
     ctx.restore();
     return;
@@ -2379,6 +2416,7 @@ export function drawGlitchBlast(ctx, blast, time = 0) {
   if (u >= 1) return;
 
   const isPrism = blast.variant === 'PRISM_DISSOLVE';
+  const isForceQuit = blast.variant === 'FORCE_QUIT';
   const cx = Math.round(blast.x);
   const cy = Math.round(blast.y);
   const R = blast.radius;
@@ -2389,7 +2427,9 @@ export function drawGlitchBlast(ctx, blast, time = 0) {
 
   const pal = isPrism
     ? PRISM_AURA_SPECTRUM
-    : [COLORS.payloadMagenta, COLORS.payloadTeal, '#ffffff', '#ff2a85', '#129e88', '#ffc4e4'];
+    : (isForceQuit
+      ? [COLORS.ghostCyan, COLORS.ghostViolet, '#f5f8ff', COLORS.ghostBlue, COLORS.ghostIndigo, '#06080f']
+      : [COLORS.payloadMagenta, COLORS.payloadTeal, '#ffffff', '#ff2a85', '#129e88', '#ffc4e4']);
 
   ctx.save();
 
@@ -2443,14 +2483,16 @@ export function drawGlitchBlast(ctx, blast, time = 0) {
     const armLen = Math.max(8, Math.round(br * 0.34));
     const bJit = ((tick % 3) - 1) * 2;
     ctx.globalAlpha = clamp(1 - u / 0.82, 0, 1) * 0.92;
-    ctx.fillStyle = (tick % 2 === 0) ? COLORS.payloadTeal : COLORS.payloadMagenta;
+    const brA = isForceQuit ? COLORS.ghostCyan : COLORS.payloadTeal;
+    const brB = isForceQuit ? COLORS.ghostViolet : COLORS.payloadMagenta;
+    ctx.fillStyle = (tick % 2 === 0) ? brA : brB;
     // Top-left & bottom-right corners
     ctx.fillRect(cx - br + bJit, cy - br, armLen, 2);
     ctx.fillRect(cx - br + bJit, cy - br, 2, armLen);
     ctx.fillRect(cx + br - armLen - bJit, cy + br - 2, armLen, 2);
     ctx.fillRect(cx + br - 2 - bJit, cy + br - armLen, 2, armLen);
     // Top-right & bottom-left corners (opposite color)
-    ctx.fillStyle = (tick % 2 === 0) ? COLORS.payloadMagenta : COLORS.payloadTeal;
+    ctx.fillStyle = (tick % 2 === 0) ? brB : brA;
     ctx.fillRect(cx + br - armLen + bJit, cy - br, armLen, 2);
     ctx.fillRect(cx + br - 2 + bJit, cy - br, 2, armLen);
     ctx.fillRect(cx - br - bJit, cy + br - 2, armLen, 2);
@@ -2760,4 +2802,522 @@ export function drawBeaconShieldAura(ctx, p, time = 0, isPixel = true) {
     }
   }
   ctx.restore();
+}
+
+
+/* =========================================================================
+   15) GHOST PROCESS / FATAL.ERR SMOKE & GLITCH FLAME AOE BLASTS
+   ========================================================================= */
+const GHOST_SMOKE_PAL = ['#4dfff6', '#21a6ff', '#6c5cff', '#b46bff'];
+
+export function drawGhostSmokeTrail(ctx, e) {
+  if (!e || e.ghostOffscreen || !Array.isArray(e.ghostSmokeTrail) || e.ghostSmokeTrail.length === 0) return;
+  ctx.save();
+  for (const sm of e.ghostSmokeTrail) {
+    const a = clamp(sm.life / Math.max(0.05, sm.maxLife), 0, 1);
+    ctx.globalAlpha = a * (e.ghostPhase === 2 ? 0.62 : 0.48);
+    ctx.fillStyle = '#06080f';
+    ctx.fillRect(Math.round(sm.x - sm.w * 0.5) - 1, Math.round(sm.y - sm.h * 0.5) - 1, sm.w + 2, sm.h + 2);
+    ctx.fillStyle = GHOST_SMOKE_PAL[sm.colIdx % 4];
+    ctx.fillRect(Math.round(sm.x - sm.w * 0.5), Math.round(sm.y - sm.h * 0.5), sm.w, sm.h);
+  }
+  ctx.restore();
+}
+
+export function drawGhostDeathFlames(ctx, flames, time = 0, isPixel = true) {
+  if (!Array.isArray(flames) || flames.length === 0) return;
+  for (const fl of flames) {
+    const u = clamp(fl.age / Math.max(0.01, fl.maxLife), 0, 1);
+    const fade = clamp(1 - Math.pow(u, 1.45), 0, 1);
+    const r = Math.round(fl.radius);
+    const cx = Math.round(fl.x);
+    const cy = Math.round(fl.y);
+    const tick = Math.floor(time * 24 + fl.seed);
+    const isFatal = !!fl.isFatal;
+
+    ctx.save();
+    // 1) Translucent burning void pool telegraphing exact AoE reach
+    const grad = ctx.createRadialGradient(cx, cy, Math.max(4, r * 0.14), cx, cy, r);
+    if (isFatal) {
+      // 2nd Form Fatal.ERR: distinctly darker, creepier violet/obsidian/white glitch inferno!
+      grad.addColorStop(0, `rgba(245, 248, 255, ${(0.55 * fade).toFixed(3)})`);
+      grad.addColorStop(0.32, `rgba(180, 107, 255, ${(0.52 * fade).toFixed(3)})`);
+      grad.addColorStop(0.68, `rgba(108, 92, 255, ${(0.34 * fade).toFixed(3)})`);
+      grad.addColorStop(0.88, `rgba(6, 8, 15, ${(0.58 * fade).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(6, 8, 15, 0)');
+    } else {
+      // 1st Form Ghost Process: eerie cyan/electric-blue glitch flame wave!
+      grad.addColorStop(0, `rgba(245, 248, 255, ${(0.48 * fade).toFixed(3)})`);
+      grad.addColorStop(0.38, `rgba(77, 255, 246, ${(0.44 * fade).toFixed(3)})`);
+      grad.addColorStop(0.74, `rgba(33, 166, 255, ${(0.28 * fade).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(108, 92, 255, 0)');
+    }
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2) Rising pixelated glitch-flame tongues & horizontal chromatic scanline rips
+    const tongues = isFatal ? 22 : 16;
+    for (let k = 0; k < tongues; k++) {
+      const ang = (k / tongues) * Math.PI * 2 + Math.sin(fl.seed + k * 3.1) * 0.18 + time * (isFatal ? 1.8 : 1.1);
+      const dist = r * (0.36 + (((k * 17 + tick) % 11) / 11) * 0.62);
+      const tx = Math.round(cx + Math.cos(ang) * dist);
+      const ty = Math.round(cy + Math.sin(ang) * dist - u * (isFatal ? 20 : 12));
+      const tw = isFatal ? (6 + ((k + tick) % 8)) : (4 + ((k + tick) % 6));
+      const th = isFatal ? (8 + ((k * 3 + tick) % 10)) : (6 + ((k * 2 + tick) % 7));
+      ctx.globalAlpha = fade * (0.58 + (k % 3) * 0.14);
+      if (isFatal) {
+        ctx.fillStyle = k % 4 === 0 ? '#06080f' : (k % 3 === 0 ? '#f5f8ff' : (k % 2 === 0 ? COLORS.ghostViolet : COLORS.ghostIndigo));
+      } else {
+        ctx.fillStyle = k % 4 === 0 ? '#f5f8ff' : (k % 3 === 0 ? COLORS.ghostIndigo : (k % 2 === 0 ? COLORS.ghostCyan : COLORS.ghostBlue));
+      }
+      ctx.fillRect(tx - Math.floor(tw * 0.5), ty - th, tw, th);
+    }
+
+    // Horizontal glitch tear bars ripping through blast envelope
+    const strips = isFatal ? 10 : 6;
+    for (let s = 0; s < strips; s++) {
+      const sy = Math.round(cy + (((s / strips) * 2 - 1) * r * 0.85));
+      const sw = Math.round(r * (0.55 + (((s * 13 + tick) % 7) / 7) * 0.95));
+      const sx = Math.round(cx - sw * 0.5 + (((tick + s * 5) % 5) - 2) * (isFatal ? 5 : 3));
+      ctx.globalAlpha = fade * 0.72;
+      ctx.fillStyle = isFatal
+        ? (s % 2 === 0 ? COLORS.ghostViolet : '#f5f8ff')
+        : (s % 2 === 0 ? COLORS.ghostCyan : COLORS.ghostBlue);
+      ctx.fillRect(sx, sy, sw, isFatal ? 3 : 2);
+    }
+
+    // 3) Crisp stepped perimeter ring + inner void ring for instant readability
+    ctx.globalAlpha = fade * 0.94;
+    if (isPixel) {
+      drawPixelRing(ctx, cx, cy, r, isFatal ? 3 : 2, isFatal ? COLORS.ghostViolet : COLORS.ghostCyan, isFatal ? 34 : 28, time * 2.2);
+      if (isFatal) {
+        drawPixelRing(ctx, cx, cy, Math.max(8, r - 6), 2, '#f5f8ff', 24, -time * 3.1);
+      }
+    } else {
+      ctx.strokeStyle = isFatal ? COLORS.ghostViolet : COLORS.ghostCyan;
+      ctx.lineWidth = isFatal ? 2.8 : 2.0;
+      ctx.setLineDash([8, 5]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, time * 2, time * 2 + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+}
+
+/* =========================================================================
+   16) FORCE QUIT (PURGE CAPSULE) — 1s ZONE SELECTOR & GLITCH PURGE FIELD
+   ========================================================================= */
+export function drawForceQuitOverlay(ctx, game, time = 0) {
+  const fq = game && game.forceQuitState;
+  if (!fq || fq.phase === 'IDLE') return;
+
+  const isSelecting = fq.phase === 'SELECTING';
+  const activeZone = isSelecting ? fq.zone : fq.lockedZone;
+  const y0 = activeZone === 'PLAYER' ? PLAYER_MIN_Y : 0;
+  const y1 = activeZone === 'PLAYER' ? LOGICAL_H : PLAYER_MIN_Y;
+  const h = y1 - y0;
+  const tick = Math.floor(time * 22);
+  const auraCol = sampleObsidianAuroraGradient(time * 0.6);
+  const auraAlt = sampleObsidianAuroraGradient(time * 0.6 + 0.5);
+
+  ctx.save();
+  // 1) Translucent Obsidian Aurora field wash covering the highlighted/locked zone
+  const fieldGrad = ctx.createLinearGradient(0, y0, LOGICAL_W, y1);
+  const baseAlpha = isSelecting ? 0.14 : 0.28;
+  fieldGrad.addColorStop(0, `rgba(77, 255, 246, ${baseAlpha})`);
+  fieldGrad.addColorStop(0.35, `rgba(33, 166, 255, ${(baseAlpha * 0.82).toFixed(3)})`);
+  fieldGrad.addColorStop(0.70, `rgba(108, 92, 255, ${(baseAlpha * 0.90).toFixed(3)})`);
+  fieldGrad.addColorStop(1, `rgba(180, 107, 255, ${baseAlpha})`);
+  ctx.fillStyle = fieldGrad;
+  ctx.fillRect(0, y0, LOGICAL_W, h);
+
+  // Subtle dark obsidian veil during active purge so Zero-Day glitch pops look dramatic!
+  if (!isSelecting) {
+    const fade = clamp(fq.timer / 0.35, 0, 1);
+    ctx.fillStyle = `rgba(6, 8, 15, ${(0.24 * fade).toFixed(3)})`;
+    ctx.fillRect(0, y0, LOGICAL_W, h);
+  }
+
+  // 2) Subtle animated scanlines across the covered zone
+  const stride = isSelecting ? 10 : 6;
+  const scroll = Math.floor((time * (isSelecting ? 28 : 54)) % stride);
+  ctx.fillStyle = isSelecting ? 'rgba(77, 255, 246, 0.08)' : 'rgba(180, 107, 255, 0.11)';
+  for (let sy = y0 + scroll; sy < y1; sy += stride) {
+    ctx.fillRect(0, sy, LOGICAL_W, 1);
+  }
+
+  // 3) Subtle wandering glitch rectangles & horizontal chromatic micro-tears around the field
+  const blockCount = isSelecting ? 8 : 18;
+  for (let i = 0; i < blockCount; i++) {
+    const hHash = Math.sin(i * 31.7 + Math.floor(time * (isSelecting ? 8 : 14)) * 7.3) * 43758.5453;
+    const r1 = hHash - Math.floor(hHash);
+    const hHash2 = Math.sin(i * 57.1 + Math.floor(time * (isSelecting ? 6 : 12)) * 11.9) * 19283.1234;
+    const r2 = hHash2 - Math.floor(hHash2);
+    const gx = Math.round(r1 * (LOGICAL_W - 44));
+    const gy = Math.round(y0 + 8 + r2 * Math.max(16, h - 20));
+    const gw = 12 + ((i * 11 + tick) % (isSelecting ? 28 : 48));
+    const gh = (i % 4 === 0) ? 3 : 2;
+    ctx.globalAlpha = isSelecting ? 0.34 : 0.56;
+    ctx.fillStyle = GHOST_SMOKE_PAL[(i + tick) % 4];
+    ctx.fillRect(gx, gy, gw, gh);
+    if (!isSelecting && i % 5 === 0) {
+      ctx.fillStyle = '#f5f8ff';
+      ctx.fillRect(gx + 3, gy, Math.max(4, gw - 10), 1);
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // 4) Crisp Obsidian Aurora border frame & zone dividing beam at y = PLAYER_MIN_Y
+  const pulse = 0.72 + Math.sin(time * (isSelecting ? 10 : 18)) * 0.28;
+  ctx.globalAlpha = pulse;
+  ctx.strokeStyle = auraCol;
+  ctx.lineWidth = isSelecting ? 2.5 : 3.2;
+  ctx.strokeRect(2, y0 + 2, LOGICAL_W - 4, h - 4);
+  const brLen = 18;
+  ctx.fillStyle = '#f5f8ff';
+  ctx.fillRect(2, y0 + 2, brLen, 3); ctx.fillRect(2, y0 + 2, 3, brLen);
+  ctx.fillRect(LOGICAL_W - 2 - brLen, y0 + 2, brLen, 3); ctx.fillRect(LOGICAL_W - 5, y0 + 2, 3, brLen);
+  ctx.fillRect(2, y1 - 5, brLen, 3); ctx.fillRect(2, y1 - 2 - brLen, 3, brLen);
+  ctx.fillRect(LOGICAL_W - 2 - brLen, y1 - 5, brLen, 3); ctx.fillRect(LOGICAL_W - 5, y1 - 2 - brLen, 3, brLen);
+
+  // 5) Crisp floating status pill right next to the dividing line
+  const pillW = isSelecting ? 262 : 254;
+  const pillH = 19;
+  const pillX = Math.round(LOGICAL_W * 0.5 - pillW * 0.5);
+  const pillY = activeZone === 'PLAYER' ? (PLAYER_MIN_Y + 8) : (PLAYER_MIN_Y - pillH - 8);
+  ctx.globalAlpha = 0.94;
+  ctx.fillStyle = 'rgba(6, 8, 15, 0.92)';
+  ctx.fillRect(pillX, pillY, pillW, pillH);
+  ctx.fillStyle = auraCol;
+  ctx.fillRect(pillX, pillY, pillW, 1);
+  ctx.fillRect(pillX, pillY + pillH - 1, pillW, 1);
+  ctx.fillRect(pillX, pillY, 3, pillH);
+  ctx.fillStyle = auraAlt;
+  ctx.fillRect(pillX + pillW - 3, pillY, 3, pillH);
+
+  const barRatio = isSelecting
+    ? clamp((fq.toggleTimer || 0) / Math.max(0.1, FORCE_QUIT_TOGGLE_INTERVAL), 0, 1)
+    : clamp((fq.timer || 0) / Math.max(0.1, fq.maxTimer || 2.6), 0, 1);
+  ctx.fillStyle = 'rgba(245, 248, 255, 0.14)';
+  ctx.fillRect(pillX + 4, pillY + pillH - 3, pillW - 8, 2);
+  ctx.fillStyle = isSelecting ? COLORS.ghostCyan : COLORS.ghostViolet;
+  ctx.fillRect(pillX + 4, pillY + pillH - 3, Math.round((pillW - 8) * barRatio), 2);
+
+  ctx.font = '400 7.9px "Silkscreen", ui-monospace, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f5f8ff';
+  const zName = activeZone === 'PLAYER' ? 'PLAYER ZONE' : 'ENEMY ZONE';
+  const txt = isSelecting
+    ? `FORCE QUIT: ${zName} • TAP FIRE`
+    : `PURGING ${zName} // ${fq.timer.toFixed(1)}s`;
+  ctx.fillText(txt, LOGICAL_W * 0.5, pillY + 11.5);
+  ctx.restore();
+}
+
+/* =========================================================================
+   17) BIT RENDER (CIPHER CAPSULE) — 32-BIT PIXELATED BOLT & CROSS "X" SLASH
+       Gritty integer-snapped 2px stepped & dithered Saturn pixel-art slashes
+       in Dark Red, Crimson Red, subtle Dark Purple & Dark Blue!
+   ========================================================================= */
+function bitHash01(n) {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+export function drawBitRenderFx(ctx, game, time = 0, isPixel = true) {
+  if (!game) return;
+
+  // 1) Crisp 32-bit stepped pixel crimson/purple nose ready glint when Cipher is ready
+  const p = game.player;
+  if (
+    p &&
+    p.alive &&
+    !p.capturedById &&
+    (p.gaugeBurnTimer || 0) <= 0 &&
+    game.powerup &&
+    game.powerup.slots &&
+    (game.powerup.slots.CIPHER || 0) > 0 &&
+    (p.bitRenderCooldown || 0) <= 0.04
+  ) {
+    const nx = Math.round(p.x / 2) * 2;
+    const ny = Math.round((p.y - 21) / 2) * 2;
+    const pulse = (Math.floor(time * 12) % 2 === 0) ? 0.96 : 0.72;
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    for (let d = -4; d <= 4; d += 2) {
+      if (d === 0) continue;
+      ctx.fillStyle = Math.abs(d) === 4 ? COLORS.cipherDarkPurple : COLORS.cipherDarkBlue;
+      ctx.fillRect(nx + d, ny + d + 1, 2, 2);
+      ctx.fillRect(nx + d, ny - d + 1, 2, 2);
+      ctx.fillStyle = Math.abs(d) === 4 ? COLORS.cipherRed : COLORS.cipherBrightRed;
+      ctx.fillRect(nx + d, ny + d, 2, 2);
+      ctx.fillRect(nx + d, ny - d, 2, 2);
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(nx - 1, ny - 1, 2, 2);
+    ctx.restore();
+  }
+
+  // 2) In-flight high-velocity 32-bit pixelated Bit Render cross-bolts (1.5x Aurex bullet speed)
+  if (Array.isArray(game.bitRenderShots) && game.bitRenderShots.length > 0) {
+    for (const b of game.bitRenderShots) {
+      ctx.save();
+      if (b.trail && b.trail.length > 1) {
+        const tLen = b.trail.length;
+        for (let k = 0; k < tLen; k++) {
+          const frac = (k + 1) / tLen;
+          const pt = b.trail[k];
+          const tx = Math.round(pt.x / 2) * 2;
+          const ty = Math.round(pt.y / 2) * 2;
+          const sz = frac > 0.6 ? 4 : 2;
+          ctx.globalAlpha = frac * 0.78;
+          ctx.fillStyle = k % 3 === 0
+            ? COLORS.cipherDarkBlue
+            : (k % 2 === 0 ? COLORS.cipherDarkPurple : COLORS.cipherDarkRed);
+          ctx.fillRect(tx - sz, ty - sz, sz * 2, sz * 2);
+          if (frac > 0.45) {
+            ctx.fillStyle = COLORS.cipherRed;
+            ctx.fillRect(tx - 1, ty - sz, 2, sz * 2);
+          }
+          // Offset micro pixel debris trailing off bolt
+          if (k % 2 === 0) {
+            const ox = (k % 4 === 0 ? 6 : -8);
+            ctx.fillStyle = k % 4 === 0 ? COLORS.cipherBrightRed : COLORS.cipherDarkPurple;
+            ctx.fillRect(tx + ox, ty, 2, 2);
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      const bx = Math.round(b.x / 2) * 2;
+      const by = Math.round(b.y / 2) * 2;
+      const flicker = Math.floor(time * 24) % 2 === 0;
+      // Stepped 2px pixel-grid X-cross shuriken bolt (dark blue/purple flank + dark red/crimson + white core)
+      for (let d = -8; d <= 8; d += 2) {
+        const ad = Math.abs(d);
+        // Chromatic outer dark-blue & dark-purple shadow pixels
+        ctx.fillStyle = COLORS.cipherDarkBlue;
+        ctx.fillRect(bx + d - 2, by + d, 2, 2);
+        ctx.fillRect(bx + d - 2, by - d, 2, 2);
+        ctx.fillStyle = COLORS.cipherDarkPurple;
+        ctx.fillRect(bx + d + 2, by + d, 2, 2);
+        ctx.fillRect(bx + d + 2, by - d, 2, 2);
+        // Dark red jagged backing
+        ctx.fillStyle = COLORS.cipherDarkRed;
+        ctx.fillRect(bx + d, by + d + 2, 2, 2);
+        ctx.fillRect(bx + d, by - d + 2, 2, 2);
+        // Vivid crimson/bright-red stepped blade pixel
+        ctx.fillStyle = ad >= 8 ? COLORS.cipherRed : (ad <= 2 ? (flicker ? '#ffffff' : COLORS.cipherGlint) : COLORS.cipherBrightRed);
+        ctx.fillRect(bx + d, by + d, 2, 2);
+        ctx.fillRect(bx + d, by - d, 2, 2);
+      }
+      // Razor vertical pixel tip spear + hot white center block
+      ctx.fillStyle = COLORS.cipherBrightRed;
+      ctx.fillRect(bx - 2, by - 12, 4, 4);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(bx - 1, by - 10, 2, 16);
+      ctx.fillRect(bx - 2, by - 2, 4, 4);
+      ctx.restore();
+    }
+  }
+
+  // 3) 32-Bit Pixelated Organic Cross "X" Slashes on impact (dark red, red, subtle dark purple & dark blue!)
+  if (!Array.isArray(game.bitRenderSlashes) || game.bitRenderSlashes.length === 0) return;
+
+  const PS = 2; // Native 2x2 Saturn 32-bit pixel grid block size
+  const snap2 = (v) => Math.round(v / PS) * PS;
+
+  for (const sl of game.bitRenderSlashes) {
+    const u = clamp(sl.age / Math.max(0.01, sl.maxLife), 0, 1);
+    // Subtle stepped frame timing for authentic 32-bit punch
+    const qStep = Math.floor(u * 14);
+    const fade = clamp(1 - Math.pow(u, 1.65), 0, 1);
+    const seed = sl.seed || 17;
+    ctx.save();
+
+    if (!isPixel) {
+      // Preserve crisp legacy wireframe fallback when Alpha Test (0.1.2) skin is active
+      for (let ai = 0; ai < sl.arms.length; ai++) {
+        const arm = sl.arms[ai];
+        const delay = ai === 0 ? 0 : 0.08;
+        const au = clamp((u - delay) / Math.max(0.01, 1 - delay), 0, 1);
+        if (au <= 0) continue;
+        const extend = 1 - Math.pow(1 - Math.min(1, au * 5.4), 3);
+        const afade = clamp(1 - Math.pow(au, 1.45), 0, 1);
+        const curX2 = arm.x1 + (arm.x2 - arm.x1) * extend;
+        const curY2 = arm.y1 + (arm.y2 - arm.y1) * extend;
+        const nx = -Math.sin(arm.angle);
+        const ny = Math.cos(arm.angle);
+        const cx = (arm.x1 + curX2) * 0.5 + nx * arm.bend;
+        const cy = (arm.y1 + curY2) * 0.5 + ny * arm.bend;
+        ctx.globalAlpha = afade * 0.85;
+        ctx.strokeStyle = COLORS.cipherBrightRed;
+        ctx.lineWidth = Math.max(1.5, 6 * (1 - au * 0.65));
+        ctx.beginPath();
+        ctx.moveTo(arm.x1, arm.y1);
+        ctx.quadraticCurveTo(cx, cy, curX2, curY2);
+        ctx.stroke();
+      }
+      ctx.restore();
+      continue;
+    }
+
+    for (let ai = 0; ai < sl.arms.length; ai++) {
+      const arm = sl.arms[ai];
+      const delay = ai === 0 ? 0 : 0.085;
+      const au = clamp((u - delay) / Math.max(0.01, 1 - delay), 0, 1);
+      if (au <= 0) continue;
+
+      const extend = 1 - Math.pow(1 - Math.min(1, au * 5.6), 3);
+      const afade = clamp(1 - Math.pow(au, 1.5), 0, 1);
+      const curX2 = arm.x1 + (arm.x2 - arm.x1) * extend;
+      const curY2 = arm.y1 + (arm.y2 - arm.y1) * extend;
+      const spanLen = Math.hypot(curX2 - arm.x1, curY2 - arm.y1);
+      if (spanLen < 4) continue;
+
+      const nx = -Math.sin(arm.angle);
+      const ny = Math.cos(arm.angle);
+      const midX = (arm.x1 + curX2) * 0.5 + nx * arm.bend;
+      const midY = (arm.y1 + curY2) * 0.5 + ny * arm.bend;
+
+      // Pixelated blade half-width (in 2px pixel steps), thinning as the slash dissolves
+      const maxStepsW = Math.max(1, Math.round(((arm.thick || 10) * (1 - au * 0.52)) / PS));
+      const lenSamples = Math.max(10, Math.ceil(spanLen / (PS * 1.15)));
+      const flankSign = ai === 0 ? 1 : -1;
+      // Dissolve threshold grows on late frames so blade breaks into crunchy pixels!
+      const dissolve = au > 0.34 ? ((au - 0.34) / 0.66) : 0;
+
+      // Pass A: Dithered Dark Blue & Dark Purple outer chromatic edge pixels + Dark Red jagged border
+      for (let s = 0; s <= lenSamples; s++) {
+        const f = s / lenSamples;
+        const inv = 1 - f;
+        const px0 = inv * inv * arm.x1 + 2 * inv * f * midX + f * f * curX2;
+        const py0 = inv * inv * arm.y1 + 2 * inv * f * midY + f * f * curY2;
+
+        // Tapered diamond-blade profile with deterministic serrated pixel teeth
+        const taper = Math.pow(Math.sin(Math.PI * clamp(f, 0.01, 0.99)), 0.72);
+        const h1 = bitHash01(seed * 0.7 + ai * 91 + s * 3.1);
+        const h2 = bitHash01(seed * 1.3 + ai * 53 + s * 7.7 + qStep * 0.15);
+        const tooth = h1 > 0.76 ? 1 : (h1 < 0.18 ? -1 : 0);
+        const hw = Math.max(0, Math.round(taper * maxStepsW) + (taper > 0.25 ? tooth : 0));
+
+        // Chromatic Dark Blue pixel flank (subtle, stipple-dithered!)
+        if (taper > 0.14 && h2 > dissolve * 0.9) {
+          const bOff = -(hw + 1 + (h1 > 0.6 ? 1 : 0)) * flankSign * PS;
+          const bx = snap2(px0 + nx * bOff);
+          const by = snap2(py0 + ny * bOff);
+          if (((bx + by) & 2) === 0 || h1 > 0.52) {
+            ctx.globalAlpha = afade * 0.76;
+            ctx.fillStyle = h1 > 0.72 ? '#2346b8' : COLORS.cipherDarkBlue;
+            ctx.fillRect(bx, by, PS, PS);
+          }
+          // Subtle extra detached blue glitch speck near widest section
+          if (taper > 0.62 && h1 > 0.86 && au < 0.62) {
+            ctx.fillRect(bx + snap2(-nx * flankSign * 4), by + snap2(-ny * flankSign * 4), PS, PS);
+          }
+        }
+
+        // Chromatic Dark Purple pixel flank (opposite side, stipple-dithered!)
+        if (taper > 0.14 && (1 - h2) > dissolve * 0.88) {
+          const pOff = (hw + 1 + (h1 < 0.38 ? 1 : 0)) * flankSign * PS;
+          const rx = snap2(px0 + nx * pOff);
+          const ry = snap2(py0 + ny * pOff);
+          if (((rx + ry) & 2) !== 0 || h1 < 0.45) {
+            ctx.globalAlpha = afade * 0.82;
+            ctx.fillStyle = h1 < 0.28 ? '#6e23a6' : COLORS.cipherDarkPurple;
+            ctx.fillRect(rx, ry, PS, PS);
+          }
+          if (taper > 0.58 && h1 < 0.13 && au < 0.62) {
+            ctx.fillRect(rx + snap2(nx * flankSign * 4), ry + snap2(ny * flankSign * 4), PS, PS);
+          }
+        }
+
+        // Dark Red jagged pixel outer rim & solid pixel fill
+        for (let k = -hw - 1; k <= hw + 1; k++) {
+          const ak = Math.abs(k);
+          const isRim = ak === hw + 1;
+          const gx = snap2(px0 + nx * (k * PS));
+          const gy = snap2(py0 + ny * (k * PS));
+          const checker = ((gx ^ gy) & 2) === 0;
+
+          if (isRim) {
+            if (!checker && h1 < 0.48) continue; // Organic serrated dark-red border
+            if (dissolve > 0 && bitHash01(gx * 0.37 + gy * 0.71 + seed) < dissolve * 1.15) continue;
+            ctx.globalAlpha = afade * 0.92;
+            ctx.fillStyle = (h2 > 0.84) ? COLORS.cipherDarkPurple : COLORS.cipherDarkRed;
+            ctx.fillRect(gx, gy, PS, PS);
+            continue;
+          }
+
+          // Dissolve into crisp checker / random pixel chunks during fade-out
+          if (dissolve > 0) {
+            const keepScore = bitHash01(gx * 0.29 + gy * 0.61 + seed + ai * 19);
+            const coreProtect = ak <= 1 ? 0.28 : 0;
+            if (keepScore + coreProtect < dissolve * 1.08) continue;
+          }
+
+          // Tiered 32-bit stepped color ramp (Dark Red -> Crimson -> Bright Red -> Hot Glint/White core)
+          const rNorm = hw > 0 ? (ak / hw) : 0;
+          let col = COLORS.cipherDarkRed;
+          if (au < 0.24 && ak === 0 && taper > 0.16) {
+            col = '#ffffff';
+          } else if (au < 0.46 && ak <= (taper > 0.65 ? 1 : 0) && taper > 0.22 && (au < 0.30 || checker)) {
+            col = au < 0.30 ? '#ffffff' : COLORS.cipherGlint;
+          } else if (rNorm <= 0.36) {
+            col = COLORS.cipherBrightRed;
+          } else if (rNorm <= 0.72) {
+            col = (rNorm > 0.56 && !checker) ? COLORS.cipherDarkRed : COLORS.cipherRed;
+          } else {
+            col = (checker && h2 < 0.18) ? COLORS.cipherDarkBlue : ((checker && h2 > 0.82) ? COLORS.cipherDarkPurple : COLORS.cipherDarkRed);
+          }
+
+          ctx.globalAlpha = Math.min(1, afade * 1.08);
+          ctx.fillStyle = col;
+          ctx.fillRect(gx, gy, PS, PS);
+        }
+
+        // Occasional horizontal Saturn glitch-slice teeth snapping across the blade!
+        if (au < 0.58 && s % 11 === (seed % 5) && taper > 0.35) {
+          const sx = snap2(px0) + (h1 > 0.5 ? 2 : -8);
+          const sy = snap2(py0);
+          ctx.globalAlpha = afade * 0.85;
+          ctx.fillStyle = h2 > 0.6 ? COLORS.cipherBrightRed : (h2 > 0.3 ? COLORS.cipherDarkPurple : COLORS.cipherDarkBlue);
+          ctx.fillRect(sx, sy, 6 + (s % 3) * 2, PS);
+        }
+      }
+    }
+
+    // Center X-intersection horizontal pixel slash-slices & crisp pixel star glint
+    const ix = snap2(sl.x);
+    const iy = snap2(sl.y);
+    if (u < 0.46) {
+      const cu = 1 - u / 0.46;
+      for (let g = 0; g < 6; g++) {
+        const gh = bitHash01(seed + g * 13.7 + qStep);
+        const gw = (4 + Math.floor(gh * 8)) * PS;
+        const gx = ix - Math.round(gw * 0.5) + Math.round((bitHash01(seed + g * 5.1) - 0.5) * 26 * (1 - cu * 0.4));
+        const gy = iy + Math.round((g - 2.5) * 4);
+        ctx.globalAlpha = cu * 0.86;
+        ctx.fillStyle = g === 2 || g === 3
+          ? (u < 0.18 ? '#ffffff' : COLORS.cipherBrightRed)
+          : (g % 2 === 0 ? COLORS.cipherDarkPurple : COLORS.cipherDarkBlue);
+        ctx.fillRect(snap2(gx), snap2(gy), gw, PS);
+      }
+      ctx.globalAlpha = cu * 0.96;
+      drawPixelStarGlint(ctx, ix, iy, Math.max(2, Math.round(6 * cu)), COLORS.cipherBrightRed, '#ffffff', 2);
+    }
+
+    // Crisp 2px-snapped flying pixel slash chips / embers
+    for (const fl of sl.flecks) {
+      const fsz = fl.sz >= 4 ? 4 : 2;
+      ctx.globalAlpha = fade > 0.35 ? 0.94 : fade * 2.4;
+      ctx.fillStyle = fl.col;
+      ctx.fillRect(snap2(fl.x), snap2(fl.y), fsz, fsz);
+    }
+    ctx.restore();
+  }
 }

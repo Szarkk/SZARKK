@@ -27,7 +27,9 @@ const POWERUP_GLOW_RGB = {
   PLASMA:     { rim: [204, 255, 0],   sheen: [45, 255, 122],  glow: [120, 74, 255] },
   PAYLOAD:    { rim: [255, 59, 154],  sheen: [38, 240, 200],  glow: [255, 42, 133] },
   BEACON:     { rim: [38, 240, 200],  sheen: [255, 59, 154],  glow: [38, 240, 200] },
-  FORCEFIELD: { rim: [245, 249, 255], sheen: [142, 164, 255], glow: [75, 95, 217] }
+  FORCEFIELD: { rim: [245, 249, 255], sheen: [142, 164, 255], glow: [75, 95, 217] },
+  CIPHER:     { rim: [232, 23, 60],   sheen: [110, 20, 92],   glow: [190, 18, 56] },
+  PURGE:      { rim: [77, 255, 246],  sheen: [108, 92, 255],  glow: [180, 107, 255] }
 };
 
 // 8-stop vibrant arcade rainbow wheel for rolling Light Prism Aura (shows ~2 neighboring hues at a time!)
@@ -162,10 +164,13 @@ function buildPowerupFill(ctx, activeTypes, scroll, channel, purpleOvercharge, t
     }
     return g;
   }
-  if (activeTypes.length === 1 && activeTypes[0] === 'PAYLOAD') {
-    // Palette A flowing Glitch Magenta <-> Violet <-> Signal Teal gradient even solo!
+  if (activeTypes.length === 1 && (activeTypes[0] === 'PAYLOAD' || activeTypes[0] === 'PURGE' || activeTypes[0] === 'CIPHER')) {
     const g = ctx.createLinearGradient(x0, y0, x1, y1);
-    const stops = [[255, 59, 154], [190, 92, 255], [38, 240, 200]];
+    const stops = activeTypes[0] === 'PURGE'
+      ? [[77, 255, 246], [33, 166, 255], [108, 92, 255], [180, 107, 255]]
+      : activeTypes[0] === 'CIPHER'
+        ? [[255, 54, 88], [160, 10, 38], [77, 23, 115], [21, 46, 138]]
+        : [[255, 59, 154], [190, 92, 255], [38, 240, 200]];
     const n = stops.length;
     for (let s = 0; s <= 6; s++) {
       const pos = s / 6;

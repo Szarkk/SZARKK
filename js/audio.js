@@ -372,6 +372,79 @@ export class SynthEngine {
     this.tone(640, 280, 0.07, 'triangle', 0.10, 0.02);
   }
 
+  playGhostWarn() {
+    this.tone(240, 620, 0.16, 'sawtooth', 0.16, 0);
+    this.tone(520, 190, 0.18, 'square', 0.12, 0.08);
+  }
+
+  playGhostTransform() {
+    this.noise(0.32, 0.24, 980);
+    this.tone(140, 480, 0.26, 'sawtooth', 0.22, 0);
+    this.tone(420, 92, 0.34, 'sawtooth', 0.20, 0.10);
+    this.tone(740, 210, 0.22, 'square', 0.12, 0.06);
+  }
+
+  playGhostFireball() {
+    this.tone(440, 165, 0.16, 'sawtooth', 0.14, 0);
+    this.tone(260, 110, 0.14, 'triangle', 0.12, 0.03);
+  }
+
+  playGhostFlame(isFatal = false) {
+    this.noise(isFatal ? 0.38 : 0.26, isFatal ? 0.28 : 0.20, isFatal ? 1200 : 1600);
+    this.tone(isFatal ? 320 : 480, isFatal ? 72 : 120, isFatal ? 0.36 : 0.24, 'sawtooth', isFatal ? 0.22 : 0.16, 0);
+    if (isFatal) {
+      this.tone(660, 140, 0.28, 'square', 0.14, 0.06);
+    }
+  }
+
+  playGhostShieldWipe() {
+    this.noise(0.34, 0.30, 1900);
+    this.tone(980, 110, 0.32, 'sawtooth', 0.24, 0);
+    this.tone(540, 75, 0.30, 'square', 0.18, 0.05);
+  }
+
+  playGaugeBurn() {
+    this.noise(0.28, 0.22, 1450);
+    this.tone(280, 95, 0.26, 'sawtooth', 0.20, 0);
+    this.tone(420, 160, 0.20, 'square', 0.13, 0.06);
+  }
+
+  playBitBugCharge() {
+    this.tone(320, 560, 0.11, 'square', 0.10, 0);
+  }
+
+  playBitBugSplit() {
+    this.tone(480, 880, 0.08, 'square', 0.11, 0);
+    this.tone(660, 1080, 0.08, 'triangle', 0.10, 0.04);
+  }
+
+  playForceQuitTick(isPlayerZone = false) {
+    const f = isPlayerZone ? 520 : 680;
+    this.tone(f, f * 1.12, 0.045, 'triangle', 0.08, 0);
+  }
+
+  playForceQuitStart() {
+    this.noise(0.24, 0.20, 2100);
+    this.tone(880, 220, 0.24, 'sawtooth', 0.18, 0);
+    this.tone(440, 1180, 0.22, 'triangle', 0.15, 0.05);
+  }
+
+  playForceQuitPop(isBig = false) {
+    this.noise(isBig ? 0.11 : 0.06, isBig ? 0.16 : 0.09, isBig ? 1500 : 2400);
+    this.tone(isBig ? 540 : 760, isBig ? 140 : 280, isBig ? 0.12 : 0.07, 'square', isBig ? 0.13 : 0.08, 0);
+  }
+
+  playBitRenderFire() {
+    this.tone(920, 310, 0.11, 'sawtooth', 0.16, 0);
+    this.tone(1340, 520, 0.08, 'triangle', 0.12, 0.015);
+  }
+
+  playBitRenderSlash() {
+    this.noise(0.18, 0.22, 2600);
+    this.tone(1180, 220, 0.14, 'sawtooth', 0.20, 0);
+    this.tone(760, 150, 0.16, 'square', 0.14, 0.035);
+  }
+
   startTractorBeam() {
     if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.tractorOsc) return;
     try {

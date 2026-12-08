@@ -4,6 +4,7 @@
 
 import {
   ALPHA_CENTOID_SEG_HP,
+  BIT_BUG_MAX_INITIAL,
   CENTOID_HEAD_HP,
   CENTOID_MAX_SPLITS,
   CENTOID_SEGMENTS,
@@ -109,6 +110,10 @@ function getAbsorbedTintForPrey(preyType) {
       return { outer: '#2d0821', mid: '#ff3b9a', bright: '#ffc4e4' };
     case 'SENTRY':
       return { outer: '#1a2142', mid: '#8ea4ff', bright: '#f5f9ff' };
+    case 'BIT_BUG':
+      return { outer: '#4d0818', mid: '#e8173c', bright: '#ffc2ce' };
+    case 'GHOST_PROCESS':
+      return { outer: '#06080f', mid: '#4dfff6', bright: '#b46bff' };
     default:
       return { outer: '#2e4700', mid: '#ccff00', bright: '#edff8f' };
   }
@@ -666,6 +671,7 @@ export function updateCentoids(game, dt) {
         if (chain.chaseTimer <= 0) {
           const candidates = game.enemies.filter((o) => {
             if (!o || o.isCentoid) return false;
+            if (o.type === 'GHOST_PROCESS') return false;
             if (o.type === 'POLYMORPH' && o.miraiLegionId) return false;
             const meta = UNIT_META[o.type];
             return meta && meta.tier >= 1 && meta.tier <= 3 && o.y >= 16 && o.y <= LOGICAL_H - 36;
@@ -1034,6 +1040,18 @@ export function applyCostBasedSwaps(slots, effSec, hardMode = false, waveNum = 4
     }
 
     result.push(slot);
+  }
+
+  // Strict start-of-round Bit Bug cap: max 3 initial Bit Bugs at a time!
+  let bitBugCount = 0;
+  const altElitesNoBug = elitePool.filter(t => t !== 'BIT_BUG');
+  for (let i = 0; i < result.length; i++) {
+    if (result[i].type === 'BIT_BUG') {
+      bitBugCount++;
+      if (bitBugCount > BIT_BUG_MAX_INITIAL && altElitesNoBug.length > 0) {
+        result[i] = { ...result[i], type: altElitesNoBug[Math.floor(Math.random() * altElitesNoBug.length)] };
+      }
+    }
   }
 
   return result;

@@ -151,6 +151,54 @@ export const BEACON_SHIELD_PULSE_STRIDE = 2;    // Shield granted on Pulse 1, 3,
 export const BEACON_SHIELD_POST_DUR = 16.0;     // Beacon shield lasts 16.0s after the last deployed Beacon disappears
 export const BEACON_SHIELD_IFRAMES = 0.35;      // Brief per-hit shield i-frames so overlapping hits don't shred all 3 HP
 export const BEACON_ORB_SPEED = 780;            // Quick vertical sweep speed to top of map & back to player while aiming!
+
+// SECTOR 4 BIT BUG & CIPHER CAPSULE (BIT RENDER) CONSTANTS
+export const BIT_BUG_START_SECTOR = 4;          // Elite Tier: Bit Bugs debut Sector 04+ (and Hard Mode!)
+export const BIT_BUG_INIT_HP = 6;               // 6 HP initially (prevents early wave spawn-camping)
+export const BIT_BUG_CLONE_HP = 1;              // 1 HP after cell division (inverted color palette!)
+export const BIT_BUG_MAX_INITIAL = 3;           // Max 3 initial Bit Bugs at wave start
+export const BIT_BUG_FIRST_SPLIT_DELAY = 1.0;   // Splits immediately 1.0s after arriving in formation
+export const BIT_BUG_SPLIT_INTERVAL = 4.0;      // Subsequent cell divisions every 4.0s
+export const BIT_BUG_SPLIT_ANIM_DUR = 0.52;     // Smooth mitosis stretch-and-bud animation before spawning 4
+export const BIT_BUG_SPLIT_COUNT = 4;           // Multiplies into 4 daughter bugs (only 1 stays fertile!)
+export const BIT_BUG_MAX_DIVISIONS = 3;         // Max 3 divisions per lineage (1 -> 4 -> 7 -> 10 total)
+export const BIT_BUG_GRID_SPEED = 48;           // Slow TRON-1982 Grid Bug crawler glide speed
+export const BIT_BUG_RESIST_MULT = 0.25;        // 75% resistant to Continuous Laser & Arc Wave (incl. Arc Cannon)
+export const BIT_BUG_DROP_CIPHER = 0.10;        // 10% Cipher Capsule (rolls once per lineage when cleared!)
+export const BIT_BUG_DROP_BEACON = 0.01;        // 1% Pulse Beacon (rare early drop, rolls once per lineage!)
+export const CIPHER_POWERUP_START_SECTOR = 4;   // Cipher Capsule (Bit Render) unlocks Sector 04+
+export const BIT_RENDER_MAX_SHOTS = 10;         // 10 conserved X-cross shots per gauge
+export const BIT_RENDER_SHOT_COST = 100 / 10;   // 10 energy per shot
+export const BIT_RENDER_FIRE_INTERVAL = 1.5;    // 1.5s charge / attack speed cadence for X-cross shot
+export const BIT_RENDER_DMG = 8.0;              // 8.0 damage per hit & X-slash AoE
+export const BIT_RENDER_SPEED_MULT = 1.5;       // 1.5x faster than regular Aurex shots (760 * 1.5 = 1140 px/s)
+export const BIT_RENDER_BASE_DIAMETER = 156;    // Matches Chain Lightning Cannon AoE diameter (78 * 2 = 156px)
+export const BIT_RENDER_LEN_MIN = 0.90;         // Each slash random length: 10% shorter (0.90x)...
+export const BIT_RENDER_LEN_MAX = 1.30;         // ...to 30% longer (1.30x) than Lightning Cannon AoE diameter
+
+// SECTOR 10 GHOST PROCESS (FATAL.ERR) & PURGE CAPSULE (FORCE QUIT) CONSTANTS
+export const GHOST_PROCESS_START_SECTOR = 10;   // Elite Tier: Ghost Process debuts Sector 10+ (and Hard Mode!)
+export const GHOST_PROCESS_HP = 4;              // 1st Form (Ghost Process): 4 HP floating glitch skull
+export const GHOST_FATAL_HP = 24;               // 2nd Form (Fatal.ERR): 24 HP distorted horror skull
+export const GHOST_TRANSFORM_DELAY = 6.0;       // Transforms into Fatal.ERR if alive 6.0s (max 1 on field at a time!)
+export const GHOST_TRANSFORM_ANIM = 0.65;       // Distorted morph sequence duration into Fatal.ERR
+export const GHOST_MOVE_SPEED = 112;            // Matches Pulsar electro ball travel speed (~112 px/s)
+export const GHOST_FATAL_CHASE_DELAY = 12.0;    // After 12.0s in 2nd Form, deliberately pursues closer to player
+export const GHOST_FIRE_MIN_INTERVAL = 2.4;     // 1st Form fireball cadence min (2nd Form has NO ranged attacks!)
+export const GHOST_FIRE_MAX_INTERVAL = 3.4;     // 1st Form fireball cadence max
+export const GHOST_FIREBALL_SPEED = 235;        // Floating glitch fireball speed
+export const GHOST_FIREBALL_RADIUS = 13;        // 3x bigger than regular enemy bullets (~4.2px -> 13px)
+export const GHOST_WRAP_PAUSE = 0.34;           // Brief offscreen glitch phase before reappearing from another edge
+export const GHOST_BLAST_RADIUS = 78;           // Same AoE radius as Lightning Cannon (78px)
+export const GHOST_BLAST_PWR_DMG_MULT = 0.50;   // -50% power-up damage when caught in 1st Form glitch flame
+export const GHOST_BLAST_DEBUFF_DUR = 8.0;      // 8.0s power-up damage reduction duration
+export const GHOST_FATAL_BLAST_RADIUS = Math.round(78 * 1.20); // 94px (+20% larger glitch flame on Fatal.ERR death!)
+export const GHOST_FATAL_BURN_DUR = 8.0;        // 8.0s burning glitch gauge disabling power-ups (except Force Quit / Purge!)
+export const GHOST_DROP_PURGE = 0.10;           // 10% Purge Capsule drop chance
+export const PURGE_POWERUP_START_SECTOR = 10;   // Purge Capsule (Force Quit) unlocks Sector 10+
+export const FORCE_QUIT_TOGGLE_INTERVAL = 1.0;  // 1.0s alternation between Enemy Zone & Player Dodge Zone
+export const FORCE_QUIT_DUR = 2.6;              // Random staggered purge across 2.0-3.0s window (zero lag!)
+
 export const MIRAI_LASER_DMG_MULT = 0.67;       // 33% damage resistance vs Continuous Laser for Mirai Legion Poly/Botnets & Solo Polymorphs
 export const MIRAI_LEGION_POLY_HP = 20;         // Mirai Legion [Offense] Polymorph has 20 HP; killing it destroys its Botnets too!
 export const MIRAI_LEGION_DEFENSE_POLY_HP = 32; // Mirai Legion [Defense] Polymorph has 32 HP; killing it destroys its Botnets too!
@@ -163,6 +211,12 @@ export const MIRAI_LEGION_BLITZ_SPEED_MULT = 1.2; // Mirai Legion Botnets blitz 
 export const MIRAI_LEGION_TRIPLE_VOLLEY_CHANCE = 0.40; // 40% chance on a Legion attack to throw a 3-Botnet triple spread (otherwise 1 dead-on shot)
 export const MIRAI_DEFENSE_BLITZ_SPEED_MULT = 0.5; // Defense Mirai Legion launches Botnets at half the blitz speed of Offense (276 px/s)
 export const MIRAI_DEFENSE_ENTRY_FIRE_DELAY = 3.0; // 3.0s grace delay after Defense Mirai Legion flies into formation before firing
+export const MIRAI_DEFENSE_ATTACK_MIN = 4.58;      // Defense attack interval min (2.75 / 0.60 -> 40% slower attack speed!)
+export const MIRAI_DEFENSE_ATTACK_MAX = 6.00;      // Defense attack interval max (3.60 / 0.60 -> 40% slower attack speed!)
+export const MIRAI_OFFENSE_SWARM_AFTER_ATTACKS = 3;// Offense Legion rolls rapid all-Botnet barrage after every 3 normal attacks
+export const MIRAI_OFFENSE_SWARM_CHANCE = 0.40;    // 40% chance to trigger rapid all-Botnet barrage
+export const MIRAI_OFFENSE_SWARM_INTERVAL = 0.24;  // Rapid sequential re-targeted launch cadence (0.24s per Botnet)
+export const MIRAI_OFFENSE_SWARM_LOCK_DUR = 0.34;  // Snappier lock telegraph during rapid barrage (fresh aim per launch!)
 export const MIRAI_OFFENSE_MAX_BOTNETS = 9;     // Offensive Mirai Legions: max 9 Botnets (faster blitz launches; 1-shot when launched!)
 export const MIRAI_DEFENSE_MAX_BOTNETS = 15;    // Defensive Mirai Legions: max 15 Botnets (defensive shield formations)
 export const MIRAI_POLY_PAYLOAD_DROP = 0.25;    // Typical Master rate (25%) for Payload Capsule from Legion Polymorph ONLY
@@ -193,9 +247,11 @@ export const UNIT_META = {
   FLUX_ENFORCER:        { tier: 3, cost: 3, minSec: ELITE_FLUX_START_SECTOR },
   NULL_ENFORCER:        { tier: 3, cost: 3, minSec: ELITE_NULL_START_SECTOR },
   POLYMORPH:            { tier: 3, cost: 3, minSec: POLYMORPH_START_SECTOR },
+  BIT_BUG:              { tier: 3, cost: 3, minSec: BIT_BUG_START_SECTOR },
   SENTRY:               { tier: 3, cost: 3, minSec: SENTRY_START_SECTOR },
   ALPHA_CENTOID:        { tier: 3, cost: 3, minSec: ALPHA_CENTOID_START_SECTOR },
   PULSAR:               { tier: 3, cost: 3, minSec: PULSAR_START_SECTOR },
+  GHOST_PROCESS:        { tier: 3, cost: 3, minSec: GHOST_PROCESS_START_SECTOR },
   MASTER_FLUX_ENFORCER: { tier: 4, cost: 6, minSec: MASTER_START_SECTOR },
   MASTER_NULL_ENFORCER: { tier: 4, cost: 6, minSec: MASTER_START_SECTOR },
   CENTOPHAGE:           { tier: 4, cost: 6, minSec: CENTOPHAGE_START_SECTOR },
@@ -219,12 +275,14 @@ export const CAPSULE_UNLOCK_SECTORS = {
   CYAN: CYAN_POWERUP_START_SECTOR,
   RED: RED_POWERUP_START_SECTOR,
   PURPLE: PURPLE_POWERUP_START_SECTOR,
+  CIPHER: CIPHER_POWERUP_START_SECTOR,
   PAYLOAD: PAYLOAD_POWERUP_START_SECTOR,
   FORCEFIELD: FORCEFIELD_POWERUP_START_SECTOR,
   YELLOW: YELLOW_POWERUP_START_SECTOR,
   CLONE: CLONE_POWERUP_START_SECTOR,
   PLASMA: PLASMA_POWERUP_START_SECTOR,
-  BEACON: BEACON_POWERUP_START_SECTOR
+  BEACON: BEACON_POWERUP_START_SECTOR,
+  PURGE: PURGE_POWERUP_START_SECTOR
 };
 export const HARD_MODE_MAX_UNLOCK_SECTOR = Math.max(
   ...Object.values(UNIT_META).map(m => m.minSec || 1),
@@ -372,10 +430,30 @@ export const COLORS = {
   forcefieldBright: '#f5f9ff',
   forcefieldDeep: '#4b5fd9',
   forcefieldRose: '#ff6488',
-  // Saved Palette A ("Obsidian Aurora") reserved for upcoming enemy Ghost Process
+  // Palette A ("Obsidian Aurora" — old Metamorph palette!) for Ghost Process / Fatal.ERR & Purge Capsule (Force Quit)
   metamorphAuroraCyan: '#4dfff6',
   metamorphAuroraBlue: '#21a6ff',
   metamorphAuroraViolet: '#8a5cff',
+  ghostHull: '#06080f',
+  ghostOutline: '#f5f8ff',
+  ghostCyan: '#4dfff6',
+  ghostBlue: '#21a6ff',
+  ghostIndigo: '#6c5cff',
+  ghostViolet: '#b46bff',
+  // Bit Bug (Initial) & Cipher Capsule (Bit Render) palette: Dark Red + Crimson + subtle Dark Purple & Dark Blue
+  cipherDarkRed: '#5c081a',
+  cipherRed: '#e8173c',
+  cipherBrightRed: '#ff4263',
+  cipherDarkPurple: '#4d1773',
+  cipherDarkBlue: '#152e8a',
+  cipherGlint: '#ffc2ce',
+  // Cell-divided 1-HP Bit Bug palette: Blue / Purple / Red
+  bitBugInvDark: '#131d5c',
+  bitBugInvTeal: '#2858e8',
+  bitBugInvCyan: '#4a86ff',
+  bitBugInvLime: '#8d3dff',
+  bitBugInvGold: '#ff284d',
+  bitBugInvBright: '#d4dcff',
   white: '#ecffff'
 };
 
@@ -526,7 +604,7 @@ export const ARCHIVE_ENTRIES = [
       { label: 'FLUX THREAD', value: `Refracts into ${RED_LASER_FLUX_REFRACT_SPEED_MULT}x-speed laser bolts (${FLUX_THREAD_MAX_REFRACTIONS} refractions break thread)` },
       { label: 'BLOCKED BY', value: 'Null Threads, Sentry ByteShields & Mirai Legions' },
       { label: 'STRONG VS', value: 'Normal Tier (2x DMG) • All Flux Enforcers (+50% DMG)', tone: 'strong' },
-      { label: 'WEAK VS', value: 'All Null Enforcers (-50% DMG) • Mirai Legions & Solo Poly (-33%)', tone: 'warn' },
+      { label: 'WEAK VS', value: 'All Null Enforcers (-50%) • Mirai/Solo Poly (-33%) • Bit Bugs (-75%)', tone: 'warn' },
       { label: 'HOW TO GET', value: `${_fmtSec(RED_POWERUP_START_SECTOR)}+ • 10% Elite Null • 25% Master Null` }
     ],
     fullDesc: `Red power-up (${_fmtSec(RED_POWERUP_START_SECTOR)}+ • drops from Elite Null at 10%, Master Null at 25%, Elite Flux at 2%, Master Flux at 5%, plus floating capsules, 1UP reserves & Light Prisms) — charges ${_LASER_SECS}s of nose-locked continuous beam firing (drains ONLY while firing, ${RED_LASER_TICK_DMG} dmg @ ${RED_LASER_TICK_MULT}x tick rate = ~${_LASER_DPS} dmg/sec per ship so fast swipes never miss). Deals ${RED_LASER_VS_NORMAL_MULT}x DPS to Normal tier (Drones & Interceptors) and +50% (${RED_LASER_VS_FLUX_MULT}x) to Elite & Master Flux Enforcers, while dealing -50% (${RED_LASER_VS_NULL_MULT}x) to Elite & Master Null Enforcers and -33% to Mirai Legion Polymorphs, Legion Botnets & Solo Polymorphs. Pierces regular ships cleanly; hitting a Cyan Flux Thread refracts the beam into slowed red laser-bolts moving ${RED_LASER_FLUX_REFRACT_SPEED_MULT}x faster than other refracted bullets (each refraction counts toward shattering the Flux Thread after ${FLUX_THREAD_MAX_REFRACTIONS} refractions). Blocked by crimson Null Threads (chips to shatter in ~1s), Sentry ByteShields, Mirai Legion Botnets & Mirai Legion Polymorphs.`,
@@ -550,7 +628,7 @@ export const ARCHIVE_ENTRIES = [
     specRows: [
       { label: 'EFFECT', value: 'Waves void enemy bullets • Cannon shatters Threads & bullets' },
       { label: 'CANNON', value: `Double-tap Fire after Wave ${ARC_WAVE_MAX} (${CANNON_AUTO_FIRE_DELAY}s auto) — must hit target` },
-      { label: 'WEAK VS', value: 'All Centoids, Super Centoids & Centophages (-50% DMG)', tone: 'warn' }
+      { label: 'WEAK VS', value: 'All Centoids (-50% DMG) • Bit Bugs (-75% DMG)', tone: 'warn' }
     ],
     fullDesc: `Purple power-up (${_fmtSec(PURPLE_POWERUP_START_SECTOR)}+ • drops from Master Enforcers at 10%, Elite Enforcers & Metamorphs at 2%, Sentries at 1%, plus floating capsules, 1UP reserves & Light Prisms) — charges ${ARC_WAVE_MAX} wide bullet-voiding Arc Waves dealing ${ARC_WAVE_DMG} dmg each (stopped by Sentry ByteShields; all Centoids resist Arc Waves & Arc Cannon by 50%). After the ${ARC_WAVE_MAX}th wave, double-tap Fire to launch an impact-detonating Arc Cannon Shot dealing ${CANNON_SHOT_DMG}.0 dmg across a ${CANNON_AOE_RADIUS}px AOE blast that voids all enemy bullets and shatters all Flux/Null Threads inside (Tap 1 supercharges with violent vibration; Tap 2 fires, or auto-fires after ${CANNON_AUTO_FIRE_DELAY}s — must hit an enemy, wing, shield or Null Thread to detonate).`,
     desc: ''
@@ -697,6 +775,53 @@ export const ARCHIVE_ENTRIES = [
     desc: ''
   },
   {
+    id: 'CAPSULE_CIPHER',
+    name: 'BIT RENDER',
+    badge: `POWER-UP • ${_fmtSec(CIPHER_POWERUP_START_SECTOR)}+`,
+    badgeClass: 'cipher',
+    cardClass: 'tier-pwr-cipher',
+    stats: [
+      { text: 'CRIMSON X-SLASH', cls: 'warn' },
+      { text: 'STACKABLE', cls: 'emerald' }
+    ],
+    statBoxes: [
+      { label: 'SLASH DMG', value: `${BIT_RENDER_DMG}.0`, sub: 'PER X-CROSS', tone: 'dmg' },
+      { label: 'AMMO', value: `${BIT_RENDER_MAX_SHOTS}`, sub: `${BIT_RENDER_FIRE_INTERVAL}s CADENCE`, tone: 'ammo' },
+      { label: 'X SPAN', value: `${Math.round(BIT_RENDER_BASE_DIAMETER * BIT_RENDER_LEN_MIN)}–${Math.round(BIT_RENDER_BASE_DIAMETER * BIT_RENDER_LEN_MAX)}px`, sub: `${BIT_RENDER_SPEED_MULT}x BOLT SPD`, tone: 'cannon' }
+    ],
+    specRows: [
+      { label: 'ATTACK SPEED', value: `${BIT_RENDER_FIRE_INTERVAL}s charge cycle per X-cross shot (replaces regular bolts)` },
+      { label: 'IMPACT EFFECT', value: 'Pixelated dark-red, crimson, purple & blue X-slash cleaving intersecting foes' },
+      { label: 'HOW TO GET', value: `${_fmtSec(CIPHER_POWERUP_START_SECTOR)}+ • ${_fmtPct(BIT_BUG_DROP_CIPHER)} Bit Bug lineage clear • Light Prism pool` }
+    ],
+    fullDesc: `Dark-red, crimson, dark-purple & dark-blue Cipher Capsule (${_fmtSec(CIPHER_POWERUP_START_SECTOR)}+ • ${_fmtPct(BIT_BUG_DROP_CIPHER)} drop when clearing a Bit Bug lineage, plus floating capsules, 1UP reserves & Light Prism pool) — replaces regular Aurex bolts with ${BIT_RENDER_MAX_SHOTS} conserved high-velocity cross-bolts (${BIT_RENDER_SPEED_MULT}x regular Aurex shot speed) on a ${BIT_RENDER_FIRE_INTERVAL}s charge cycle (still stacks with other power-ups). Landing a hit carves a razor-sharp pixelated cross "X" slash in dark red, crimson, subtle dark purple & dark blue, with each arm rolling a random tip-to-tip length between 10% shorter and 30% longer than the Lightning Cannon AoE diameter (${Math.round(BIT_RENDER_BASE_DIAMETER * BIT_RENDER_LEN_MIN)}–${Math.round(BIT_RENDER_BASE_DIAMETER * BIT_RENDER_LEN_MAX)}px), dealing ${BIT_RENDER_DMG}.0 damage to every enemy, wing, shield & Null Thread it cuts (once per X).`,
+    desc: ''
+  },
+  {
+    id: 'CAPSULE_PURGE',
+    name: 'FORCE QUIT',
+    badge: `POWER-UP • ${_fmtSec(PURGE_POWERUP_START_SECTOR)}+`,
+    badgeClass: 'ghost',
+    cardClass: 'tier-pwr-purge',
+    stats: [
+      { text: 'ZONE TERMINATOR', cls: 'gold' },
+      { text: 'BURN-IMMUNE', cls: 'emerald' }
+    ],
+    statBoxes: [
+      { label: 'ZONE SELECT', value: `${FORCE_QUIT_TOGGLE_INTERVAL.toFixed(0)}s FLIP`, sub: 'ENEMY / DODGE', tone: 'buff' },
+      { label: 'PURGE TIME', value: `${FORCE_QUIT_DUR.toFixed(1)}s`, sub: 'STAGGERED', tone: 'ammo' },
+      { label: 'EFFECT', value: 'INSTA-KILL', sub: 'ALL IN ZONE', tone: 'cannon' }
+    ],
+    specRows: [
+      { label: 'HOW TO USE', value: `Alternates every ${FORCE_QUIT_TOGGLE_INTERVAL.toFixed(1)}s between Enemy Zone & Player Dodge Zone — tap Fire to lock` },
+      { label: 'PURGE FIELD', value: 'Cannot shoot while purging; destroys enemies, ByteShields, threads & bullets' },
+      { label: 'SPECIAL', value: 'Works even while Fatal.ERR burns & disables your Power-Up Gauge!', tone: 'strong' },
+      { label: 'HOW TO GET', value: `${_fmtSec(PURGE_POWERUP_START_SECTOR)}+ • ${_fmtPct(GHOST_DROP_PURGE)} Ghost Process / Fatal.ERR • Light Prism pool` }
+    ],
+    fullDesc: `Obsidian Aurora Purge Capsule (${_fmtSec(PURGE_POWERUP_START_SECTOR)}+ • ${_fmtPct(GHOST_DROP_PURGE)} Ghost Process & Fatal.ERR drop, plus floating capsules, 1UP reserves & Light Prism pool) — once activated, an Obsidian Aurora glitch zone preview alternates every ${FORCE_QUIT_TOGGLE_INTERVAL.toFixed(1)}s between the upper Enemy Zone and lower Player Dodge Zone. Tap Fire to engulf the highlighted zone in a glitch containment field for ${FORCE_QUIT_DUR.toFixed(1)}s (weapons locked during execution), terminating every enemy, Sentry ByteShield, Enforcer Wing, Flux/Null Thread, bullet & Pulsar hazard inside in random staggered order with Zero-Day-style Obsidian Aurora glitch explosions. Immune to Fatal.ERR's 8-second burning-gauge power-up lockout!`,
+    desc: ''
+  },
+  {
     id: 'DRONE',
     name: 'DRONE',
     badge: 'NORMAL',
@@ -793,6 +918,34 @@ export const ARCHIVE_ENTRIES = [
     desc: `Master-tier parasitic Overlord Centoid (${_fmtSec(CENTOPHAGE_START_SECTOR)}+, 50% resistant to Arc Wave & Arc Cannon) moving ${CENTOPHAGE_SPEED_MULT}x faster than Centoids & Super Centoids. Every ${CENTOPHAGE_CHECK_INTERVAL}s rolls ${_fmtPct(CENTOPHAGE_CHASE_CHANCE)} to hunt a non-Centoid entity (${CENTOPHAGE_FAIL_COOLDOWN}s cooldown on miss) and devour it to grow: +1 segment for Normal, +2 for Advanced, and +3 for Elite prey! Independent drops: ${_fmtPct(CENTOPHAGE_DROP_PLASMA)} Plasma Rings, ${_fmtPct(CENTOPHAGE_DROP_CLONE)} Clones, ${_fmtPct(CENTOPHAGE_DROP_LIGHTNING)} Chain Lightning.`
   },
   {
+    id: 'BIT_BUG',
+    name: 'BIT BUG',
+    badge: `ELITE • ${_fmtSec(BIT_BUG_START_SECTOR)}+`,
+    badgeClass: 'cipher',
+    cardClass: 'tier-bitbug',
+    stats: [
+      { text: `HP: ${BIT_BUG_INIT_HP} -> ${BIT_BUG_CLONE_HP}`, cls: '' },
+      { text: `1->${BIT_BUG_SPLIT_COUNT} SPLIT (MAX ${BIT_BUG_MAX_DIVISIONS}x)`, cls: 'warn' },
+      { text: '75% LASER & ARC RESIST', cls: 'warn' },
+      { text: `DROP: ${_fmtPct(BIT_BUG_DROP_CIPHER)}C / ${_fmtPct(BIT_BUG_DROP_BEACON)}B`, cls: 'gold' }
+    ],
+    desc: `Alien TRON-style digital grid crawler (${_fmtSec(BIT_BUG_START_SECTOR)}+, max ${BIT_BUG_MAX_INITIAL} per round start). Starts at ${BIT_BUG_INIT_HP} HP in Cipher crimson/purple/blue armor to prevent spawn-camping, never shoots, and divides immediately ${BIT_BUG_FIRST_SPLIT_DELAY.toFixed(0)}s after entering formation into ${BIT_BUG_SPLIT_COUNT} blue/purple/red ${BIT_BUG_CLONE_HP}-HP bugs that glide slowly across the grid. Only 1 daughter bug per split stays fertile (marked by a pulsing red core), dividing every ${BIT_BUG_SPLIT_INTERVAL.toFixed(0)}s up to ${BIT_BUG_MAX_DIVISIONS} total divisions (max 10 per lineage). Both initial and divided Bit Bugs resist Continuous Laser & all Arc Wave / Arc Cannon damage by 75%. Clearing a full lineage rolls ${_fmtPct(BIT_BUG_DROP_CIPHER)} Cipher Capsule (Bit Render) and ${_fmtPct(BIT_BUG_DROP_BEACON)} Pulse Beacon.`
+  },
+  {
+    id: 'GHOST_PROCESS',
+    name: 'GHOST PROCESS',
+    badge: `ELITE • ${_fmtSec(GHOST_PROCESS_START_SECTOR)}+`,
+    badgeClass: 'ghost',
+    cardClass: 'tier-ghost',
+    stats: [
+      { text: `HP: ${GHOST_PROCESS_HP} / ${GHOST_FATAL_HP} (FATAL.ERR)`, cls: 'warn' },
+      { text: `${GHOST_TRANSFORM_DELAY.toFixed(0)}s MORPH (1 MAX)`, cls: 'gold' },
+      { text: 'OFF-SCREEN WRAP', cls: 'emerald' },
+      { text: `DROP: ${_fmtPct(GHOST_DROP_PURGE)} PURGE`, cls: '' }
+    ],
+    desc: `Obsidian Aurora floating glitch skull (${_fmtSec(GHOST_PROCESS_START_SECTOR)}+, ${GHOST_PROCESS_HP} HP) drifting at electro-ball speed and wrapping off-screen to emerge from another edge (never counts as re-entry). Fires oversized 3x glitch fireballs in 1st form; defeating it bursts a ${GHOST_BLAST_RADIUS}px glitch flame cutting player power-up DMG by 50% for ${GHOST_BLAST_DEBUFF_DUR.toFixed(0)}s. If alive for ${GHOST_TRANSFORM_DELAY.toFixed(0)}s (max 1 active at a time), mutates into distorted 2nd form FATAL.ERR (${GHOST_FATAL_HP} HP, no ranged shots; deliberately closes in after ${GHOST_FATAL_CHASE_DELAY.toFixed(0)}s). Touching FATAL.ERR wipes ALL shields at once (including Prism Shields), or deducts 2 lives if unshielded! Defeating FATAL.ERR bursts a ${GHOST_FATAL_BLAST_RADIUS}px (+20%) glitch flame that sets your Power-Up Gauge on fire for ${GHOST_FATAL_BURN_DUR.toFixed(0)}s, disabling all power-ups & buttons except Force Quit / Purge Capsule. ${_fmtPct(GHOST_DROP_PURGE)} Purge Capsule drop.`
+  },
+  {
     id: 'SENTRY',
     name: 'SENTRY',
     badge: `ELITE • ${_fmtSec(SENTRY_START_SECTOR)}+`,
@@ -832,7 +985,7 @@ export const ARCHIVE_ENTRIES = [
       { text: `${_fmtPct(SOLO_POLY_PAYLOAD_DROP)} ZERO-DAY DROP`, cls: 'gold' },
       { text: 'KILL TO RELEASE', cls: 'emerald' }
     ],
-    desc: `Master-sized shifting prism malware engine (${_fmtSec(POLYMORPH_START_SECTOR)}+, ${POLYMORPH_HP} HP, 33% resistant to Continuous Laser). Appears as a swap-in across normal waves, full formations, and Challenges (2% chance). In sector waves, ${POLYMORPH_FORMATION_INFECT_DELAY}s after flying into formation (when out of Botnets), it magnetizes & infects up to ${POLYMORPH_MAX_BOTNETS} Normal–Elite tier entities at once into personal Botnets and fires them one at a time every ${POLYMORPH_BOTNET_FIRE_INTERVAL}s (Challenge solo Polymorphs must be visible on screen first). Defeating it releases & restores its surviving Botnets back to their original enemies and rolls a ${_fmtPct(SOLO_POLY_PAYLOAD_DROP)} Zero-Day Payload drop (or 4% random unlocked capsule)!`
+    desc: `Master-sized shifting prism malware engine (${_fmtSec(POLYMORPH_START_SECTOR)}+, ${POLYMORPH_HP} HP, 33% resistant to Continuous Laser). Appears as a swap-in across normal waves, full formations, and Challenges (2% chance). In sector waves, ${POLYMORPH_FORMATION_INFECT_DELAY}s after flying into formation (when out of Botnets), it magnetizes & infects up to ${POLYMORPH_MAX_BOTNETS} Normal–Elite tier entities at once into personal Botnets and fires them one at a time every ${POLYMORPH_BOTNET_FIRE_INTERVAL}s (Challenge solo Polymorphs must be visible on screen first). Defeating it pushes its surviving Botnets outward from orbit as they restore to their original enemies and rolls a ${_fmtPct(SOLO_POLY_PAYLOAD_DROP)} Zero-Day Payload drop (or 4% random unlocked capsule)!`
   },
   {
     id: 'METAMORPH',
@@ -843,10 +996,10 @@ export const ARCHIVE_ENTRIES = [
     stats: [
       { text: `HP: ${METAMORPH_HP}`, cls: 'warn' },
       { text: `SNIPER (${METAMORPH_FIRE_MIN_INTERVAL}-${METAMORPH_FIRE_MAX_INTERVAL}s • FRIENDLY FIRE)`, cls: 'gold' },
-      { text: `24 HP: -75% PWR • 12 HP: ABSORB +12 HP`, cls: 'emerald' },
+      { text: `24 HP: -75% PWR • 12 HP: DOWNLOAD +12 HP`, cls: 'emerald' },
       { text: `DROP: ${_fmtPct(METAMORPH_DROP_BEACON)}B / ${_fmtPct(METAMORPH_DROP_PAYLOAD)}Z / ${_fmtPct(METAMORPH_DROP_PLASMA)}P / ${_fmtPct(METAMORPH_DROP_PURPLE)}A`, cls: '' }
     ],
-    desc: `Adaptive Master-tier signal-teal & glitch-magenta prism dreadnought (${_fmtSec(METAMORPH_START_SECTOR)}+, ${METAMORPH_HP} HP, takes ${BEACON_METAMORPH_DMG_MULT}x damage from Pulse Beacons). Fires high-velocity lightly-homing sniper lances (${METAMORPH_BULLET_SPEED} px/s) every ${METAMORPH_FIRE_MIN_INTERVAL}–${METAMORPH_FIRE_MAX_INTERVAL}s that rip straight through allies, shields & non-piercable units for ${METAMORPH_SNIPER_ALLY_DMG} friendly-fire dmg (passes through Flux Threads, deals ${METAMORPH_SNIPER_NULL_THREAD_DMG} dmg through Null Threads; ally kills grant no score). At ${METAMORPH_ADAPT_HP} HP, permanently resists the power-up that dealt the most damage by 75% (cannot resist normal Aurex shots). At ${METAMORPH_ABSORB_HP} HP, absorbs a random Elite or Master unit while regenerating ${METAMORPH_REGEN_TOTAL} HP (disables sniper in Mirai Legion & Flux/Null Enforcer forms). Drops: ${_fmtPct(METAMORPH_DROP_BEACON)} Pulse Beacon, ${_fmtPct(METAMORPH_DROP_PAYLOAD)} Zero-Day, ${_fmtPct(METAMORPH_DROP_PLASMA)} Plasma Rings, ${_fmtPct(METAMORPH_DROP_PURPLE)} Arc Wave.`
+    desc: `Adaptive Master-tier signal-teal & glitch-magenta prism dreadnought (${_fmtSec(METAMORPH_START_SECTOR)}+, ${METAMORPH_HP} HP, takes ${BEACON_METAMORPH_DMG_MULT}x damage from Pulse Beacons). Fires high-velocity lightly-homing sniper lances (${METAMORPH_BULLET_SPEED} px/s) every ${METAMORPH_FIRE_MIN_INTERVAL}–${METAMORPH_FIRE_MAX_INTERVAL}s that rip straight through allies, shields & non-piercable units for ${METAMORPH_SNIPER_ALLY_DMG} friendly-fire dmg (passes through Flux Threads, deals ${METAMORPH_SNIPER_NULL_THREAD_DMG} dmg through Null Threads; ally kills grant no score). At ${METAMORPH_ADAPT_HP} HP, permanently resists the power-up that dealt the most damage by 75% (cannot resist normal Aurex shots). At ${METAMORPH_ABSORB_HP} HP, downloads a random Elite or Master unit's powers while regenerating ${METAMORPH_REGEN_TOTAL} HP (disables sniper in Mirai Legion & Flux/Null Enforcer forms). Drops: ${_fmtPct(METAMORPH_DROP_BEACON)} Pulse Beacon, ${_fmtPct(METAMORPH_DROP_PAYLOAD)} Zero-Day, ${_fmtPct(METAMORPH_DROP_PLASMA)} Plasma Rings, ${_fmtPct(METAMORPH_DROP_PURPLE)} Arc Wave.`
   },
   {
     id: 'MIRAI_LEGION',
@@ -857,10 +1010,10 @@ export const ARCHIVE_ENTRIES = [
     stats: [
       { text: `CORE: ${MIRAI_LEGION_POLY_HP} / ${MIRAI_LEGION_DEFENSE_POLY_HP} HP`, cls: 'warn' },
       { text: '33% LASER RESIST • BLOCKS PIERCE', cls: 'emerald' },
-      { text: '1/3 SPREAD • +20% BLITZ', cls: 'gold' },
+      { text: '1/3 SPREAD • OFFENSE BARRAGE', cls: 'gold' },
       { text: `${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} PAYLOAD DROP`, cls: '' }
     ],
-    desc: `Master-tier Polymorph + Botnet mini-formation (${_fmtSec(MIRAI_LEGION_START_SECTOR)}+, immune to Centophage devour) with 8 formations. Both Legion Polymorphs & Legion Botnets resist Continuous Laser by 33% and block Laser piercing! Offensive Legions (Chrome-Violet/Mint, ${MIRAI_LEGION_POLY_HP}-HP core, ≤${MIRAI_OFFENSE_MAX_BOTNETS} ${MIRAI_LEGION_OFFENSE_BOTNET_HP}-HP Botnets) launch fast 1-shot blitzers; Defensive Legions (Coral/Cobalt, ${MIRAI_LEGION_DEFENSE_POLY_HP}-HP core, ≤${MIRAI_DEFENSE_MAX_BOTNETS} ${MIRAI_LEGION_DEFENSE_BOTNET_HP}-HP Botnets) wait ${MIRAI_DEFENSE_ENTRY_FIRE_DELAY}s after entering and fire at half speed. Legion Botnets blitz 20% faster (${Math.round(BOTNET_BLITZ_SPEED * MIRAI_LEGION_BLITZ_SPEED_MULT)} / ${Math.round(BOTNET_BLITZ_SPEED * MIRAI_LEGION_BLITZ_SPEED_MULT * MIRAI_DEFENSE_BLITZ_SPEED_MULT)} px/s), and every attack launches either a single aimed Botnet or a simultaneous 3-Botnet triple spread! At 33% HP, the Polymorph shifts remaining Botnets frontward to shield itself. Defeated Botnets can be replaced ${MIRAI_LEGION_REPLACE_DELAY}s later (max ${MIRAI_LEGION_MAX_REPLACEMENTS} per Legion); if left with nothing to grab for ${POLYMORPH_EMPTY_DIVE_DELAY}s, the Polymorph dives like a regular ship. Killing the Polymorph wipes its Botnets (${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} Payload drop; Legion Botnets do not drop power-ups).`
+    desc: `Master-tier Polymorph + Botnet mini-formation (${_fmtSec(MIRAI_LEGION_START_SECTOR)}+, immune to Centophage devour) with 8 formations. Both Legion Polymorphs & Legion Botnets resist Continuous Laser by 33% and block Laser piercing! Offensive Legions (Chrome-Violet/Mint, ${MIRAI_LEGION_POLY_HP}-HP core, ≤${MIRAI_OFFENSE_MAX_BOTNETS} ${MIRAI_LEGION_OFFENSE_BOTNET_HP}-HP Botnets) launch fast 1-shot blitzers, and after every ${MIRAI_OFFENSE_SWARM_AFTER_ATTACKS} normal attacks roll ${_fmtPct(MIRAI_OFFENSE_SWARM_CHANCE)} to rapidly barrage ALL available Botnets (re-targeting you on every launch)! Defensive Legions (Coral/Cobalt, ${MIRAI_LEGION_DEFENSE_POLY_HP}-HP core, ≤${MIRAI_DEFENSE_MAX_BOTNETS} ${MIRAI_LEGION_DEFENSE_BOTNET_HP}-HP Botnets) wait ${MIRAI_DEFENSE_ENTRY_FIRE_DELAY}s after entering and fire at a 40% slower cadence (${MIRAI_DEFENSE_ATTACK_MIN.toFixed(1)}–${MIRAI_DEFENSE_ATTACK_MAX.toFixed(1)}s) with half blitz speed. Legion Botnets blitz 20% faster (${Math.round(BOTNET_BLITZ_SPEED * MIRAI_LEGION_BLITZ_SPEED_MULT)} / ${Math.round(BOTNET_BLITZ_SPEED * MIRAI_LEGION_BLITZ_SPEED_MULT * MIRAI_DEFENSE_BLITZ_SPEED_MULT)} px/s), and normal attacks launch either a single aimed Botnet or a simultaneous 3-Botnet triple spread! At 33% HP, the Polymorph shifts remaining Botnets frontward to shield itself. Defeated Botnets can be replaced ${MIRAI_LEGION_REPLACE_DELAY}s later (max ${MIRAI_LEGION_MAX_REPLACEMENTS} per Legion); if left with nothing to grab for ${POLYMORPH_EMPTY_DIVE_DELAY}s, the Polymorph dives like a regular ship. Killing the Polymorph wipes its Botnets (${_fmtPct(MIRAI_POLY_PAYLOAD_DROP)} Payload drop; Legion Botnets do not drop power-ups).`
   },
   {
     id: 'FLUX_ENFORCER',

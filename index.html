@@ -7,36 +7,37 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=0.2.22m">
+  <link rel="stylesheet" href="css/style.css?v=0.2.22s">
   <script type="importmap">
     {
       "imports": {
         "./js/animator.js": "./js/animator.js?v=0.1.3",
-        "./js/audio.js": "./js/audio.js?v=0.2.19",
-        "./js/config.js": "./js/config.js?v=0.2.22o",
-        "./js/enemies.js": "./js/enemies.js?v=0.2.22o",
+        "./js/audio.js": "./js/audio.js?v=0.2.22s",
+        "./js/config.js": "./js/config.js?v=0.2.22t",
+        "./js/enemies.js": "./js/enemies.js?v=0.2.22s",
         "./js/enforcers.js": "./js/enforcers.js?v=0.2.22",
-        "./js/field_guide.js": "./js/field_guide.js?v=0.2.22",
-        "./js/formation_designer.js": "./js/formation_designer.js?v=0.2.22k",
+        "./js/field_guide.js": "./js/field_guide.js?v=0.2.22t",
+        "./js/formation_designer.js": "./js/formation_designer.js?v=0.2.22s",
+        "./js/ghost_bitbug.js": "./js/ghost_bitbug.js?v=0.2.22t",
         "./js/leaderboard.js": "./js/leaderboard.js?v=0.2.5d",
-        "./js/main.js": "./js/main.js?v=0.2.21f",
-        "./js/mirai.js": "./js/mirai.js?v=0.2.22j",
-        "./js/player.js": "./js/player.js?v=0.2.22",
-        "./js/powerups.js": "./js/powerups.js?v=0.2.22f",
-        "./js/prism_reveal.js": "./js/prism_reveal.js?v=0.2.19",
-        "./js/projectiles.js": "./js/projectiles.js?v=0.2.22",
-        "./js/renderer.js": "./js/renderer.js?v=0.2.22h",
-        "./js/renderers/saturn_enemy_sprites.js": "./js/renderers/saturn_enemy_sprites.js?v=0.2.19",
-        "./js/renderers/saturn_fx.js": "./js/renderers/saturn_fx.js?v=0.2.22",
-        "./js/renderers/saturn_pixel_sprites.js": "./js/renderers/saturn_pixel_sprites.js?v=0.2.19",
-        "./js/sandbox.js": "./js/sandbox.js?v=0.2.22n",
-        "./js/sectors_guide.js": "./js/sectors_guide.js?v=0.2.22l",
+        "./js/main.js": "./js/main.js?v=0.2.22s",
+        "./js/mirai.js": "./js/mirai.js?v=0.2.22s",
+        "./js/player.js": "./js/player.js?v=0.2.22t",
+        "./js/powerups.js": "./js/powerups.js?v=0.2.22s",
+        "./js/prism_reveal.js": "./js/prism_reveal.js?v=0.2.22s",
+        "./js/projectiles.js": "./js/projectiles.js?v=0.2.22s",
+        "./js/renderer.js": "./js/renderer.js?v=0.2.22s",
+        "./js/renderers/saturn_enemy_sprites.js": "./js/renderers/saturn_enemy_sprites.js?v=0.2.22t",
+        "./js/renderers/saturn_fx.js": "./js/renderers/saturn_fx.js?v=0.2.22t",
+        "./js/renderers/saturn_pixel_sprites.js": "./js/renderers/saturn_pixel_sprites.js?v=0.2.22s",
+        "./js/sandbox.js": "./js/sandbox.js?v=0.2.22s",
+        "./js/sectors_guide.js": "./js/sectors_guide.js?v=0.2.22t",
         "./js/skins.js": "./js/skins.js?v=0.1.3",
-        "./js/special_enemies.js": "./js/special_enemies.js?v=0.2.22e",
+        "./js/special_enemies.js": "./js/special_enemies.js?v=0.2.22s",
         "./js/sprite_loader.js": "./js/sprite_loader.js?v=0.1.3",
         "./js/sprite_manifest.js": "./js/sprite_manifest.js?v=0.1.3",
-        "./js/sprites.js": "./js/sprites.js?v=0.2.19",
-        "./js/ui.js": "./js/ui.js?v=0.2.22h",
+        "./js/sprites.js": "./js/sprites.js?v=0.2.22t",
+        "./js/ui.js": "./js/ui.js?v=0.2.22s",
         "./js/utils.js": "./js/utils.js?v=0.1.3"
       }
     }
@@ -106,6 +107,20 @@
             <span id="pill-shock-time">2.0s</span>
           </div>
           <div class="status-track"><div id="pill-shock-fill" class="status-fill"></div></div>
+        </div>
+        <div id="pill-ghost-dmg" class="status-pill ghost-dmg hidden">
+          <div class="status-row">
+            <span>PWR DMG -50%</span>
+            <span id="pill-ghost-dmg-time">8.0s</span>
+          </div>
+          <div class="status-track"><div id="pill-ghost-dmg-fill" class="status-fill"></div></div>
+        </div>
+        <div id="pill-gauge-burn" class="status-pill gauge-burn hidden">
+          <div class="status-row">
+            <span>GAUGE FIRE // LOCKED</span>
+            <span id="pill-gauge-burn-time">8.0s</span>
+          </div>
+          <div class="status-track"><div id="pill-gauge-burn-fill" class="status-fill"></div></div>
         </div>
       </div>
 
@@ -738,6 +753,6 @@
     <div id="crt-overlay" aria-hidden="true"></div>
   </div>
 
-  <script type="module" src="js/main.js?v=0.2.21f"></script>
+  <script type="module" src="js/main.js?v=0.2.22s"></script>
 </body>
 </html>

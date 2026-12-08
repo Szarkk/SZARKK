@@ -233,7 +233,9 @@ const POWERUP_RGB = {
   YELLOW: { stroke: [255, 232, 68], fill: [232, 166, 18], glow: [255, 224, 52] },
   CLONE: { stroke: [162, 128, 255], fill: [56, 78, 230], glow: [138, 61, 255] },
   PLASMA: { stroke: [204, 255, 0], fill: [78, 48, 184], glow: [45, 255, 122] },
-  PAYLOAD: { stroke: [255, 59, 154], fill: [38, 240, 200], glow: [255, 42, 133] }
+  PAYLOAD: { stroke: [255, 59, 154], fill: [38, 240, 200], glow: [255, 42, 133] },
+  CIPHER: { stroke: [255, 66, 99], fill: [77, 23, 115], glow: [232, 23, 60] },
+  PURGE: { stroke: [77, 255, 246], fill: [108, 92, 255], glow: [180, 107, 255] }
 };
 
 function sampleRgbWave(types, phase, channel, alpha = 1) {
@@ -626,16 +628,20 @@ export function drawFighterClone(ctx, cl, time = 0, skinId = 'alpha_test') {
 }
 
 export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySkinId = 'alpha_test') {
+  if (!e || e.ghostOffscreen) return;
   const isMasterEnforcer = e.type === 'MASTER_FLUX_ENFORCER' || e.type === 'MASTER_NULL_ENFORCER';
   const isPolymorph = e.type === 'POLYMORPH';
   const isMetamorph = e.type === 'METAMORPH';
+  const isGhost = e.type === 'GHOST_PROCESS';
+  const isGhostFatal = isGhost && e.ghostPhase === 2;
+  const isBitBug = e.type === 'BIT_BUG';
   const isMiraiMaster = isPolymorph && !!e.miraiLegionId;
   const isMaster = isMasterEnforcer || isMiraiMaster || isMetamorph;
   const isPulsar = e.type === 'PULSAR';
-  const isElite = isMaster || e.type === 'FLUX_ENFORCER' || e.type === 'NULL_ENFORCER' || isPulsar || isPolymorph;
+  const isElite = isMaster || e.type === 'FLUX_ENFORCER' || e.type === 'NULL_ENFORCER' || isPulsar || isPolymorph || isGhost || (isBitBug && !e.isBitBugClone);
   const scale = overrideScale !== null
     ? overrideScale
-    : ((isPolymorph || isMetamorph) ? 1.0 : (isMasterEnforcer ? 1.45 : (isPulsar ? 1.25 : (isElite ? 1.3 : 1.0))));
+    : ((isPolymorph || isMetamorph || isGhost || isBitBug) ? 1.0 : (isMasterEnforcer ? 1.45 : (isPulsar ? 1.25 : (isElite ? 1.3 : 1.0))));
   const flash = (e.hitFlash || 0) > 0;
   const infected = !!e._drawInfected || (e.infectedTimer || 0) > 0;
   const damaged = e.hp < e.maxHp;
@@ -674,11 +680,11 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
       ctx.restore();
     }
 
-    if (overrideScale === null && (damaged || e.isChallengeElite || e.hpBuffed) && e.hp > 0) {
+    if (overrideScale === null && (damaged || isGhostFatal || e.isChallengeElite || e.hpBuffed) && e.hp > 0) {
       const isCentophageHead = e.type === 'CENTOPHAGE' && e.isCentoidHead;
-      const bw = isMaster ? 48 : (e.isChallengeElite ? 44 : (isElite ? 38 : (isCentophageHead ? 32 : (e.maxHp >= 2 ? 26 : 18))));
+      const bw = (isMaster || isGhostFatal) ? 48 : (e.isChallengeElite ? 44 : (isElite ? 38 : (isCentophageHead ? 32 : (e.maxHp >= 2 ? 26 : 18))));
       const bx = Math.round(e.x - bw / 2);
-      const by = Math.round(e.y - (isMaster ? 36 : (isElite ? 30 : (e.maxHp >= 2 ? 23 : 18))));
+      const by = Math.round(e.y - ((isMaster || isGhostFatal) ? 36 : (isElite ? 30 : (e.maxHp >= 2 ? 23 : 18))));
       const ratio = clamp(e.hp / e.maxHp, 0, 1);
       ctx.save();
       ctx.fillStyle = 'rgba(2, 8, 18, 0.92)';
@@ -687,20 +693,38 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
         ? COLORS.nullRed
         : ((e.type === 'FLUX_ENFORCER' || e.type === 'MASTER_FLUX_ENFORCER')
           ? COLORS.cyan
-          : (e.type === 'METAMORPH'
-            ? (e.absorbedColor || COLORS.metamorphGold)
-            : (e.type === 'PULSAR'
-              ? COLORS.yellow
-              : (e.type === 'POLYMORPH'
-                ? miraiPal.hexPoly
-                : (e.type === 'BOTNET'
-                  ? miraiPal.hexBot
-                  : (e.type === 'CENTOPHAGE'
-                    ? COLORS.centophageAcid
-                    : (e.type === 'ALPHA_CENTOID'
-                      ? COLORS.alphaPink
-                      : (e.type === 'CENTOID' ? COLORS.centoidGreen : COLORS.gold))))))));
+          : (e.type === 'GHOST_PROCESS'
+            ? (isGhostFatal ? COLORS.ghostViolet : COLORS.ghostCyan)
+            : (e.type === 'BIT_BUG'
+              ? (e.isBitBugClone ? COLORS.bitBugInvCyan : COLORS.cipherBrightRed)
+              : (e.type === 'SENTRY'
+                ? COLORS.forcefieldIce
+                : (e.type === 'METAMORPH'
+                  ? (e.absorbedColor || COLORS.metamorphGold)
+                  : (e.type === 'PULSAR'
+                    ? COLORS.yellow
+                    : (e.type === 'POLYMORPH'
+                      ? miraiPal.hexPoly
+                      : (e.type === 'BOTNET'
+                        ? miraiPal.hexBot
+                        : (e.type === 'CENTOPHAGE'
+                          ? COLORS.centophageAcid
+                          : (e.type === 'ALPHA_CENTOID'
+                            ? COLORS.alphaPink
+                            : (e.type === 'CENTOID' ? COLORS.centoidGreen : COLORS.gold)))))))))));
       ctx.fillRect(bx, by, Math.round(bw * ratio), 3);
+
+      // Fatal.ERR compact label badge above HP bar!
+      if (isGhostFatal) {
+        const txt = e.ghostChasing ? 'FATAL.ERR // LOCK' : 'FATAL.ERR';
+        ctx.font = '400 6.8px "Silkscreen", ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(6, 8, 15, 0.88)';
+        const tw = Math.ceil(ctx.measureText(txt).width) + 6;
+        ctx.fillRect(Math.round(e.x - tw * 0.5), by - 11, tw, 9);
+        ctx.fillStyle = e.ghostChasing ? '#ffffff' : COLORS.ghostCyan;
+        ctx.fillText(txt, Math.round(e.x), by - 4);
+      }
 
       // Metamorph compact live phase indicator (75% Resistance + Absorbed form!)
       if (isMetamorph && (e.resistedPowerup || e.absorbedType)) {
@@ -1487,6 +1511,77 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
       ctx.fillRect(-18, 12, 3, 3);
       ctx.fillRect(15, 12, 3, 3);
     }
+  } else if (e.type === 'GHOST_PROCESS') {
+    // Alpha Vector Obsidian Aurora Floating Glitch Skull (1st Form & distorted 2nd Form Fatal.ERR)
+    const fatal = e.ghostPhase === 2 || (e.ghostTransforming || 0) > 0;
+    const r = fatal ? 17 : 13;
+    const tick = Math.floor(time * (fatal ? 16 : 10));
+    const jit = fatal && tick % 3 === 0 ? ((tick % 2 === 0 ? 1 : -1) * 2.5) : 0;
+    const strokeCol = flash ? '#ffffff' : (fatal ? COLORS.ghostViolet : COLORS.ghostCyan);
+    ctx.fillStyle = '#06080f';
+    ctx.strokeStyle = flash ? '#ffffff' : '#f5f8ff';
+    ctx.shadowColor = strokeCol;
+    ctx.shadowBlur = fatal ? 18 : 12;
+    ctx.lineWidth = fatal ? 2.0 : 1.6;
+    ctx.beginPath();
+    ctx.arc(jit, -2, r, Math.PI * 0.92, Math.PI * 2.08);
+    ctx.lineTo(r * 0.65, r * 0.85);
+    ctx.lineTo(-r * 0.65, r * 0.85);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Eyes
+    ctx.fillStyle = COLORS.ghostCyan;
+    ctx.fillRect(-r * 0.56 + jit, -r * 0.28, fatal ? 6 : 4, fatal ? 6 : 4);
+    ctx.fillStyle = COLORS.ghostViolet;
+    ctx.fillRect(r * 0.18 + jit, -r * 0.22, fatal ? 6 : 4, fatal ? 6 : 4);
+    if (fatal) {
+      const jd = 3 + Math.sin(time * 6) * 2.5;
+      ctx.strokeStyle = COLORS.ghostViolet;
+      ctx.strokeRect(-r * 0.52, r * 0.85 + jd, r * 1.04, 5);
+    }
+  } else if (e.type === 'BIT_BUG') {
+    // Alpha Vector TRON-1982 Grid Bug: compact core + 4 long skinny drafting-tool legs
+    // Initial 6-HP parent: Cipher crimson/purple/blue; 1-HP divided clones: Blue/Purple/Red!
+    const isClone = !!e.isBitBugClone;
+    const sc = isClone ? 0.94 : 1.0;
+    const main = flash ? '#ffffff' : (isClone ? COLORS.bitBugInvCyan : COLORS.cipherBrightRed);
+    const sec = isClone ? COLORS.bitBugInvLime : COLORS.cipherDarkPurple;
+    const tipCol = isClone ? COLORS.bitBugInvGold : COLORS.cipherGlint;
+    const fill = isClone ? '#0b1038' : '#2a040e';
+    const w = Math.sin((e.legClock || time * 5.2) * Math.PI) * 2;
+    ctx.save();
+    ctx.scale(sc, sc);
+    ctx.strokeStyle = main;
+    ctx.fillStyle = fill;
+    ctx.shadowColor = main;
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 1.25;
+    // 4 long skinny double-jointed TRON 1982 drafting-tool legs keeping full ~36x30 outer span
+    ctx.beginPath();
+    for (const sx of [-1, 1]) {
+      const sw = sx < 0 ? w : -w;
+      ctx.moveTo(sx * 4, -3);
+      ctx.lineTo(sx * 9, -12 + sw);
+      ctx.lineTo(sx * 15, -13 + sw * 0.5);
+      ctx.lineTo(sx * 18, -4 + sw);
+      ctx.moveTo(sx * 4, 2);
+      ctx.lineTo(sx * 12, -sw);
+      ctx.lineTo(sx * 16, 7 - sw * 0.5);
+      ctx.lineTo(sx * 15, 15 + sw);
+    }
+    ctx.stroke();
+    // Small compact angular diamond carapace
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -6); ctx.lineTo(6, -2); ctx.lineTo(5, 4);
+    ctx.lineTo(0, 6); ctx.lineTo(-5, 4); ctx.lineTo(-6, -2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = e.bitBugCanSplit ? (Math.sin(time * 10) > 0 ? '#ffffff' : tipCol) : sec;
+    ctx.fillRect(-2, -2, 4, 4);
+    ctx.restore();
   }
 
   // Zero-Day Infected Legacy Gradient Aura + Subtle Glitch Slices
@@ -1637,6 +1732,10 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
   const isPayload = type === 'PAYLOAD';
   const isBeacon = type === 'BEACON';
   const isForcefield = type === 'FORCEFIELD';
+  const isCipher = type === 'CIPHER';
+  const isPurge = type === 'PURGE';
+  const purgeShift = isPurge ? Math.floor(time * 6) % 4 : 0;
+  const purgeRamp = [COLORS.ghostCyan, COLORS.ghostBlue, COLORS.ghostIndigo, COLORS.ghostViolet];
   const mainCol = isCyan
     ? COLORS.cyan
     : (isPurple
@@ -1651,7 +1750,11 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
               ? COLORS.payloadTeal
               : (isForcefield
                 ? '#9AB0FF'
-                : (isClone ? COLORS.cloneBlue : COLORS.nullRed)))))));
+                : (isCipher
+                  ? COLORS.cipherRed
+                  : (isPurge
+                    ? purgeRamp[purgeShift]
+                    : (isClone ? COLORS.cloneBlue : COLORS.nullRed)))))))));
   const glowCol = isCyan
     ? '#9efcff'
     : (isPurple
@@ -1666,7 +1769,11 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
               ? COLORS.payloadMagenta
               : (isForcefield
                 ? '#F5F9FF'
-                : (isClone ? COLORS.clonePurple : '#ff8ca0')))))));
+                : (isCipher
+                  ? COLORS.cipherDarkPurple
+                  : (isPurge
+                    ? '#f5f8ff'
+                    : (isClone ? COLORS.clonePurple : '#ff8ca0')))))))));
   const fillCol = isCyan
     ? '#041d2e'
     : (isPurple
@@ -1681,7 +1788,11 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
               ? '#072420'
               : (isForcefield
                 ? '#0C112E'
-                : (isClone ? '#0b0c2e' : '#26040b')))))));
+                : (isCipher
+                  ? '#1a0410'
+                  : (isPurge
+                    ? '#06080f'
+                    : (isClone ? '#0b0c2e' : '#26040b')))))))));
   const px = crisp ? Math.max(1, Math.round(scale)) : (2.6 * scale);
   const half = 4.5 * px;
   const pulse = 0.8 + Math.sin(time * 7) * 0.2;
@@ -1811,6 +1922,41 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
     // Mini protected ship core centered inside dome
     dot(0, 0, W);
     dot(0, 1, R);
+  } else if (isCipher) {
+    // Cipher Capsule (Bit Render) — Dark-red, crimson, dark-purple & dark-blue cross "X" slash emblem!
+    const dot = (gx, gy, col) => {
+      ctx.fillStyle = col;
+      ctx.fillRect((gx - 0.5) * px, (gy - 0.5) * px, px, px);
+    };
+    dot(-2, -2, COLORS.cipherDarkBlue); dot(2, -2, COLORS.cipherDarkPurple);
+    dot(-2, 2, COLORS.cipherDarkPurple); dot(2, 2, COLORS.cipherDarkBlue);
+    dot(-2, -1, COLORS.cipherDarkRed); dot(2, 1, COLORS.cipherDarkRed);
+    dot(-1, -1, COLORS.cipherBrightRed); dot(1, -1, COLORS.cipherBrightRed);
+    dot(-1, 1, COLORS.cipherBrightRed); dot(1, 1, COLORS.cipherBrightRed);
+    dot(-2, -2, COLORS.cipherRed); dot(2, 2, COLORS.cipherRed);
+    dot(2, -2, COLORS.cipherRed); dot(-2, 2, COLORS.cipherRed);
+    dot(0, -2, COLORS.cipherDarkPurple); dot(0, 2, COLORS.cipherDarkBlue);
+    dot(0, 0, '#ffffff');
+  } else if (isPurge) {
+    // Purge Capsule (Force Quit) — Obsidian Aurora mini pixel skull / termination glyph!
+    const dot = (gx, gy, col) => {
+      ctx.fillStyle = col;
+      ctx.fillRect((gx - 0.5) * px, (gy - 0.5) * px, px, px);
+    };
+    const W = '#f5f8ff';
+    const C = COLORS.ghostCyan;
+    const V = COLORS.ghostViolet;
+    const B = COLORS.ghostBlue;
+    // Skull brow & cheeks
+    dot(-1, -2, W); dot(0, -2, W); dot(1, -2, W);
+    dot(-2, -1, C); dot(0, -1, W); dot(2, -1, V);
+    dot(-2, 0, W);  dot(0, 0, B);  dot(2, 0, W);
+    // Glowing eye sockets
+    dot(-1, -1, '#06080f'); dot(1, -1, '#06080f');
+    dot(-1, 0, C); dot(1, 0, V);
+    // Teeth / jaw
+    dot(-1, 1, W); dot(0, 1, '#06080f'); dot(1, 1, W);
+    dot(-1, 2, B); dot(0, 2, W); dot(1, 2, V);
   } else {
     // Continuous Vertical Laser Beam Pixel Icon
     if (crisp) {

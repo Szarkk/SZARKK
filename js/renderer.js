@@ -26,8 +26,12 @@ import { renderSpriteEffects } from './animator.js';
 import { getAurexSkinMeta, getEnemySkinMeta } from './skins.js';
 import {
   drawBeaconShieldAura,
+  drawBitRenderFx,
   drawDeathCrossLightning,
   drawEnemyFireDisabledSparks,
+  drawForceQuitOverlay,
+  drawGhostDeathFlames,
+  drawGhostSmokeTrail,
   drawGlitchBlast,
   drawLightningShield,
   drawPixelAoeBlast,
@@ -731,6 +735,31 @@ export function renderFrame(game) {
     }
   }
 
+  // Also draw predatory hunt lock-lines for any Metamorph with downloaded Centophage powers chasing a mob!
+  for (const m of game.enemies) {
+    if (m.type !== 'METAMORPH' || m.state !== 'METAMORPH_CENTOID' || !m.absorbedState || !m.absorbedState.isCentophageCopy) continue;
+    const tid = m.absorbedState.chaseTargetId;
+    if (tid === null || tid === undefined) continue;
+    const prey = game.enemies.find(e => e.id === tid && !e.isCentoid);
+    if (!prey) continue;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(204, 255, 0, 0.45)';
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(m.x, m.y);
+    ctx.lineTo(prey.x, prey.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const lockR = (prey.hitRadius || 16) + 4 + Math.sin(game.clock * 14) * 2;
+    ctx.strokeStyle = COLORS.centophageAcid;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(prey.x, prey.y, lockR, game.clock * 4, game.clock * 4 + Math.PI * 1.35);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // 5b) Solo Polymorph & Mirai Legion Magnetic Corruption Tethers
   for (const dr of game.enemies) {
     if (dr.state !== 'MAGNETIZED' || !dr.magnetByPolyId) continue;
@@ -824,6 +853,13 @@ export function renderFrame(game) {
 
   // 5d) Pulse Beacon Aiming Rail, Sweeping/Anchored Orb & Expanding Pulse Rings
   drawPulseBeaconFx(ctx, game, isPixelPlayerFx);
+
+  // 5d2) Ghost Process / Fatal.ERR lingering glitch-smoke wisps behind enemy sprites
+  for (const e of game.enemies) {
+    if (e.type === 'GHOST_PROCESS' && !e.ghostOffscreen) {
+      drawGhostSmokeTrail(ctx, e);
+    }
+  }
 
   // Draw Centoid heads in a second pass so weak-point heads always sit cleanly on top of body segments
   const enemyAnimTime = (game.sandboxMode && game.sandboxPauseAnim) ? 0 : game.clock;
@@ -1564,6 +1600,10 @@ export function renderFrame(game) {
     }
   }
 
+  // 10h) Ghost Process / Fatal.ERR Glitch Flame AoE Blasts & Bit Render (Cipher) Organic X-Cross Slashes
+  drawGhostDeathFlames(ctx, game.ghostFlames, game.clock, isPixelEnemyFx);
+  drawBitRenderFx(ctx, game, game.clock, isPixelPlayerFx);
+
   // 11) Regular White, Zero-Day Glitch, Refracted Red Laser Bolts, Ricocheted Bolts, Clone Dark-Purple Bolts & Purple Player Bullets (bound to Ship Skin!)
   for (const b of game.playerBullets) {
     if (isPixelPlayerFx) {
@@ -1847,6 +1887,25 @@ export function renderFrame(game) {
       ctx.restore();
       continue;
     }
+    if (eb.ghostFireball) {
+      const r = eb.radius || 13;
+      const g = ctx.createRadialGradient(eb.x, eb.y, 2, eb.x, eb.y, r + 4);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.38, COLORS.ghostCyan);
+      g.addColorStop(0.72, COLORS.ghostViolet);
+      g.addColorStop(1, 'rgba(6, 8, 15, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(eb.x, eb.y, r + 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#f5f8ff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(eb.x, eb.y, r * 0.85, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
     ctx.fillStyle = eb.color;
     ctx.shadowColor = eb.color;
     ctx.shadowBlur = 8;
@@ -1949,6 +2008,9 @@ export function renderFrame(game) {
     ctx.strokeRect(1.5, 1.5, LOGICAL_W - 3, LOGICAL_H - 3);
     ctx.restore();
   }
+
+  // 13a) Force Quit (Purge Capsule) 1s Zone Alternation Selector & 2.6s Obsidian Aurora Glitch Field!
+  drawForceQuitOverlay(ctx, game, game.clock);
 
   // 13b) Glowing Green + Dark Purple + Yellow Arena Containment Border (Plasma Rings 8s timer!)
   if (game.plasmaRingState && game.plasmaRingState.borderActive) {

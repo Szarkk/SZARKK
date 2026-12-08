@@ -115,6 +115,26 @@ export const CAPSULE_PRISM_STYLES = {
     bg: '#0c112e',
     pip: '#f5f9ff',
     halo: 'rgba(142, 164, 255, 0.60)'
+  },
+  CIPHER: {
+    cls: 'pwr-cipher',
+    main: '#e8173c',
+    top: '#ff4263',
+    sides: '#5c081a',
+    bot: '#4d1773',
+    bg: '#1c0512',
+    pip: '#152e8a',
+    halo: 'rgba(232, 23, 60, 0.62)'
+  },
+  PURGE: {
+    cls: 'pwr-purge',
+    main: '#4dfff6',
+    top: '#f5f8ff',
+    sides: '#21a6ff',
+    bot: '#b46bff',
+    bg: '#06080f',
+    pip: '#6c5cff',
+    halo: 'rgba(77, 255, 246, 0.62)'
   }
 };
 

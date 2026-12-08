@@ -10,6 +10,7 @@
    ========================================================================= */
 
 import { COLORS, MIRAI_PALETTES, SATURN_PALETTE } from '../config.js';
+import { clamp } from '../utils.js';
 
 // Neutral brushed steel / gunmetal mechanical trim ramp for 32-bit armor depth
 const STEEL = ['#0B0E16', '#2B3242', '#5A657C', '#98A4BC', '#DDE5F2'];
@@ -1050,6 +1051,7 @@ function getMetamorphResistColor(src) {
   if (src === 'PLASMA') return COLORS.centophageAcid;
   if (src === 'PAYLOAD') return COLORS.payloadMagenta;
   if (src === 'BEACON') return COLORS.beaconEmerald;
+  if (src === 'CIPHER') return COLORS.cipherBrightRed;
   return '#ffffff';
 }
 
@@ -1406,10 +1408,429 @@ function drawEnemyBodyDispatch(ctx, cx, cy, e, time) {
     case 'SENTRY':
       drawSentry32(ctx, cx, cy, e, time);
       break;
+    case 'GHOST_PROCESS':
+      drawGhostProcess32(ctx, cx, cy, e, time);
+      break;
+    case 'BIT_BUG':
+      drawBitBug32(ctx, cx, cy, e, time);
+      break;
     default:
       drawDrone32(ctx, cx, cy, e, time);
       break;
   }
+}
+
+/* -------------------------------------------------------------------------
+   10f. GHOST PROCESS (Sector 10+ Elite — 1st Form: 4 HP, 2nd Form: FATAL.ERR 24 HP)
+        Uses reserved Palette A ("Obsidian Aurora"):
+        #4dfff6 -> #21a6ff -> #6c5cff -> #b46bff, #06080f hull + #f5f8ff 1px outline.
+        Floating digital skull with glitch-design rising smoke effect!
+   ------------------------------------------------------------------------- */
+function drawGhostProcess32(ctx, cx, cy, e, time) {
+  const px = makePx(ctx, cx, cy);
+  const isFatal = e.ghostPhase === 2;
+  const morphing = (e.ghostTransforming || 0) > 0;
+  const nearMorph = !isFatal && (e.ghostAliveTimer || 0) > 4.2;
+  const phase = (e.animPhase || 0);
+  const tick = Math.floor(time * (isFatal ? 18 : 11) + phase * 5);
+  const bob = Math.round(Math.sin(time * (isFatal ? 4.4 : 3.1) + phase) * (isFatal ? 2 : 1.5));
+
+  const hull = '#06080f';
+  const rim = '#f5f8ff';
+  const aCyan = sampleObsidianAuroraGradient(time * 0.45 + 0.0);
+  const aBlue = sampleObsidianAuroraGradient(time * 0.45 + 0.25);
+  const aInd = sampleObsidianAuroraGradient(time * 0.45 + 0.52);
+  const aVio = sampleObsidianAuroraGradient(time * 0.45 + 0.78);
+  const smokeCols = ['#4dfff6', '#21a6ff', '#6c5cff', '#b46bff'];
+
+  if (isFatal || morphing) {
+    // 2ND FORM: FATAL.ERR — Larger, warped, unhinged creepy glitch skull!
+    const tearX = ((tick % 5 === 0) || morphing) ? ((tick % 2 === 0 ? 1 : -1) * (morphing ? 4 : 2)) : 0;
+    const jawDrop = 3 + Math.round((0.5 + 0.5 * Math.sin(time * 5.8 + phase)) * 4);
+    const chaseGlare = !!e.ghostChasing;
+
+    // 1) Rising glitch-smoke shroud wisps framing the skull (horizontal corrupted pixel slabs!)
+    for (let k = 0; k < 10; k++) {
+      const h = (tick * 3 + k * 7) % 24;
+      const sx = Math.round(Math.sin(k * 2.3 + time * 4.2) * (15 + (k % 3) * 5)) - 4;
+      const sy = 14 - h - Math.round((k % 4) * 5) + bob;
+      const sw = 5 + ((k + tick) % 6);
+      const sh = 2 + (k % 2);
+      px(sx, sy, sw, sh, smokeCols[(k + tick) % 4]);
+      if (k % 3 === 0) px(sx + 1, sy - 2, Math.max(2, sw - 3), 1, '#06080f');
+    }
+    // Lower jagged glitch-smoke tail ribbons dripping downward
+    for (let c = -14; c <= 12; c += 4) {
+      const drop = 5 + ((Math.abs(c * 3) + tick * 2) % 10);
+      px(c, 16 + bob, 3, drop, (c + tick) % 2 === 0 ? aVio : aBlue);
+      px(c + 1, 18 + bob + Math.floor(drop * 0.5), 2, 2, hull);
+    }
+
+    // 2) Orbiting cracked skull shards
+    for (let s = 0; s < 4; s++) {
+      const sa = time * 2.6 + s * Math.PI * 0.5;
+      const rx = Math.round(Math.cos(sa) * 23);
+      const ry = Math.round(Math.sin(sa) * 19) + bob;
+      px(rx - 2, ry - 2, 4, 4, rim);
+      px(rx - 1, ry - 1, 2, 2, s % 2 === 0 ? aVio : aCyan);
+    }
+
+    // 3) Chromatic ghost-echo silhouette splits behind cranium
+    px(-15 - 2, -16 + bob, 30, 22, aCyan);
+    px(-15 + 2, -16 + bob, 30, 22, aVio);
+
+    // 4) Distorted asymmetric Obsidian cranium with crisp 1px #f5f8ff spectral outline
+    const ux = tearX;
+    px(-13 + ux, -21 + bob, 26, 2, rim);
+    px(-16 + ux, -19 + bob, 32, 3, rim);
+    px(-18 + ux, -16 + bob, 36, 12, rim);
+    px(-16, -4 + bob, 32, 9, rim);
+    px(-13, 5 + bob, 26, 5, rim);
+
+    // Obsidian void skull interior (#06080f)
+    px(-12 + ux, -20 + bob, 24, 2, hull);
+    px(-15 + ux, -18 + bob, 30, 3, hull);
+    px(-17 + ux, -15 + bob, 34, 11, hull);
+    px(-15, -4 + bob, 30, 8, hull);
+    px(-12, 4 + bob, 24, 5, hull);
+
+    // Inner Aurora gradient bone contour shading & diagonal glitch cracks
+    px(-11 + ux, -19 + bob, 22, 2, aBlue);
+    px(-14 + ux, -17 + bob, 6, 2, aCyan);
+    px(8 + ux, -17 + bob, 6, 2, aVio);
+    px(-16 + ux, -13 + bob, 2, 8, aCyan);
+    px(14 + ux, -13 + bob, 2, 8, aVio);
+    // Jagged forehead fracture crack glowing electric aurora
+    px(-2 + ux, -20 + bob, 2, 4, aCyan);
+    px(0 + ux, -16 + bob, 2, 3, rim);
+    px(-1 + ux, -13 + bob, 2, 3, aVio);
+    px(1 + ux, -11 + bob, 3, 2, aInd);
+    // Cheekbone fractures
+    px(-14, 1 + bob, 5, 2, aBlue);
+    px(9, 1 + bob, 5, 2, aVio);
+
+    // 5) Asymmetric creepy hollow vortex eye sockets (left tall jagged, right wide skewed!) + vertical glitch-tears dripping down
+    // Left eye
+    px(-12 + ux, -10 + bob, 9, 9, aCyan);
+    px(-11 + ux, -9 + bob, 7, 7, hull);
+    px(-10 + ux, -7 + bob, 5, 4, aBlue);
+    px(-9 + ux + (tick % 3 - 1), -6 + bob, 3, 2, chaseGlare ? '#ffffff' : rim);
+    // Drip from left eye
+    px(-10, -1 + bob, 2, 6 + (tick % 4), aCyan);
+    px(-7, 0 + bob, 1, 4 + ((tick + 1) % 3), aInd);
+    // Right eye (slightly lower/wider for uncanny horror!)
+    px(3 + ux, -9 + bob, 10, 9, aVio);
+    px(4 + ux, -8 + bob, 8, 7, hull);
+    px(5 + ux, -6 + bob, 6, 4, aInd);
+    px(7 + ux - (tick % 3 - 1), -5 + bob, 3, 2, chaseGlare ? '#ffffff' : rim);
+    // Drip from right eye
+    px(8, 0 + bob, 2, 7 + ((tick + 2) % 4), aVio);
+    px(5, 1 + bob, 1, 4 + (tick % 3), aCyan);
+
+    // Split inverted-heart nasal void
+    px(-2, -2 + bob, 4, 5, aInd);
+    px(-1, -1 + bob, 2, 4, hull);
+    px(-1, -2 + bob, 1, 2, rim);
+
+    // Upper jagged fangs
+    for (let tx = -10; tx <= 8; tx += 4) {
+      const fH = (Math.abs(tx) === 6 || tx === -2) ? 5 : 3;
+      px(tx, 8 + bob, 2, fH, rim);
+      px(tx, 8 + bob + fH - 1, 2, 1, aCyan);
+    }
+
+    // 6) Unhinged screaming lower jaw with erratic teeth
+    const jy = 11 + jawDrop + bob;
+    px(-11 - Math.floor(tearX * 0.5), jy, 22, 6, rim);
+    px(-10 - Math.floor(tearX * 0.5), jy + 1, 20, 4, hull);
+    px(-9 - Math.floor(tearX * 0.5), jy + 3, 18, 2, aVio);
+    for (let tx = -8; tx <= 6; tx += 4) {
+      px(tx - Math.floor(tearX * 0.5), jy - 2, 2, 3, rim);
+    }
+
+    // 7) Live horizontal glitch tear slice bar slashing across skull
+    if (tick % 2 === 0 || morphing) {
+      const sy = -14 + ((tick * 11) % 26) + bob;
+      px(-19, sy, 38, 1, tick % 4 === 0 ? '#ffffff' : (tick % 3 === 0 ? aCyan : aVio));
+    }
+    return;
+  }
+
+  // 1ST FORM: GHOST PROCESS (4 HP) — Crisp floating Obsidian Aurora digital skull + glitch smoke!
+  const jx = nearMorph && tick % 2 === 0 ? (tick % 4 === 0 ? 2 : -2) : 0;
+
+  // 1) Glitch-design rising smoke effect behind & beneath skull
+  for (let k = 0; k < 7; k++) {
+    const rise = (tick * 2 + k * 6) % 18;
+    const sx = Math.round(Math.sin(k * 2.1 + time * 3.5) * 11) - 3;
+    const sy = 10 - rise - (k % 3) * 3 + bob;
+    const sw = 4 + ((k + tick) % 5);
+    px(sx, sy, sw, 2, smokeCols[(k + tick) % 4]);
+  }
+  // Stepped floating glitch-smoke wisps trailing under jaw
+  for (let c = -9; c <= 7; c += 4) {
+    const tail = 3 + ((Math.abs(c) + tick) % 6);
+    px(c, 12 + bob, 3, tail, (c + tick) % 2 === 0 ? aCyan : aInd);
+  }
+
+  // 2) Crisp 1px #f5f8ff spectral outline cranium
+  px(-9 + jx, -15 + bob, 18, 2, rim);
+  px(-12 + jx, -13 + bob, 24, 3, rim);
+  px(-14 + jx, -10 + bob, 28, 10, rim);
+  px(-12 + jx, 0 + bob, 24, 6, rim);
+  px(-9 + jx, 6 + bob, 18, 5, rim);
+
+  // 3) Deep #06080f Obsidian hull fill
+  px(-8 + jx, -14 + bob, 16, 2, hull);
+  px(-11 + jx, -12 + bob, 22, 3, hull);
+  px(-13 + jx, -9 + bob, 26, 9, hull);
+  px(-11 + jx, 0 + bob, 22, 5, hull);
+  px(-8 + jx, 5 + bob, 16, 5, hull);
+
+  // 4) Scrolling Obsidian Aurora crown & temple sheen
+  px(-7 + jx, -13 + bob, 14, 2, aCyan);
+  px(-10 + jx, -11 + bob, 4, 2, aBlue);
+  px(6 + jx, -11 + bob, 4, 2, aVio);
+  px(-12 + jx, -8 + bob, 2, 6, aBlue);
+  px(10 + jx, -8 + bob, 2, 6, aVio);
+  px(-10 + jx, 3 + bob, 3, 2, aInd);
+  px(7 + jx, 3 + bob, 3, 2, aCyan);
+
+  // 5) Glowing hollow skull eye sockets
+  for (const sx of [-1, 1]) {
+    const ex = sx < 0 ? -9 : 3;
+    px(ex + jx, -6 + bob, 6, 6, sx < 0 ? aCyan : aVio);
+    px(ex + 1 + jx, -5 + bob, 4, 4, hull);
+    px(ex + 2 + jx, -4 + bob, 2, 2, sx < 0 ? '#4dfff6' : '#b46bff');
+    px(ex + 2 + jx, -4 + bob, 1, 1, '#ffffff');
+  }
+
+  // Nasal diamond slit
+  px(-1 + jx, 0 + bob, 2, 3, aBlue);
+  px(-1 + jx, 1 + bob, 2, 1, rim);
+
+  // Floating segmented pixel teeth along lower jaw
+  for (let tx = -6; tx <= 4; tx += 3) {
+    px(tx + jx, 7 + bob, 2, 3, rim);
+    px(tx + jx, 10 + bob, 2, 1, aCyan);
+  }
+
+  // Subtle horizontal scanline glitch warning flicker as 6s transform approaches
+  if (nearMorph && tick % 3 === 0) {
+    const wy = -10 + ((tick * 7) % 18) + bob;
+    px(-15, wy, 30, 1, tick % 2 === 0 ? '#4dfff6' : '#b46bff');
+  }
+}
+
+/* -------------------------------------------------------------------------
+   10g. BIT BUG (Sector 04+ Elite — TRON 1982 Grid Bug alien crawler)
+        - Compact angular central pod suspended on 4 LONG, razor-skinny
+          sharp-angled drafting-tool legs ("daddy-longlegs crossed with a
+          drafting tool"), preserving full ~36x30 outer enemy diameter!
+        - Initial 6-HP parent: Cipher crimson/dark-red + subtle purple & blue
+        - Cell-divided 1-HP clones: Blue / Purple / Red palette
+        - Fertile carrier shows pulsing dorsal mitosis core!
+   ------------------------------------------------------------------------- */
+function drawBitBugPixLine(px, x0, y0, x1, y1, col, thickness = 1) {
+  let ix0 = Math.round(x0);
+  let iy0 = Math.round(y0);
+  const ix1 = Math.round(x1);
+  const iy1 = Math.round(y1);
+  const dx = Math.abs(ix1 - ix0);
+  const dy = Math.abs(iy1 - iy0);
+  const sx = ix0 < ix1 ? 1 : -1;
+  const sy = iy0 < iy1 ? 1 : -1;
+  let err = dx - dy;
+  for (let guard = 0; guard < 48; guard++) {
+    px(ix0, iy0, thickness, thickness, col);
+    if (ix0 === ix1 && iy0 === iy1) break;
+    const e2 = err * 2;
+    if (e2 > -dy) { err -= dy; ix0 += sx; }
+    if (e2 < dx) { err += dx; iy0 += sy; }
+  }
+}
+
+function drawSingleBitBugBody(px, isClone, isFertile, splitUrgent, stepPhase, scaleMult, time) {
+  // Initial 6-HP Cipher crimson-dominant parent vs 1-HP Blue / Purple / Red cell-divided clone!
+  const p = isClone
+    ? {
+        out: '#050412',
+        dark: '#131d5c',
+        mid: '#2858e8',
+        bright: '#4a86ff',
+        purple: '#8d3dff',
+        purpleDark: '#4d1773',
+        accent: '#ff284d', // crisp crimson-red leg tips, eyes & fertile nucleus!
+        glint: '#d4dcff',
+        eye: '#ff284d',
+        legUpper: '#3c72ff',
+        legLower: '#8d3dff',
+        joint: '#ff284d',
+        foot: '#ff4d6d'
+      }
+    : {
+        out: '#0b0308',
+        dark: '#4d0818',
+        mid: '#b81030',
+        bright: '#e8173c',
+        purple: '#6b24a3',
+        purpleDark: '#3f1161',
+        accent: '#2346c4',
+        glint: '#ffc2ce',
+        eye: '#ff8da1',
+        legUpper: '#e8173c',
+        legLower: '#ff3b5c',
+        joint: '#6b24a3',
+        foot: '#ffc2ce'
+      };
+
+  const sc = typeof scaleMult === 'number' ? scaleMult : (scaleMult ? 0.92 : 1.0);
+  const spx = (x, y, w, h, col) => {
+    px(Math.round(x * sc), Math.round(y * sc), Math.max(1, Math.round(w * sc)), Math.max(1, Math.round(h * sc)), col);
+  };
+  const sline = (x0, y0, x1, y1, col) => {
+    drawBitBugPixLine(px, x0 * sc, y0 * sc, x1 * sc, y1 * sc, col, 1);
+  };
+
+  // Mechanical 2-phase diagonal tripod-like skitter shift (opposing corners lift & reach!)
+  const shift = stepPhase ? 1 : -1;
+
+  // 1) 4 LONG, SKINNY, SHARP-ANGLED TRON 1982 GRID BUG DRAFTING-TOOL LEGS
+  //    Spanning full outer enemy diameter: x in [-18..+18], y in [-15..+15]!
+  for (const sx of [-1, 1]) {
+    const uStep = sx < 0 ? shift : -shift;
+    const lStep = -uStep;
+
+    // Upper long arched leg: hip -> high sharp dorsal knee -> acute outer elbow -> needle foot
+    const ux0 = sx * 4,  uy0 = -3;
+    const ux1 = sx * 9,  uy1 = -12 + uStep * 2;
+    const ux2 = sx * 15, uy2 = -13 + uStep;
+    const ux3 = sx * 18, uy3 = -4 + uStep * 2;
+
+    // Lower long arched leg: hip -> wide high lateral knee -> steep straight drafting shin -> needle foot
+    const lx0 = sx * 4,  ly0 = 2;
+    const lx1 = sx * 12, ly1 = 0 + lStep * 2;
+    const lx2 = sx * 16, ly2 = 7 + lStep;
+    const lx3 = sx * 15, ly3 = 15 - lStep;
+
+    // Thin dark drop-shadow pixels offset +1px Y so skinny 1px neon legs read crisply on the bright grid
+    sline(ux0, uy0 + 1, ux1, uy1 + 1, p.out);
+    sline(ux1, uy1 + 1, ux2, uy2 + 1, p.out);
+    sline(ux2, uy2 + 1, ux3, uy3 + 1, p.out);
+    sline(lx0, ly0 + 1, lx1, ly1 + 1, p.out);
+    sline(lx1, ly1 + 1, lx2, ly2 + 1, p.out);
+    sline(lx2, ly2 + 1, lx3, ly3 + 1, p.out);
+
+    // Crisp 1px razor-thin upper femur & lower tibia segments
+    sline(ux0, uy0, ux1, uy1, p.legUpper);
+    sline(ux1, uy1, ux2, uy2, p.legLower);
+    sline(ux2, uy2, ux3, uy3, p.legUpper);
+
+    sline(lx0, ly0, lx1, ly1, p.legUpper);
+    sline(lx1, ly1, lx2, ly2, p.legLower);
+    sline(lx2, ly2, lx3, ly3, p.legUpper);
+
+    // Subtle secondary inner knee glint (gives 32-bit Saturn depth without fattening the legs!)
+    spx(ux1 - (sx > 0 ? 1 : 0), uy1, 2, 2, p.joint);
+    spx(ux2, uy2, 1, 1, p.glint);
+    spx(lx1 - (sx > 0 ? 1 : 0), ly1, 2, 2, p.joint);
+    spx(lx2, ly2, 1, 1, p.glint);
+
+    // Sharp glowing claw foot tips
+    spx(ux3, uy3, 1, 2, p.foot);
+    spx(lx3, ly3, 1, 2, p.foot);
+  }
+
+  // Tiny slender 1px rear antennae (-Y) & forward micro-mandibles (+Y) matching TRON drafting aesthetic
+  sline(-2, -5, -4, -9, p.purple);
+  sline(2, -5, 4, -9, p.purple);
+  spx(-4, -10, 1, 1, p.glint);
+  spx(4, -10, 1, 1, p.glint);
+
+  sline(-2, 5, -3, 8, p.bright);
+  sline(2, 5, 3, 8, p.bright);
+  spx(-3, 8, 1, 1, p.foot);
+  spx(3, 8, 1, 1, p.foot);
+
+  // 2) SMALL, COMPACT GEOMETRIC CENTRAL HUB (~12x10 outer outline — ~1/4 the old bulk!)
+  spx(-4, -6, 8, 12, p.out);
+  spx(-6, -4, 12, 8, p.out);
+  spx(-7, -2, 14, 4, p.out);
+
+  // Deep shadow bevel carapace
+  spx(-3, -5, 6, 10, p.dark);
+  spx(-5, -3, 10, 6, p.dark);
+  spx(-6, -1, 12, 2, p.purpleDark);
+
+  // Compact beveled neon shell rim (small diamond/octagon silhouette)
+  spx(-3, -4, 6, 1, p.bright);
+  spx(-4, -3, 8, 6, p.mid);
+  spx(-5, -1, 10, 2, p.bright);
+  spx(-2, -5, 4, 1, p.glint);
+
+  // Crisp 1px TRON circuit socket joints at left/right leg roots
+  spx(-5, -2, 1, 1, p.accent);
+  spx(4, -2, 1, 1, p.accent);
+  spx(-5, 1, 1, 1, p.purple);
+  spx(4, 1, 1, 1, p.purple);
+
+  // 3) Dorsal mitosis nucleus (pulses vividly ONLY on the fertile carrier bug!)
+  if (isFertile) {
+    const beat = Math.sin(time * (splitUrgent ? 22 : 8.5)) > 0;
+    spx(-2, -2, 4, 4, p.out);
+    if (isClone) {
+      spx(-2, -2, 4, 4, beat ? '#ff284d' : '#8d3dff');
+      spx(-1, -1, 2, 2, beat ? '#ffffff' : '#ff6b85');
+    } else {
+      spx(-2, -2, 4, 4, beat ? '#ff4263' : '#4a86ff');
+      spx(-1, -1, 2, 2, '#ffffff');
+    }
+  } else {
+    spx(-2, -2, 4, 4, p.dark);
+    spx(-1, -1, 2, 2, isClone ? p.purple : p.accent);
+  }
+
+  // 4) Pinpoint alien visor eyes facing downward (+Y)
+  spx(-3, 3, 2, 1, p.eye);
+  spx(1, 3, 2, 1, p.eye);
+  spx(-2, 3, 1, 1, '#ffffff');
+  spx(1, 3, 1, 1, '#ffffff');
+}
+
+function drawBitBug32(ctx, cx, cy, e, time) {
+  const px = makePx(ctx, cx, cy);
+  const isClone = !!e.isBitBugClone;
+  const isFertile = !!e.bitBugCanSplit;
+  const splitUrgent = isFertile && (e.bitBugSplitTimer || 0) <= 1.25;
+  const stepPhase = Math.floor((e.legClock || (time * 5.2)) % 2) === 0;
+
+  if (e.state === 'BIT_BUG_SPLITTING') {
+    // Organic 1 -> 4 cell division mitosis stretch animation into Blue/Purple/Red daughters!
+    const u = clamp((e.bitBugSplitAnim || 0) / Math.max(0.05, e.bitBugSplitDur || 0.52), 0, 1);
+    const sep = Math.round(u * 13);
+    const vib = Math.floor(time * 42) % 2 === 0 ? 1 : -1;
+    // Pixelated glowing mitosis membrane bridge connecting all 4 budding daughter cells
+    ctx.save();
+    ctx.fillStyle = u > 0.5 ? '#4a86ff' : (u > 0.25 ? '#8d3dff' : '#ff284d');
+    ctx.globalAlpha = 0.78 * (1 - u * 0.45);
+    ctx.fillRect(Math.round(cx - sep - 2), Math.round(cy - 1), (sep + 2) * 2, 2);
+    ctx.fillRect(Math.round(cx - 1), Math.round(cy - sep - 2), 2, (sep + 2) * 2);
+    ctx.fillStyle = '#ff284d';
+    ctx.fillRect(Math.round(cx - 2), Math.round(cy - 2), 4, 4);
+    ctx.restore();
+
+    const offsets = [[-sep, -sep], [sep, -sep], [-sep, sep], [sep, sep]];
+    for (let k = 0; k < 4; k++) {
+      const ox = offsets[k][0] + (k % 2 === 0 ? vib : -vib);
+      const oy = offsets[k][1];
+      const subPx = makePx(ctx, cx + ox, cy + oy);
+      drawSingleBitBugBody(subPx, u > 0.35 || isClone, k === 0, true, stepPhase, 0.72, time);
+    }
+    return;
+  }
+
+  // Keep overall diameter intact for both initial 6-HP parent (1.0) & 1-HP divided crawlers (0.94)!
+  drawSingleBitBugBody(px, isClone, isFertile, splitUrgent, stepPhase, isClone ? 0.94 : 1.0, time);
 }
 
 /**
@@ -1418,6 +1839,7 @@ function drawEnemyBodyDispatch(ctx, cx, cy, e, time) {
  * AND Zero-Day Infected Aurex-style silhouette gradient aura + subtle glitch FX!
  */
 export function drawSaturnEnemySprite(ctx, e, time = 0, overrideScale = null) {
+  if (e && e.ghostOffscreen) return;
   const flash = (e.hitFlash || 0) > 0;
   const infected = !!e._drawInfected || (e.infectedTimer || 0) > 0;
   const rx = Math.round(e.x);

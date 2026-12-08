@@ -6052,3 +6052,272 @@ body.sandbox-active #status-bar {
   .sbx-dep-cost { padding: 2px 3px; font-size: 6.3px; }
   .sbx-tier-legend { gap: 4px; font-size: 6.4px; }
 }
+
+
+/* =========================================================================
+   SECTOR 04 BIT BUG / CIPHER (BIT RENDER) & SECTOR 10 GHOST PROCESS / PURGE
+   (FORCE QUIT) + FATAL.ERR BURNING GLITCH POWER-UP GAUGE
+   ========================================================================= */
+#powerup-gauge-bar.pwr-cipher {
+  border-top-color: #e8173c;
+  box-shadow: inset 0 1px 0 rgba(255, 66, 99, 0.35), 0 -4px 16px rgba(232, 23, 60, 0.22);
+}
+#powerup-gauge-bar.pwr-purge {
+  border-top-color: #4dfff6;
+  box-shadow: inset 0 1px 0 rgba(245, 248, 255, 0.42), 0 -4px 18px rgba(108, 92, 255, 0.32);
+}
+
+.pwr-slot.pwr-cipher .pwr-gauge-name,
+.pwr-slot.pwr-cipher .pwr-gauge-val,
+.flt-pwr-slot.pwr-cipher .flt-pwr-val {
+  color: #ff8ca3;
+}
+.pwr-slot.pwr-cipher .pwr-gauge-track,
+.flt-pwr-slot.pwr-cipher .flt-pwr-track {
+  position: relative;
+  border-color: rgba(232, 23, 60, 0.58);
+  background: rgba(26, 4, 16, 0.92);
+}
+.pwr-slot.pwr-cipher .pwr-gauge-fill,
+.flt-pwr-slot.pwr-cipher .flt-pwr-fill {
+  background: linear-gradient(90deg, #152e8a 0%, #4d1773 28%, #8f0a28 60%, #e8173c 86%, #ff4263 100%);
+  box-shadow: 0 0 10px rgba(232, 23, 60, 0.65);
+}
+.pwr-cipher-charge,
+.flt-cipher-charge {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 0%;
+  background: linear-gradient(90deg, #4d1773, #ff4263, #ffffff);
+  pointer-events: none;
+  opacity: 0.92;
+}
+.pwr-slot.pwr-cipher.is-cipher-ready .pwr-cipher-charge,
+.flt-pwr-slot.pwr-cipher.is-cipher-ready .flt-cipher-charge {
+  box-shadow: 0 0 8px #ff4263;
+}
+
+.pwr-slot.pwr-purge {
+  position: relative;
+  z-index: 6;
+}
+.pwr-slot.pwr-purge .pwr-gauge-name,
+.pwr-slot.pwr-purge .pwr-gauge-val,
+.flt-pwr-slot.pwr-purge .flt-pwr-val {
+  color: #f5f8ff;
+  text-shadow: 0 0 8px rgba(77, 255, 246, 0.72);
+}
+.pwr-slot.pwr-purge .pwr-gauge-track,
+.flt-pwr-slot.pwr-purge .flt-pwr-track {
+  border-color: rgba(77, 255, 246, 0.72);
+  background: #06080f;
+}
+.pwr-slot.pwr-purge .pwr-gauge-fill,
+.flt-pwr-slot.pwr-purge .flt-pwr-fill {
+  background: linear-gradient(90deg, #4dfff6 0%, #21a6ff 34%, #6c5cff 68%, #b46bff 100%);
+  box-shadow: 0 0 12px rgba(77, 255, 246, 0.65);
+}
+
+.pwr-ready-btn.pwr-cipher {
+  background: #1c0512;
+  border-color: #e8173c;
+  box-shadow: 0 0 10px rgba(232, 23, 60, 0.45), inset 0 1px 0 rgba(255, 66, 99, 0.4);
+}
+.pwr-ready-btn.pwr-purge {
+  position: relative;
+  z-index: 7;
+  background: #06080f;
+  border-color: #4dfff6;
+  box-shadow: 0 0 12px rgba(77, 255, 246, 0.56), inset 0 0 8px rgba(180, 107, 255, 0.35);
+}
+
+/* Fatal.ERR 8-second Burning Glitch Power-Up Gauge Overlay */
+@keyframes ghostGaugeFire {
+  0% { background-position: 0% 50%, 0 0; }
+  50% { background-position: 100% 50%, 0 -10px; }
+  100% { background-position: 0% 50%, 0 -20px; }
+}
+@keyframes ghostGlitchFlicker {
+  0%, 84%, 100% { transform: translateX(0); opacity: 0.94; }
+  86% { transform: translateX(-2px); opacity: 0.72; }
+  88% { transform: translateX(3px); opacity: 1; }
+  90% { transform: translateX(-1px); opacity: 0.85; }
+}
+#powerup-gauge-bar.is-gauge-burning {
+  position: relative;
+  border-top: 2px solid #b46bff !important;
+  background:
+    linear-gradient(120deg, rgba(6, 8, 15, 0.96), rgba(77, 255, 246, 0.22), rgba(108, 92, 255, 0.36), rgba(180, 107, 255, 0.34), rgba(6, 8, 15, 0.96)),
+    repeating-linear-gradient(0deg, rgba(77, 255, 246, 0.14) 0px, rgba(77, 255, 246, 0.14) 2px, transparent 2px, transparent 5px) !important;
+  background-size: 240% 240%, 100% 20px !important;
+  animation: ghostGaugeFire 0.9s linear infinite;
+  box-shadow: 0 -8px 24px rgba(180, 107, 255, 0.58), inset 0 0 18px rgba(77, 255, 246, 0.34) !important;
+}
+#powerup-gauge-bar.is-gauge-burning::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -12px;
+  height: 12px;
+  pointer-events: none;
+  z-index: 4;
+  background:
+    repeating-linear-gradient(90deg,
+      rgba(180, 107, 255, 0.85) 0 4px,
+      transparent 4px 8px,
+      rgba(77, 255, 246, 0.85) 8px 12px,
+      transparent 12px 18px,
+      rgba(108, 92, 255, 0.88) 18px 24px,
+      transparent 24px 30px);
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.95), transparent);
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.95), transparent);
+  animation: ghostGlitchFlicker 0.42s steps(2) infinite;
+}
+#powerup-gauge-bar.is-gauge-burning::after {
+  content: attr(data-burn-label);
+  position: absolute;
+  top: -15px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  color: #f5f8ff;
+  background: rgba(6, 8, 15, 0.94);
+  border: 1px solid #b46bff;
+  box-shadow: 0 0 10px rgba(77, 255, 246, 0.55);
+  z-index: 8;
+  pointer-events: none;
+}
+#floating-gauge-overlay.is-gauge-burning {
+  box-shadow: 0 0 16px rgba(180, 107, 255, 0.55);
+  outline: 1px dashed rgba(77, 255, 246, 0.65);
+}
+.is-burn-locked {
+  opacity: 0.28 !important;
+  filter: grayscale(0.75) hue-rotate(195deg) contrast(1.25) !important;
+  cursor: not-allowed !important;
+  pointer-events: none !important;
+}
+.pwr-ready-btn.pwr-purge,
+.pwr-slot.pwr-purge,
+.flt-pwr-slot.pwr-purge {
+  opacity: 1 !important;
+  filter: none !important;
+  pointer-events: auto !important;
+  z-index: 7;
+}
+
+/* Status Pills for Ghost Process (-50% PWR DMG) & Fatal.ERR (GAUGE FIRE) */
+.status-pill.ghost-dmg {
+  border-color: rgba(77, 255, 246, 0.78);
+  color: #c8fffc;
+  background: rgba(6, 12, 24, 0.88);
+  box-shadow: 0 0 12px rgba(33, 166, 255, 0.35);
+}
+.status-pill.ghost-dmg .status-fill {
+  background: linear-gradient(90deg, #21a6ff, #4dfff6);
+}
+.status-pill.gauge-burn {
+  border-color: rgba(180, 107, 255, 0.9);
+  color: #f5f8ff;
+  background: rgba(12, 6, 24, 0.92);
+  box-shadow: 0 0 14px rgba(180, 107, 255, 0.52);
+  animation: ghostGlitchFlicker 0.55s steps(2) infinite;
+}
+.status-pill.gauge-burn .status-fill {
+  background: linear-gradient(90deg, #4dfff6, #6c5cff, #b46bff);
+}
+
+/* Archive, Leaderboard, Sectors & Sandbox Palette Accents */
+.tier-badge.cipher {
+  color: #ffc2ce;
+  border-color: rgba(232, 23, 60, 0.72);
+  background: linear-gradient(90deg, rgba(92, 8, 26, 0.72), rgba(77, 23, 115, 0.65));
+}
+.tier-badge.ghost {
+  color: #f5f8ff;
+  border-color: rgba(77, 255, 246, 0.78);
+  background: linear-gradient(90deg, rgba(6, 8, 15, 0.92), rgba(108, 92, 255, 0.45));
+}
+.archive-card.tier-pwr-cipher,
+.archive-card.tier-bitbug {
+  border-color: rgba(232, 23, 60, 0.52);
+  background: linear-gradient(155deg, rgba(36, 6, 18, 0.92), rgba(18, 10, 42, 0.88));
+}
+.archive-card.tier-pwr-purge,
+.archive-card.tier-ghost {
+  border-color: rgba(77, 255, 246, 0.56);
+  background: linear-gradient(155deg, rgba(6, 8, 15, 0.96), rgba(24, 18, 56, 0.90));
+}
+.lb-pwr-chip.pwr-cipher {
+  color: #ffc2ce;
+  border-color: rgba(232, 23, 60, 0.65);
+  background: rgba(77, 8, 24, 0.55);
+}
+.lb-pwr-chip.pwr-purge {
+  color: #4dfff6;
+  border-color: rgba(180, 107, 255, 0.68);
+  background: rgba(6, 8, 15, 0.85);
+}
+.sec-acc-ghost,
+.sec-jump-btn.sec-acc-ghost {
+  border-color: rgba(77, 255, 246, 0.68);
+  color: #4dfff6;
+}
+.sbx-c-cipher {
+  border-color: rgba(232, 23, 60, 0.72) !important;
+  color: #ff9ab0 !important;
+  background: rgba(44, 6, 20, 0.78) !important;
+}
+.sbx-c-ghost {
+  border-color: rgba(77, 255, 246, 0.74) !important;
+  color: #e6fbff !important;
+  background: linear-gradient(135deg, rgba(6, 8, 15, 0.94), rgba(56, 40, 128, 0.72)) !important;
+}
+
+.sec-nav {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.sec-jump-btn.sec-acc-ghost {
+  --px-bdr: rgba(77, 255, 246, 0.78);
+  color: #e6fbff;
+  background: linear-gradient(135deg, rgba(6, 8, 15, 0.96), rgba(46, 30, 108, 0.88));
+}
+.sector-card.sec-acc-ghost {
+  --px-bdr: rgba(77, 255, 246, 0.82);
+  background: linear-gradient(135deg, rgba(6, 8, 15, 0.97), rgba(26, 18, 62, 0.94));
+}
+.sector-badge.sec-acc-ghost {
+  --px-bdr: rgba(180, 107, 255, 0.84);
+  color: #f5f8ff;
+  background: linear-gradient(90deg, rgba(6, 8, 15, 0.92), rgba(76, 52, 168, 0.78));
+}
+.sector-unit-tile.tile-acc-cipher { --px-bdr: rgba(232, 23, 60, 0.78); }
+.sector-unit-tile.tile-acc-ghost { --px-bdr: rgba(77, 255, 246, 0.8); }
+.sector-unit-sub.sub-cipher { color: #ff9ab0; }
+.sector-unit-sub.sub-ghost { color: #b8f6ff; }
+.archive-card.tier-pwr-cipher,
+.archive-card.tier-bitbug { --px-bdr: rgba(232, 23, 60, 0.72); }
+.archive-card.tier-pwr-purge,
+.archive-card.tier-ghost { --px-bdr: rgba(77, 255, 246, 0.76); }
+.sbx-chip.sbx-c-cipher.selected,
+.sbx-chip.sbx-c-cipher.is-active,
+.sbx-pwr-item.sbx-c-cipher.is-active {
+  background: linear-gradient(90deg, rgba(143, 10, 40, 0.56), rgba(77, 23, 115, 0.48)) !important;
+  border-color: #ff4263 !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 10px rgba(232, 23, 60, 0.56);
+}
+.sbx-chip.sbx-c-ghost.selected,
+.sbx-chip.sbx-c-ghost.is-active,
+.sbx-pwr-item.sbx-c-ghost.is-active {
+  background: linear-gradient(90deg, rgba(77, 255, 246, 0.28), rgba(108, 92, 255, 0.42), rgba(180, 107, 255, 0.36)) !important;
+  border-color: #f5f8ff !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 12px rgba(77, 255, 246, 0.62);
+}

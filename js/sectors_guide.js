@@ -14,6 +14,18 @@ import {
   BEACON_MAX_ACTIVE,
   BEACON_METAMORPH_DMG_MULT,
   BEACON_PULSE_DMG,
+  BIT_BUG_CLONE_HP,
+  BIT_BUG_DROP_BEACON,
+  BIT_BUG_DROP_CIPHER,
+  BIT_BUG_FIRST_SPLIT_DELAY,
+  BIT_BUG_INIT_HP,
+  BIT_BUG_MAX_DIVISIONS,
+  BIT_BUG_MAX_INITIAL,
+  BIT_BUG_SPLIT_COUNT,
+  BIT_BUG_SPLIT_INTERVAL,
+  BIT_RENDER_DMG,
+  BIT_RENDER_FIRE_INTERVAL,
+  BIT_RENDER_MAX_SHOTS,
   BOTNET_HP,
   CANNON_SHOT_DMG,
   CENTOID_HEAD_HP,
@@ -40,6 +52,15 @@ import {
   FLUX_THREAD_MAX_REFRACTIONS,
   FLUX_THREAD_SLOW_DUR,
   FORCEFIELD_MAX_HP,
+  FORCE_QUIT_DUR,
+  FORCE_QUIT_TOGGLE_INTERVAL,
+  GHOST_BLAST_DEBUFF_DUR,
+  GHOST_DROP_PURGE,
+  GHOST_FATAL_BURN_DUR,
+  GHOST_FATAL_CHASE_DELAY,
+  GHOST_FATAL_HP,
+  GHOST_PROCESS_HP,
+  GHOST_TRANSFORM_DELAY,
   HARD_FIELD_DEBUFF_CHANCE,
   HARD_FIELD_DEBUFF_DUR,
   HARD_MODE_CHALLENGE_OFFSET,
@@ -169,23 +190,26 @@ export const SECTOR_ENTRIES = [
     id: 'SEC_04',
     shortLabel: '04',
     title: 'SECTOR 04',
-    subtitle: 'SERPENT ARENAS & ARC WAVES',
+    subtitle: 'SERPENTS, BIT BUGS & BIT RENDER',
     badge: 'CH.02 AFTER',
     accent: 'purple',
     metaChips: [
       { text: '4 CENTOID FORMATIONS', cls: 'emerald' },
-      { text: '50% ARC RESIST (SERPENTS)', cls: 'warn' },
+      { text: '75% LASER/ARC RES (BUGS)', cls: 'warn' },
       { text: `CH.0${CHALLENGE_ELITE_START}: EXTRA ROUNDS`, cls: 'gold' }
     ],
     enemies: [
-      { id: 'CENTOID', name: 'CENTOID', sub: `${CENTOID_SEGMENTS} SEG • ${CENTOID_HEAD_HP} HP HEAD`, badgeCls: 'player' }
+      { id: 'CENTOID', name: 'CENTOID', sub: `${CENTOID_SEGMENTS} SEG • ${CENTOID_HEAD_HP} HP HEAD`, badgeCls: 'player' },
+      { id: 'BIT_BUG', name: 'BIT BUG', sub: `ELITE • ${BIT_BUG_INIT_HP}→${BIT_BUG_CLONE_HP} HP`, badgeCls: 'cipher' }
     ],
     capsules: [
-      { id: 'CAPSULE_PURPLE', name: 'ARC WAVE', sub: `${ARC_WAVE_DMG}x${ARC_WAVE_MAX} + ${CANNON_SHOT_DMG} CANNON`, badgeCls: 'deploy' }
+      { id: 'CAPSULE_PURPLE', name: 'ARC WAVE', sub: `${ARC_WAVE_DMG}x${ARC_WAVE_MAX} + ${CANNON_SHOT_DMG} CANNON`, badgeCls: 'deploy' },
+      { id: 'CAPSULE_CIPHER', name: 'BIT RENDER', sub: `${BIT_RENDER_DMG} DMG X • ${BIT_RENDER_MAX_SHOTS} SHOTS`, badgeCls: 'cipher' }
     ],
     notes: [
       'Unlocks 4 dedicated Centoid Formations (Serpent Nest, Coil Wall, Gauntlet, Swarm Nexus) plus 0–3 mid-wave Centoids in non-Centoid waves.',
-      `Arc Wave clears enemy bullets (${ARC_WAVE_DMG} dmg x${ARC_WAVE_MAX}) and primes a ${CANNON_SHOT_DMG}-dmg impact AOE Arc Cannon! Destroy Centoid heads to insta-clear the chain.`,
+      `Bit Bugs (max ${BIT_BUG_MAX_INITIAL} at wave start, ${BIT_BUG_INIT_HP} HP initial) don't shoot — ${BIT_BUG_FIRST_SPLIT_DELAY}s after formation entry they divide 1→${BIT_BUG_SPLIT_COUNT} into blue/purple/red ${BIT_BUG_CLONE_HP}-HP TRON-style grid crawlers every ${BIT_BUG_SPLIT_INTERVAL}s (1 fertile carrier, max ${BIT_BUG_MAX_DIVISIONS} splits). Both forms resist Laser & Arc Wave/Cannon by 75%!`,
+      `Clearing an entire Bit Bug lineage rolls ${pct(BIT_BUG_DROP_CIPHER)} Cipher Capsule (Bit Render: ${BIT_RENDER_FIRE_INTERVAL}s charge replacing regular bolts, ${BIT_RENDER_DMG}-dmg pixelated X-slash, 1.5x bolt speed) + rare ${pct(BIT_BUG_DROP_BEACON)} early Pulse Beacon!`,
       `Clearing Sector 04 triggers CH.0${CHALLENGE_ELITE_START}: adds 2x-HP Elite Raiders (${ELITE_ENFORCER_HP * 2} HP) and ${CHALLENGE_EXTRA_ROUND_START} Extra Tactical Rounds!`
     ]
   },
@@ -291,15 +315,15 @@ export const SECTOR_ENTRIES = [
   },
   {
     id: 'SEC_09',
-    shortLabel: '09+',
-    title: 'SECTOR 09+',
+    shortLabel: '09',
+    title: 'SECTOR 09',
     subtitle: 'METAMORPH & PULSE BEACONS',
-    badge: 'FULL ROSTER',
+    badge: `${STANDARD_WAVES_PER_SECTOR} WAVES`,
     accent: 'beacon',
     metaChips: [
-      { text: 'ALL MOBS & CAPSULES LIVE', cls: 'emerald' },
+      { text: '2 METAMORPH FORMATIONS', cls: 'emerald' },
       { text: `2x BEACON VS METAMORPH`, cls: 'gold' },
-      { text: `CH EVERY ${CHALLENGE_INTERVAL} SECTORS`, cls: 'warn' }
+      { text: 'SYNDICATE W4 POOLS', cls: 'warn' }
     ],
     enemies: [
       { id: 'METAMORPH', name: 'METAMORPH', sub: `MASTER • ${METAMORPH_HP} HP`, badgeCls: 'metamorph' }
@@ -308,10 +332,34 @@ export const SECTOR_ENTRIES = [
       { id: 'CAPSULE_BEACON', name: 'PULSE BEACON', sub: `${BEACON_PULSE_DMG}/s • ${BEACON_METAMORPH_DMG_MULT}x META`, badgeCls: 'beacon' }
     ],
     notes: [
-      `Completes the full SZARKK roster! Unlocks 2 Metamorph Formations (Prism Crown, Sniper Citadel) plus adaptive ${METAMORPH_HP}-HP mid-wave Metamorphs (snipes every 1–6s with friendly-fire piercing).`,
-      `At ${METAMORPH_ADAPT_HP} HP, Metamorph gains 75% resistance to your top power-up (never standard shots); at ${METAMORPH_ABSORB_HP} HP it absorbs an Elite/Master and regens 12 HP.`,
+      `Unlocks 2 Metamorph Formations (Prism Crown, Sniper Citadel) plus adaptive ${METAMORPH_HP}-HP mid-wave Metamorphs (snipes every 1–6s with friendly-fire piercing).`,
+      `At ${METAMORPH_ADAPT_HP} HP, Metamorph gains 75% resistance to your top power-up (never standard shots); at ${METAMORPH_ABSORB_HP} HP it downloads an Elite/Master's powers and regens 12 HP.`,
       `Pulse Beacons (${pct(METAMORPH_DROP_BEACON)} Metamorph drop; up to ${BEACON_MAX_ACTIVE} active for ${BEACON_DURATION}s) deal ${BEACON_METAMORPH_DMG_MULT}x damage to Metamorphs while charging up to a 3-HP Beacon Shield!`,
       'Wave 4 full formations also unlock all 5 Malware Syndicate Full Formations (Mirai Hive, Apex Citadel, Aegis Bastion, Vanguard Trap, Firewall Blitz).'
+    ]
+  },
+  {
+    id: 'SEC_10',
+    shortLabel: '10+',
+    title: 'SECTOR 10+',
+    subtitle: 'GHOST PROCESS & FORCE QUIT',
+    badge: 'FULL ROSTER',
+    accent: 'ghost',
+    metaChips: [
+      { text: 'ALL MOBS & CAPSULES LIVE', cls: 'emerald' },
+      { text: 'MAX 1 FATAL.ERR ACTIVE', cls: 'warn' },
+      { text: `CH EVERY ${CHALLENGE_INTERVAL} SECTORS`, cls: 'gold' }
+    ],
+    enemies: [
+      { id: 'GHOST_PROCESS', name: 'GHOST PROCESS', sub: `ELITE • ${GHOST_PROCESS_HP} / ${GHOST_FATAL_HP} HP`, badgeCls: 'ghost' }
+    ],
+    capsules: [
+      { id: 'CAPSULE_PURGE', name: 'FORCE QUIT', sub: `${FORCE_QUIT_TOGGLE_INTERVAL}s FLIP • ${FORCE_QUIT_DUR}s WIPE`, badgeCls: 'ghost' }
+    ],
+    notes: [
+      `Completes the full SZARKK roster! Ghost Process (${GHOST_PROCESS_HP} HP) drifts off-screen and wraps from new edges (never counts as re-entry), firing a 3x-sized glitch fireball. Survive ${GHOST_TRANSFORM_DELAY}s and it morphs into Fatal.ERR (${GHOST_FATAL_HP} HP, max 1 at a time, no ranged shots, hunts closer after ${GHOST_FATAL_CHASE_DELAY}s).`,
+      `Fatal.ERR contact wipes ALL shields at once (incl. Prism Shields) — or deducts 2 lives if unshielded! Ghost death flame inflicts -50% power-up DMG (${GHOST_BLAST_DEBUFF_DUR}s); Fatal.ERR's +20% larger flame sets your Power-Up Gauge on fire (${GHOST_FATAL_BURN_DUR}s lockout except Force Quit / Purge).`,
+      `Purge Capsule (${pct(GHOST_DROP_PURGE)} drop) toggles every ${FORCE_QUIT_TOGGLE_INTERVAL}s between Enemy Zone & Player Dodge Zone — tap Fire to lock and wipe every enemy, shield, thread & projectile inside in random staggered order over ${FORCE_QUIT_DUR}s (no firing while purging; works even while gauge is on fire!).`
     ]
   },
   {
@@ -322,13 +370,13 @@ export const SECTOR_ENTRIES = [
     badge: `EFF. SEC 0${1 + HARD_MODE_SECTOR_OFFSET}+`,
     accent: 'hard',
     metaChips: [
-      { text: `ALL SEC 01–0${HARD_MODE_MAX_UNLOCK_SECTOR} UNLOCKED`, cls: 'warn' },
+      { text: `ALL SEC 01–${String(HARD_MODE_MAX_UNLOCK_SECTOR).padStart(2, '0')} UNLOCKED`, cls: 'warn' },
       { text: '5 MALWARE SYNDICATE FORMATIONS', cls: 'emerald' },
       { text: `${pct(HARD_FIELD_DEBUFF_CHANCE)} FIELD DEBUFFS`, cls: 'gold' }
     ],
     enemies: [],
     capsules: [],
-    emptyRosterBanner: `ALL SECTOR 01–0${HARD_MODE_MAX_UNLOCK_SECTOR} ENEMIES, FORMATIONS & CAPSULES ARE LIVE FROM H01 WAVE 1!`,
+    emptyRosterBanner: `ALL SECTOR 01–${String(HARD_MODE_MAX_UNLOCK_SECTOR).padStart(2, '0')} ENEMIES, FORMATIONS & CAPSULES ARE LIVE FROM H01 WAVE 1!`,
     notes: [
       'Opens with 3 animated Light Prisms granting 3 free random unlocked capsules before H01 starts, plus 1 guaranteed capsule on your first H01 Master kill.',
       `H01 runs full formations every wave at Sector 0${1 + HARD_MODE_SECTOR_OFFSET}+ intensity (including all 5 choreographed Malware Syndicate Full Formations: Mirai Hive, Apex Citadel, Aegis Bastion, Vanguard Trap & Firewall Blitz).`,

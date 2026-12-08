@@ -59,6 +59,7 @@ import {
   summarizeFormationUnits
 } from './formation_designer.js';
 import { getLegionSlotPosition } from './mirai.js';
+import { isGaugeBurnActive, resetForceQuitState } from './ghost_bitbug.js';
 import { hideAllOverlays, openModal, resetInputs, updateHUD, updateStatusPills } from './ui.js';
 import { getAurexSkinMeta, getEnemySkinMeta } from './skins.js';
 
@@ -71,9 +72,11 @@ export const SANDBOX_ENEMIES = [
   { id: 'FLUX_ENFORCER', label: 'ELITE FLUX', cls: 'sbx-c-cyan' },
   { id: 'NULL_ENFORCER', label: 'ELITE NULL', cls: 'sbx-c-red' },
   { id: 'POLYMORPH', label: 'POLYMORPH', cls: 'sbx-c-payload' },
+  { id: 'BIT_BUG', label: 'BIT BUG', cls: 'sbx-c-cipher' },
   { id: 'SENTRY', label: 'SENTRY', cls: 'sbx-c-sentry' },
   { id: 'ALPHA_CENTOID', label: 'SUPER CENTOID', cls: 'sbx-c-pink' },
   { id: 'PULSAR', label: 'PULSAR', cls: 'sbx-c-yellow' },
+  { id: 'GHOST_PROCESS', label: 'GHOST PROCESS', cls: 'sbx-c-ghost' },
   { id: 'MASTER_FLUX_ENFORCER', label: 'MASTER FLUX', cls: 'sbx-c-cyan' },
   { id: 'MASTER_NULL_ENFORCER', label: 'MASTER NULL', cls: 'sbx-c-red' },
   { id: 'CENTOPHAGE', label: 'CENTOPHAGE', cls: 'sbx-c-acid' },
@@ -86,12 +89,14 @@ export const SANDBOX_CAPSULES = [
   { id: 'CYAN', label: 'HOMING', cls: 'sbx-c-cyan' },
   { id: 'RED', label: 'LASER', cls: 'sbx-c-red' },
   { id: 'PURPLE', label: 'ARC WAVE', cls: 'sbx-c-purple' },
+  { id: 'CIPHER', label: 'BIT RENDER', cls: 'sbx-c-cipher' },
   { id: 'YELLOW', label: 'LIGHTNING', cls: 'sbx-c-yellow' },
   { id: 'CLONE', label: 'CLONES', cls: 'sbx-c-clone' },
   { id: 'PLASMA', label: 'PLASMA', cls: 'sbx-c-plasma' },
   { id: 'PAYLOAD', label: 'ZERO-DAY', cls: 'sbx-c-payload' },
   { id: 'FORCEFIELD', label: 'FORCEFIELD', cls: 'sbx-c-forcefield' },
-  { id: 'BEACON', label: 'BEACON', cls: 'sbx-c-beacon' }
+  { id: 'BEACON', label: 'BEACON', cls: 'sbx-c-beacon' },
+  { id: 'PURGE', label: 'FORCE QUIT', cls: 'sbx-c-ghost' }
 ];
 
 // Extensible registry of Field Buffs / Debuffs for Sandbox toggling
@@ -500,17 +505,25 @@ export function clearSandboxArena(game, keepCapsules = false) {
   game.zeroDayBolts = [];
   game.virusBullets = [];
   game.glitchBlasts = [];
+  game.ghostFlames = [];
+  game.bitRenderShots = [];
+  game.bitRenderSlashes = [];
   resetPlasmaRingState(game);
   resetZeroDayState(game);
   resetPulseBeaconState(game);
+  resetForceQuitState(game);
   if (hasPowerup(game, 'PLASMA')) removePowerupSlot(game, 'PLASMA', true);
   if (hasPowerup(game, 'PAYLOAD')) removePowerupSlot(game, 'PAYLOAD', true);
   if (hasPowerup(game, 'BEACON')) removePowerupSlot(game, 'BEACON', true);
+  if (hasPowerup(game, 'PURGE')) removePowerupSlot(game, 'PURGE', true);
   if (game.player) {
     game.player.beaconShield = 0;
     game.player.beaconShieldTimer = 0;
     game.player.beaconShieldIframes = 0;
     game.player.beaconShieldFlash = 0;
+    game.player.pwrDmgDebuffTimer = 0;
+    game.player.gaugeBurnTimer = 0;
+    game.player.bitRenderCooldown = 0;
   }
   game.waveQueue = [];
   game.midWaveSpawns = [];
@@ -649,7 +662,7 @@ export function startSandboxChallengeTest(game) {
   } else {
     const modeId = key.startsWith('EXTRA:') ? key.slice(6) : key;
     game.isChallengeStage = true;
-    game.sector = 9; // All capsule types unlocked when testing specialist/extra challenges in Sandbox
+    game.sector = 10; // All capsule types unlocked when testing specialist/extra challenges in Sandbox
     game.challengeNum = 4;
     game.challengeHits = 0;
     game.challengeTotal = 0;
@@ -1313,15 +1326,25 @@ export function syncSandboxPowerupTray(game) {
     btnQuickPrism.classList.toggle('is-on', hasPrism);
   }
 
+  const burning = isGaugeBurnActive(game);
+  const btnAll = document.getElementById('sbx-pwr-all');
+  if (btnAll) {
+    btnAll.classList.toggle('is-burn-locked', burning);
+    btnAll.disabled = burning;
+  }
+
   const pausedSet = new Set(getPausedPowerups(game).map(p => p.type));
   document.querySelectorAll('.sbx-pwr-chip').forEach((btn) => {
     const type = btn.dataset.pwr;
     const isOn = hasPowerup(game, type);
     const isPaused = pausedSet.has(type);
+    const locked = burning && type !== 'PURGE';
     btn.classList.toggle('is-active', isOn);
     btn.classList.toggle('is-paused-slot', isPaused);
+    btn.classList.toggle('is-burn-locked', locked);
+    btn.disabled = locked;
     const mark = btn.querySelector('.sbx-pwr-mark');
-    if (mark) mark.textContent = isOn ? '✓' : (isPaused ? '⏸' : '+');
+    if (mark) mark.textContent = locked ? '!' : (isOn ? '✓' : (isPaused ? '⏸' : '+'));
   });
 }
 
@@ -1682,7 +1705,7 @@ function populateSandboxDom(game) {
 
   const selTier = document.getElementById('sbx-sel-tier');
   if (selTier && selTier.options.length === 0) {
-    [1, 2, 3, 4, 5, 6, 7, 8, 9].forEach((s) => {
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].forEach((s) => {
       const opt = document.createElement('option');
       opt.value = String(s);
       opt.textContent = `SEC ${String(s).padStart(2, '0')} FLEET`;
@@ -1814,6 +1837,12 @@ function populateSandboxDom(game) {
       btn.addEventListener('click', (e) => {
         e.currentTarget.blur();
         game.synth.unlock();
+        if (isGaugeBurnActive(game) && cap.id !== 'PURGE') {
+          if (game.synth && game.synth.playArmorPing) game.synth.playArmorPing();
+          game.spawnPopup(game.player.x, game.player.y - 30, 'GAUGE BURNING — ONLY PURGE!', COLORS.ghostViolet || '#b46bff', 1.15);
+          syncSandboxPowerupTray(game);
+          return;
+        }
         if (hasPowerup(game, cap.id)) {
           const canAddSecondBeacon =
             cap.id === 'BEACON' &&
@@ -2138,6 +2167,13 @@ export function bindSandboxEvents(game) {
     game.player.dmgDebuffTimer = 0;
     game.player.fireJamTimer = 0;
     game.player.sparkSlowTimer = 0;
+    game.player.pwrDmgDebuffTimer = 0;
+    game.player.gaugeBurnTimer = 0;
+    game.player.bitRenderCooldown = 0;
+    game.ghostFlames = [];
+    game.bitRenderShots = [];
+    game.bitRenderSlashes = [];
+    resetForceQuitState(game);
     if (game.fieldDebuff && !game.fieldDebuff.indefinite) {
       game.fieldDebuff = null;
     }
@@ -2209,6 +2245,12 @@ export function bindSandboxEvents(game) {
   document.getElementById('sbx-pwr-all')?.addEventListener('click', (e) => {
     e.currentTarget.blur();
     game.synth.unlock();
+    if (isGaugeBurnActive(game)) {
+      if (game.synth && game.synth.playArmorPing) game.synth.playArmorPing();
+      game.spawnPopup(game.player.x, game.player.y - 30, 'GAUGE BURNING — USE PURGE OR CLR PWR', COLORS.ghostViolet || '#b46bff', 1.15);
+      syncSandboxPowerupTray(game);
+      return;
+    }
     // Fresh random selection of MAX_ACTIVE_POWERUPS (6) from all unlocked Sandbox capsules!
     clearActivePowerup(game);
     const pool = [...SANDBOX_CAPSULES];

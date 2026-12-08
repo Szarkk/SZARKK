@@ -9,6 +9,8 @@ import {
   BEACON_DURATION,
   BEACON_PULSE_INTERVAL,
   BEACON_SHIELD_POST_DUR,
+  BIT_BUG_DROP_BEACON,
+  BIT_BUG_DROP_CIPHER,
   CAPSULE_BOUNDS,
   CAPSULE_DROP_DELAY,
   CAPSULE_UNLOCK_SECTORS,
@@ -23,6 +25,8 @@ import {
   CYAN_POWERUP_START_SECTOR,
   CYAN_POWERUP_START_WAVE,
   FORCEFIELD_MAX_HP,
+  FORCE_QUIT_TOGGLE_INTERVAL,
+  GHOST_DROP_PURGE,
   HARD_MODE_MAX_UNLOCK_SECTOR,
   LOGICAL_H,
   LOGICAL_W,
@@ -50,6 +54,12 @@ import {
   ZERO_DAY_CHARGE_DUR
 } from './config.js';
 import { clamp } from './utils.js';
+import {
+  createForceQuitState,
+  isBitBugLineageAlive,
+  isGaugeBurnActive,
+  resetForceQuitState
+} from './ghost_bitbug.js';
 
 export function createPowerupState() {
   return {
@@ -62,7 +72,9 @@ export function createPowerupState() {
       PLASMA: 0,
       PAYLOAD: 0,
       BEACON: 0,
-      FORCEFIELD: 0
+      FORCEFIELD: 0,
+      CIPHER: 0,
+      PURGE: 0
     },
     order: [],  // Active distinct power-up types (max 6) in collection order
     paused: []  // Shifted-out standby power-ups ({ type, energy, snapshot }) waiting for a free 6th slot
@@ -247,11 +259,13 @@ export function getActivePowerups(game) {
   const ps = game.plasmaRingState;
   const zd = game.zeroDayState;
   const bs = game.pulseBeaconState;
+  const fq = game.forceQuitState;
   return game.powerup.order.filter((type) => {
     if (type === 'PURPLE' && (awPhase === 'CANNON_READY' || awPhase === 'CANNON_CHARGING')) return true;
     if (type === 'PLASMA' && ps && (ps.phase === 'AIMING' || ps.phase === 'FIRING' || ps.borderActive)) return true;
     if (type === 'PAYLOAD' && zd && (zd.phase === 'READY' || zd.phase === 'CHARGING' || zd.phase === 'FIRED' || (zd.phase === 'BONUS' && zd.bonusTimer > 0))) return true;
     if (type === 'BEACON' && bs && (bs.phase === 'READY' || bs.phase === 'AIMING' || (Array.isArray(bs.beacons) && bs.beacons.length > 0))) return true;
+    if (type === 'PURGE' && fq && (fq.phase === 'SELECTING' || fq.phase === 'PURGING')) return true;
     return (game.powerup.slots[type] || 0) > 0;
   });
 }
@@ -305,6 +319,12 @@ function pausePowerupSlot(game, type) {
   } else if (type === 'FORCEFIELD' && game.forcefieldState) {
     snapshot = { ...game.forcefieldState };
     resetForcefieldState(game);
+  } else if (type === 'CIPHER' && game.player) {
+    snapshot = { bitRenderCooldown: game.player.bitRenderCooldown || 0 };
+    game.player.bitRenderCooldown = 0;
+  } else if (type === 'PURGE' && game.forceQuitState) {
+    snapshot = { zone: game.forceQuitState.zone || 'ENEMY', phase: 'SELECTING' };
+    resetForceQuitState(game);
   }
 
   game.powerup.slots[type] = 0;
@@ -366,6 +386,14 @@ function resumeNextPausedPowerup(game) {
         pendingTapFire: false,
         pendingFreshPress: false
       });
+    } else if (type === 'CIPHER' && snapshot && game.player) {
+      game.player.bitRenderCooldown = snapshot.bitRenderCooldown || 0;
+    } else if (type === 'PURGE' && game.forceQuitState) {
+      resetForceQuitState(game);
+      game.forceQuitState.phase = 'SELECTING';
+      game.forceQuitState.zone = (snapshot && snapshot.zone) || 'ENEMY';
+      game.forceQuitState.toggleTimer = FORCE_QUIT_TOGGLE_INTERVAL;
+      game.forceQuitState.tapGrace = 0.14;
     }
 
     if (game.player) {
@@ -390,6 +418,8 @@ export function clearActivePowerup(game) {
   game.powerup.slots.PAYLOAD = 0;
   game.powerup.slots.BEACON = 0;
   game.powerup.slots.FORCEFIELD = 0;
+  game.powerup.slots.CIPHER = 0;
+  game.powerup.slots.PURGE = 0;
   game.powerup.order = [];
   game.powerup.paused = [];
   game.readyPowerups = [];
@@ -399,9 +429,12 @@ export function clearActivePowerup(game) {
   resetZeroDayState(game);
   resetPulseBeaconState(game);
   resetForcefieldState(game);
+  resetForceQuitState(game);
   game.plasmaRings = [];
   game.zeroDayBolts = [];
   game.virusBullets = [];
+  game.bitRenderShots = [];
+  game.bitRenderSlashes = [];
   game.redLaserActive = false;
   game.redLaserPulseTimer = 0;
   game.activeLaserBeams = [];
@@ -414,6 +447,7 @@ export function clearActivePowerup(game) {
     game.player.lightningShieldTimer = 0;
     game.player.lightningCannonCharge = 0;
     game.player.beaconShieldTimer = 0;
+    game.player.bitRenderCooldown = 0;
   }
 }
 
@@ -451,6 +485,10 @@ export function removePowerupSlot(game, type, silent = false) {
     resetPulseBeaconState(game);
   } else if (type === 'FORCEFIELD') {
     resetForcefieldState(game);
+  } else if (type === 'PURGE') {
+    resetForceQuitState(game);
+  } else if (type === 'CIPHER' && game.player) {
+    game.player.bitRenderCooldown = 0;
   } else if (type === 'YELLOW' && game.player) {
     game.player.lightningBurstLeft = 0;
     game.player.lightningBurstTimer = 0;
@@ -483,7 +521,11 @@ export function removePowerupSlot(game, type, silent = false) {
                   ? 'PULSE BEACON ENDED'
                   : (type === 'FORCEFIELD'
                     ? 'FORCEFIELD DOWN'
-                    : (type === 'CLONE' ? 'CLONES EXPIRED' : 'ARC WAVE EMPTY')))))));
+                    : (type === 'CIPHER'
+                      ? 'BIT RENDER EMPTY'
+                      : (type === 'PURGE'
+                        ? 'FORCE QUIT COMPLETE'
+                        : (type === 'CLONE' ? 'CLONES EXPIRED' : 'ARC WAVE EMPTY')))))))));
       const col = type === 'CYAN'
         ? COLORS.cyan
         : (type === 'RED'
@@ -498,7 +540,11 @@ export function removePowerupSlot(game, type, silent = false) {
                   ? COLORS.beaconEmerald
                   : (type === 'FORCEFIELD'
                     ? COLORS.forcefieldIce
-                    : (type === 'CLONE' ? COLORS.clonePurple : COLORS.purpleBright)))))));
+                    : (type === 'CIPHER'
+                      ? COLORS.cipherBrightRed
+                      : (type === 'PURGE'
+                        ? COLORS.ghostCyan
+                        : (type === 'CLONE' ? COLORS.clonePurple : COLORS.purpleBright)))))))));
       game.spawnPopup(game.player.x, game.player.y - 28, label, col, 0.95);
     }
   }
@@ -608,6 +654,8 @@ export function rollEnemyCapsuleDrop(game, enemy, opts = null) {
     enemy.type !== 'METAMORPH' &&
     enemy.type !== 'POLYMORPH' &&
     enemy.type !== 'SENTRY' &&
+    enemy.type !== 'BIT_BUG' &&
+    enemy.type !== 'GHOST_PROCESS' &&
     !isMiraiLegionPoly
   ) return;
 
@@ -616,7 +664,17 @@ export function rollEnemyCapsuleDrop(game, enemy, opts = null) {
   const allowPurple = unlocked.includes('PURPLE');
   const drops = [];
 
-  if (enemy.type === 'METAMORPH') {
+  if (enemy.type === 'GHOST_PROCESS') {
+    // Sector 10 Elite Ghost Process / Fatal.ERR: 10% Purge Capsule (Force Quit)
+    if (Math.random() < GHOST_DROP_PURGE) drops.push('PURGE');
+  } else if (enemy.type === 'BIT_BUG') {
+    // Sector 04 Elite Bit Bug: Rolls once per lineage when the last bug of that lineage is defeated!
+    // Independent rolls: 10% Cipher Capsule (Bit Render) & 1% Pulse Beacon (rare early drop!).
+    if (!isBitBugLineageAlive(game, enemy.bitBugRootId, enemy.id)) {
+      if (Math.random() < BIT_BUG_DROP_CIPHER) drops.push('CIPHER');
+      if (Math.random() < BIT_BUG_DROP_BEACON) drops.push('BEACON');
+    }
+  } else if (enemy.type === 'METAMORPH') {
     // Sector 9 Master Metamorph: Independent rolls — 30% Pulse Beacon, 10% Zero-Day, 4% Plasma Rings, 2% Arc Wave!
     if (Math.random() < METAMORPH_DROP_BEACON) drops.push('BEACON');
     if (Math.random() < METAMORPH_DROP_PAYLOAD) drops.push('PAYLOAD');
@@ -706,6 +764,8 @@ function capsuleColorForType(type) {
   if (type === 'PAYLOAD') return COLORS.payloadMagenta;
   if (type === 'BEACON') return COLORS.beaconEmerald;
   if (type === 'FORCEFIELD') return COLORS.forcefieldIce;
+  if (type === 'CIPHER') return COLORS.cipherBrightRed;
+  if (type === 'PURGE') return COLORS.ghostCyan;
   return COLORS.nullRed;
 }
 
@@ -784,7 +844,11 @@ export function spawnCapsule(game, x, y, type, mode = 'DROP', glowReward = null)
                 ? 'PULSE BEACON CAPSULE — SHOOT!'
                 : (type === 'FORCEFIELD'
                   ? 'FORCEFIELD CAPSULE — SHOOT!'
-                  : (type === 'CLONE' ? 'CLONE CAPSULE — SHOOT!' : 'LASER CAPSULE — SHOOT!')))))));
+                  : (type === 'CIPHER'
+                    ? 'CIPHER CAPSULE — SHOOT!'
+                    : (type === 'PURGE'
+                      ? 'PURGE CAPSULE — SHOOT!'
+                      : (type === 'CLONE' ? 'CLONE CAPSULE — SHOOT!' : 'LASER CAPSULE — SHOOT!')))))))));
     game.spawnPopup(LOGICAL_W * 0.5, startY - 26, driftLabel, col, 1.35);
   } else if (mode === 'SANDBOX_PLACE') {
     const px = clamp(x, 28, LOGICAL_W - 28);
@@ -860,6 +924,18 @@ export function destroyAndCollectCapsule(game, capIdx) {
 }
 
 export function collectCapsule(game, cap) {
+  // Fatal.ERR 8s burning-gauge lockout: ALL power-ups EXCEPT Purge Capsule (Force Quit) are disabled!
+  // Safely bank shot capsules into Ready queue (locked until the fire clears) so no drop is wasted.
+  if (cap && cap.type && cap.type !== 'PURGE' && isGaugeBurnActive(game)) {
+    queueReadyPowerup(game, cap.type);
+    if (game.synth && game.synth.playThreadDeflect) game.synth.playThreadDeflect();
+    const px = game.player ? game.player.x : (cap.x || LOGICAL_W * 0.5);
+    const py = game.player ? game.player.y : (cap.y || LOGICAL_H * 0.6);
+    game.spawnPopup(px, Math.max(48, py - 34), 'GAUGE BURNING! BANKED (LOCKED)', COLORS.ghostViolet, 1.3);
+    game.updateStatusPills();
+    return;
+  }
+
   if (!game.sandboxMode && cap && cap.type) {
     if (!game.powerupUsage || typeof game.powerupUsage !== 'object') {
       game.powerupUsage = {};
@@ -875,9 +951,9 @@ export function collectCapsule(game, cap) {
   const alreadyHasSame = activeBefore.includes(cap.type);
   const isStacking = !alreadyHasSame && activeBefore.length > 0;
 
-  // Power-Up Max 6 Active: shift oldest active power-up into paused standby!
+  // Power-Up Max 6 Active: shift oldest active power-up into paused standby (never pause an executing Force Quit)!
   if (!alreadyHasSame && activeBefore.length >= MAX_ACTIVE_POWERUPS) {
-    const oldest = activeBefore[0];
+    const oldest = activeBefore.find(t => !(t === 'PURGE' && game.forceQuitState && game.forceQuitState.phase === 'PURGING')) || activeBefore[0];
     if (oldest) {
       pausePowerupSlot(game, oldest);
     }
@@ -1006,6 +1082,29 @@ export function collectCapsule(game, cap) {
       ? `FORCEFIELD RECHARGED ${FORCEFIELD_MAX_HP}/${FORCEFIELD_MAX_HP}!`
       : (isStacking ? `STACKED // FORCEFIELD (${FORCEFIELD_MAX_HP} HP)!` : `FORCEFIELD ONLINE (${FORCEFIELD_MAX_HP} HP)!`);
     game.spawnPopup(game.player.x, game.player.y - 36, label, COLORS.forcefieldIce, 1.45);
+  } else if (cap.type === 'CIPHER') {
+    if (game.player) game.player.bitRenderCooldown = 0;
+    const label = alreadyHasSame
+      ? 'BIT RENDER RECHARGED (10)!'
+      : (isStacking ? 'STACKED // BIT RENDER!' : 'BIT RENDER! (10x X-SLASH)');
+    game.spawnPopup(game.player.x, game.player.y - 36, label, COLORS.cipherBrightRed, 1.45);
+  } else if (cap.type === 'PURGE') {
+    if (!game.forceQuitState) game.forceQuitState = createForceQuitState();
+    const fq = game.forceQuitState;
+    if (fq.phase !== 'PURGING') {
+      resetForceQuitState(game);
+      fq.phase = 'SELECTING';
+      fq.zone = 'ENEMY';
+      fq.toggleTimer = FORCE_QUIT_TOGGLE_INTERVAL;
+      fq.tapGrace = 0.16;
+      fq.tapQueued = false;
+      game.freshFirePress = false;
+      game.tapFireBuffer = 0;
+    }
+    const label = alreadyHasSame
+      ? 'FORCE QUIT REARMED! TAP FIRE!'
+      : 'FORCE QUIT! TAP FIRE TO LOCK ZONE';
+    game.spawnPopup(game.player.x, game.player.y - 38, label, COLORS.ghostCyan, 1.55);
   } else {
     const label = alreadyHasSame
       ? 'LASER RECHARGED 100%'
@@ -1026,6 +1125,8 @@ export function getPowerupDisplayName(type, compact = false) {
   if (type === 'PAYLOAD') return compact ? 'ZERO-DAY' : 'ZERO-DAY PAYLOAD';
   if (type === 'BEACON') return compact ? 'BEACON' : 'PULSE BEACON';
   if (type === 'FORCEFIELD') return compact ? 'FORCEFIELD' : 'FORCEFIELD';
+  if (type === 'CIPHER') return compact ? 'BIT RNDR' : 'BIT RENDER';
+  if (type === 'PURGE') return compact ? 'F-QUIT' : 'FORCE QUIT';
   return 'POWER-UP';
 }
 
@@ -1062,6 +1163,15 @@ export function activateReadyPowerup(game, typeOrId = null) {
   }
   if (idx < 0) return false;
 
+  const peek = game.readyPowerups[idx];
+  const peekType = typeof peek === 'string' ? peek : peek.type;
+  // Fatal.ERR burning gauge disables all power-up buttons EXCEPT Purge Capsule (Force Quit)!
+  if (peekType !== 'PURGE' && isGaugeBurnActive(game)) {
+    if (game.synth && game.synth.playThreadDeflect) game.synth.playThreadDeflect();
+    game.spawnPopup(game.player.x, Math.max(48, game.player.y - 34), 'LOCKED! ONLY PURGE WORKS', COLORS.ghostViolet, 1.2);
+    return false;
+  }
+
   const [entry] = game.readyPowerups.splice(idx, 1);
   const type = typeof entry === 'string' ? entry : entry.type;
   collectCapsule(game, {
@@ -1077,6 +1187,7 @@ export function activateReadyPowerup(game, typeOrId = null) {
 
 export function updatePowerupTimers(game, dt) {
   const inPauseWindow =
+    isGaugeBurnActive(game) ||
     game.sectorPhase === 'PRISM_INTRO' ||
     game.sectorPhase === 'BANNER' ||
     game.sectorPhase === 'CHALLENGE_BANNER' ||

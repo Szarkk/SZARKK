@@ -11,6 +11,8 @@ import {
   BEACON_ORB_SPEED,
   BEACON_PULSE_INTERVAL,
   BEACON_SHIELD_IFRAMES,
+  BIT_RENDER_FIRE_INTERVAL,
+  BIT_RENDER_SHOT_COST,
   CANNON_AUTO_FIRE_DELAY,
   CHAIN_LIGHTNING_BURST_COOLDOWN,
   CHAIN_LIGHTNING_BURST_COUNT,
@@ -25,6 +27,8 @@ import {
   FORCEFIELD_IFRAMES,
   FORCEFIELD_MAT_DUR,
   FORCEFIELD_MAX_HP,
+  GHOST_BLAST_DEBUFF_DUR,
+  GHOST_FATAL_BURN_DUR,
   LOGICAL_H,
   LOGICAL_W,
   NULL_FIELD_DMG_MULT,
@@ -53,6 +57,7 @@ import {
 } from './powerups.js';
 import { fireCannonShot, fireChainLightning, fireElectroBallCannon, fireHomingMissiles, fireSinglePlasmaRing, spawnArcWaveFromPlayer, triggerDeathCrossLightning } from './projectiles.js';
 import { fireZeroDayBolt } from './mirai.js';
+import { beginForceQuitPurge, fireBitRenderShot, isGaugeBurnActive } from './ghost_bitbug.js';
 
 export function createPlayerState() {
   return {
@@ -94,12 +99,17 @@ export function createPlayerState() {
     lightningActiveTimer: 0,
     lightningShieldTimer: 0,
     lightningCannonCharge: 0,
+    bitRenderCooldown: 0,
     vibrateAmp: 0,
     missileVibTimer: 0,
     slowTimer: 0,
     slowMax: FLUX_THREAD_SLOW_DUR,
     dmgDebuffTimer: 0,
     dmgDebuffMax: NULL_THREAD_DMG_DEBUFF_DUR,
+    pwrDmgDebuffTimer: 0,
+    pwrDmgDebuffMax: GHOST_BLAST_DEBUFF_DUR,
+    gaugeBurnTimer: 0,
+    gaugeBurnMax: GHOST_FATAL_BURN_DUR,
     fireJamTimer: 0,
     fireJamMax: PULSAR_JAM_DUR,
     sparkSlowTimer: 0,
@@ -134,7 +144,7 @@ export function isPlasmaShieldActive(game) {
  */
 export function isPlayerShootingLightning(game) {
   const p = game.player;
-  if (!p || !p.alive || p.capturedById || p.fireJamTimer > 0) return false;
+  if (!p || !p.alive || p.capturedById || p.fireJamTimer > 0 || isGaugeBurnActive(game)) return false;
   if (!hasPowerup(game, 'YELLOW')) return false;
   return p.lightningBurstLeft > 0 || (p.lightningActiveTimer || 0) > 0;
 }
@@ -144,7 +154,7 @@ export function isPlayerShootingLightning(game) {
  */
 export function isLightningShieldActive(game) {
   const p = game.player;
-  if (!p || !p.alive) return false;
+  if (!p || !p.alive || isGaugeBurnActive(game)) return false;
   return (p.lightningShieldTimer || 0) > 0;
 }
 
@@ -154,7 +164,7 @@ export function isLightningShieldActive(game) {
 export function isForcefieldShieldActive(game) {
   const p = game.player;
   const ff = game.forcefieldState;
-  if (!p || !p.alive || !ff) return false;
+  if (!p || !p.alive || !ff || isGaugeBurnActive(game)) return false;
   if (!hasPowerup(game, 'FORCEFIELD')) return false;
   return (ff.hp || 0) > 0 && (ff.prog || 0) >= 0.45;
 }
@@ -365,16 +375,95 @@ function absorbBeaconShieldHit(game, sx, sy) {
   return true;
 }
 
-export function damagePlayer(game, hitX = null, hitY = null) {
+/**
+ * Fatal.ERR (Ghost Process 2nd Form) contact handler:
+ * - If player has ANY shield (Forcefield, Beacon, Prism Main/Wing, Plasma, Lightning),
+ *   wipes ALL of them at once including Prism Shields!
+ * - If player has NO shields, deducts 2 lives instead of 1!
+ */
+export function handleFatalErrPlayerContact(game, enemy) {
   const p = game.player;
-  if (!p.alive || p.invulnTimer > 0) return;
-  if (isPlasmaShieldActive(game) || isLightningShieldActive(game)) return;
+  if (!p || !p.alive || p.capturedById || p.invulnTimer > 0) return;
 
-  // Personal 10-HP Forcefield (when materialized) absorbs hits BEFORE Beacon Shield, Prism Shield, Wingman, or Lives!
-  if (absorbForcefieldHit(game, hitX !== null ? hitX : p.x, hitY !== null ? hitY : p.y)) return;
+  const ff = game.forcefieldState;
+  const hasForcefield = !!(hasPowerup(game, 'FORCEFIELD') && ff && (ff.hp || 0) > 0);
+  const hasBeacon = (p.beaconShield || 0) > 0;
+  const hasPrismMain = (p.prismShieldMain || 0) > 0;
+  const hasPrismWing = !!(p.dual && (p.prismShieldWing || 0) > 0);
+  const hasPlasma = isPlasmaShieldActive(game);
+  const hasLightning = (p.lightningShieldTimer || 0) > 0;
+
+  if (hasForcefield || hasBeacon || hasPrismMain || hasPrismWing || hasPlasma || hasLightning) {
+    if (hasForcefield) {
+      ff.hp = 0;
+      ff.prog = 0;
+      ff.iframes = 0;
+      ff.flashTimer = 0;
+      ff.phase = 'OFF';
+      removePowerupSlot(game, 'FORCEFIELD', true);
+    }
+    if (hasBeacon) {
+      p.beaconShield = 0;
+      p.beaconShieldTimer = 0;
+      p.beaconShieldIframes = 0;
+      p.beaconShieldFlash = 0;
+    }
+    if (hasPrismMain || hasPrismWing) {
+      if (game.spawnGlitchBlast) {
+        if (hasPrismMain) game.spawnGlitchBlast(p.dual ? p.x - 14 : p.x, p.y, 38, 'PRISM_DISSOLVE');
+        if (hasPrismWing) game.spawnGlitchBlast(p.x + 14, p.y, 38, 'PRISM_DISSOLVE');
+      }
+      p.prismShieldMain = 0;
+      p.prismShieldWing = 0;
+      p.prismShieldMainIframes = 0;
+      p.prismShieldWingIframes = 0;
+      p.prismShieldMainFlash = 0;
+      p.prismShieldWingFlash = 0;
+    }
+    if (hasPlasma) {
+      p.plasmaShieldTimer = 0;
+      if (game.plasmaRingState && (game.plasmaRingState.phase === 'AIMING' || game.plasmaRingState.phase === 'FIRING')) {
+        game.plasmaRingState.phase = 'ACTIVE_BORDER';
+      }
+    }
+    if (hasLightning) {
+      p.lightningShieldTimer = 0;
+    }
+
+    p.invulnTimer = 1.5;
+    if (enemy) enemy.repelGrace = 0.7;
+    game.shake = Math.max(game.shake, 0.36);
+    game.hitStop = 0.045;
+    if (game.spawnGlitchBlast) {
+      game.spawnGlitchBlast(p.x, p.y, 48, 'FORCE_QUIT');
+    }
+    game.spawnDeleteBurst(p.x, p.y, COLORS.ghostCyan, 18, 185, 'PLAYER');
+    game.spawnDeleteBurst(p.x, p.y, COLORS.ghostViolet, 16, 165, 'PLAYER');
+    if (game.synth && game.synth.playGhostShieldWipe) game.synth.playGhostShieldWipe();
+    else game.synth.playByteShieldBreak();
+    game.spawnPopup(p.x, Math.max(48, p.y - 34), 'FATAL.ERR // ALL SHIELDS WIPED!', COLORS.ghostViolet, 1.55);
+    if (game.updateHUD) game.updateHUD();
+    if (game.updateStatusPills) game.updateStatusPills();
+    if (game.sandboxMode && game.syncSandboxUI) game.syncSandboxUI();
+    return;
+  }
+
+  // Unshielded touch -> deduct 2 lives instead of 1!
+  if (enemy) enemy.repelGrace = 0.7;
+  damagePlayer(game, enemy ? enemy.x : p.x, enemy ? enemy.y : p.y, { fatalDoubleLife: true });
+}
+
+export function damagePlayer(game, hitX = null, hitY = null, opts = null) {
+  const p = game.player;
+  const fatalDoubleLife = !!(opts && opts.fatalDoubleLife);
+  if (!p.alive || p.invulnTimer > 0) return;
+  if (!fatalDoubleLife && (isPlasmaShieldActive(game) || isLightningShieldActive(game))) return;
+
+  // Personal Forcefield (when materialized) absorbs hits BEFORE Beacon Shield, Prism Shield, Wingman, or Lives!
+  if (!fatalDoubleLife && absorbForcefieldHit(game, hitX !== null ? hitX : p.x, hitY !== null ? hitY : p.y)) return;
 
   // Pulse Beacon 3-HP tactical shield absorbs hits BEFORE Prism Shield, Wingman, or Lives!
-  if (absorbBeaconShieldHit(game, p.x, p.y)) return;
+  if (!fatalDoubleLife && absorbBeaconShieldHit(game, p.x, p.y)) return;
 
   const active = getActivePowerups(game);
   const lead = active[0] || null;
@@ -392,9 +481,13 @@ export function damagePlayer(game, hitX = null, hitY = null) {
               ? COLORS.beaconEmerald
               : (lead === 'FORCEFIELD'
                 ? COLORS.forcefieldIce
-                : (lead === 'CLONE' ? COLORS.clonePurple : (lead === 'CYAN' ? COLORS.cyan : '#ffffff'))))))));
+                : (lead === 'CIPHER'
+                  ? COLORS.cipherBrightRed
+                  : (lead === 'PURGE'
+                    ? COLORS.ghostCyan
+                    : (lead === 'CLONE' ? COLORS.clonePurple : (lead === 'CYAN' ? COLORS.cyan : '#ffffff'))))))))));
 
-  if (p.dual) {
+  if (p.dual && !fatalDoubleLife) {
     // Each fighter has its own independent 8 HP Prism Shield (main at p.x - 14, wingman at p.x + 14)
     const hitWing = hitX !== null
       ? (hitX >= p.x)
@@ -436,15 +529,19 @@ export function damagePlayer(game, hitX = null, hitY = null) {
     return;
   }
 
-  // Single fighter: independent 8 HP Prism Shield absorbs hits like Clone lives!
-  if (absorbPrismShieldHit(game, 'MAIN', p.x, p.y)) return;
+  // Single fighter: independent Prism Shield absorbs hits like Clone lives!
+  if (!fatalDoubleLife && absorbPrismShieldHit(game, 'MAIN', p.x, p.y)) return;
 
   // Dying with Chain Lightning immediately unleashes full-screen Vertical + Horizontal Cross Lightning!
-  const hadChainLightning = hasPowerup(game, 'YELLOW');
+  const hadChainLightning = !isGaugeBurnActive(game) && hasPowerup(game, 'YELLOW');
   const deathX = p.x;
   const deathY = p.y;
 
   // Dying preserves conserved weapons & active Fighter Clones (fair like other power-ups), while resetting Master no-death streaks!
+  if (fatalDoubleLife && p.dual) {
+    p.dual = false;
+    game.spawnDeleteBurst(p.x + 14, p.y, COLORS.ghostViolet, 18, 175, 'PLAYER');
+  }
   p.alive = false;
   p.respawnTimer = 1.75;
   p.prismShieldMain = 0;
@@ -461,6 +558,8 @@ export function damagePlayer(game, hitX = null, hitY = null) {
   p.missileVibTimer = 0;
   p.slowTimer = 0;
   p.dmgDebuffTimer = 0;
+  p.pwrDmgDebuffTimer = 0;
+  p.gaugeBurnTimer = 0;
   p.fireJamTimer = 0;
   p.sparkSlowTimer = 0;
   p.lightningBurstLeft = 0;
@@ -475,12 +574,17 @@ export function damagePlayer(game, hitX = null, hitY = null) {
   game.redLaserPulseTimer = 0;
   game.activeLaserBeams = [];
 
+  const lifeCost = fatalDoubleLife ? 2 : 1;
   const deductLives = !game.sandboxMode || !game.sandboxInfiniteLives;
   if (deductLives) {
-    game.lives--;
+    game.lives = Math.max(0, game.lives - lifeCost);
     if (!game.sandboxMode) {
-      game.livesLost = (game.livesLost || 0) + 1;
+      game.livesLost = (game.livesLost || 0) + lifeCost;
     }
+  }
+  if (fatalDoubleLife) {
+    if (game.spawnGlitchBlast) game.spawnGlitchBlast(deathX, deathY, 54, 'FORCE_QUIT');
+    game.spawnPopup(deathX, Math.max(48, deathY - 30), 'FATAL.ERR // -2 LIVES!', COLORS.ghostViolet, 1.65);
   }
   if (game.sandboxMode && !game.sandboxInfiniteLives && game.lives <= 0) {
     // Training limited-lives mode never shows Game Over — loops back to default 3 lives!
@@ -600,9 +704,20 @@ export function updatePlayer(game, dt) {
   }
   if (p.slowTimer > 0) p.slowTimer = Math.max(0, p.slowTimer - dt);
   if (p.dmgDebuffTimer > 0) p.dmgDebuffTimer = Math.max(0, p.dmgDebuffTimer - dt);
+  if (p.pwrDmgDebuffTimer > 0) p.pwrDmgDebuffTimer = Math.max(0, p.pwrDmgDebuffTimer - dt);
+  const wasGaugeBurn = (p.gaugeBurnTimer || 0) > 0;
+  if (wasGaugeBurn) {
+    p.gaugeBurnTimer = Math.max(0, p.gaugeBurnTimer - dt);
+    if (p.gaugeBurnTimer <= 0 && game.sandboxMode && game.syncSandboxUI) {
+      game.syncSandboxUI();
+    }
+  }
   if (p.fireJamTimer > 0) p.fireJamTimer = Math.max(0, p.fireJamTimer - dt);
   if (p.sparkSlowTimer > 0) p.sparkSlowTimer = Math.max(0, p.sparkSlowTimer - dt);
   if (p.fireCooldown > 0) p.fireCooldown = Math.max(0, p.fireCooldown - dt);
+  if (p.bitRenderCooldown > 0 && (p.gaugeBurnTimer || 0) <= 0) {
+    p.bitRenderCooldown = Math.max(0, p.bitRenderCooldown - dt);
+  }
   if (p.zeroDayBulletCooldown > 0) p.zeroDayBulletCooldown = Math.max(0, p.zeroDayBulletCooldown - dt);
   if (p.laserFxCooldown > 0) p.laserFxCooldown = Math.max(0, p.laserFxCooldown - dt);
   if (p.arcWaveCooldown > 0) p.arcWaveCooldown = Math.max(0, p.arcWaveCooldown - dt);
@@ -744,6 +859,34 @@ export function updatePlayer(game, dt) {
     (game.sectorPhase === 'WAVE_GAP' && game.capsules.length === 0);
   const autoActive = game.autoFire && !inBannerOrCleared;
   const fireJammed = p.fireJamTimer > 0;
+  const gaugeBurn = isGaugeBurnActive(game);
+
+  // Force Quit (Purge Capsule) State Machine — ALWAYS usable even while Power-Up Gauge is on fire!
+  // Alternates 1.0s between Enemy Zone & Player Dodge Zone; tap Fire to lock & execute (blocks shooting while purging!).
+  const fq = game.forceQuitState;
+  let forceQuitBlocksFire = false;
+  if (fq && fq.phase === 'SELECTING' && !fireJammed) {
+    if ((fq.tapGrace || 0) > 0) {
+      if (game.freshFirePress || fq.tapQueued) {
+        fq.tapQueued = true;
+        game.freshFirePress = false;
+        game.tapFireBuffer = 0;
+        forceQuitBlocksFire = true;
+      }
+    } else if (game.freshFirePress || fq.tapQueued) {
+      fq.tapQueued = false;
+      beginForceQuitPurge(game);
+      forceQuitBlocksFire = true;
+    }
+  } else if (fq && fq.phase === 'PURGING') {
+    forceQuitBlocksFire = true;
+    game.tapFireBuffer = 0;
+    game.freshFirePress = false;
+    game.redLaserPulseTimer = 0;
+    game.redLaserActive = false;
+    game.activeLaserBeams = [];
+  }
+
   const zd = game.zeroDayState;
 
   // Zero-Day Payload State Machine:
@@ -751,7 +894,7 @@ export function updatePlayer(game, dt) {
   // on the start tap and for the entire 3.0s charge until the Zero-Day bolt fires!
   let startedZeroDayChargeThisFrame = false;
   let queuedZeroDayDuringGrace = false;
-  if (zd && zd.phase === 'READY' && !fireJammed) {
+  if (!gaugeBurn && !forceQuitBlocksFire && zd && zd.phase === 'READY' && !fireJammed) {
     if (zd.tapGrace > 0) {
       if (game.freshFirePress || game.zeroDayTapQueued) {
         game.zeroDayTapQueued = true;
@@ -810,7 +953,7 @@ export function updatePlayer(game, dt) {
   const bs = game.pulseBeaconState;
   let beaconConsumedFire = false;
   let queuedBeaconDuringGrace = false;
-  if (bs && bs.phase === 'READY' && !fireJammed && !zeroDayBlocksFire) {
+  if (!gaugeBurn && !forceQuitBlocksFire && bs && bs.phase === 'READY' && !fireJammed && !zeroDayBlocksFire) {
     if (bs.tapGrace > 0) {
       if (game.freshFirePress || bs.tapQueued) {
         bs.tapQueued = true;
@@ -911,7 +1054,7 @@ export function updatePlayer(game, dt) {
   // - When user fires, quickly dematerializes FIRST (waits for demat animation to hit 0, then allows firing!).
   const ff = game.forcefieldState;
   let forcefieldBlocksFire = false;
-  if (hasPowerup(game, 'FORCEFIELD') && ff && ff.hp > 0) {
+  if (!gaugeBurn && hasPowerup(game, 'FORCEFIELD') && ff && ff.hp > 0) {
     const playerIntentsFire =
       !fireJammed &&
       !zeroDayBlocksFire &&
@@ -984,11 +1127,11 @@ export function updatePlayer(game, dt) {
     ff.pendingFreshPress = false;
   }
 
-  const fireSuppressed = zeroDayBlocksFire || beaconBlocksFire || forcefieldBlocksFire;
+  const fireSuppressed = forceQuitBlocksFire || zeroDayBlocksFire || beaconBlocksFire || forcefieldBlocksFire;
   const wantsFire = !fireJammed && !fireSuppressed && (manualHold || autoActive || game.tapFireBuffer > 0);
 
-  // Double-Tap / Double-Click Purple Cannon Finisher State Machine (paused while fire-jammed, charging Zero-Day, or aiming Beacon!)
-  if (!fireJammed && !fireSuppressed && aw.phase === 'CANNON_READY') {
+  // Double-Tap / Double-Click Purple Cannon Finisher State Machine (paused while fire-jammed, gauge burning, charging Zero-Day, or aiming Beacon!)
+  if (!gaugeBurn && !fireJammed && !fireSuppressed && aw.phase === 'CANNON_READY') {
     if ((game.freshFirePress || autoActive) && aw.cannonTapGrace <= 0) {
       // Tap 1: Violent vibration + bright purple overcharge + 3.0s auto-fire countdown
       aw.phase = 'CANNON_CHARGING';
@@ -998,7 +1141,7 @@ export function updatePlayer(game, dt) {
       game.spawnPopup(p.x, p.y - 38, 'OVERCHARGE! TAP AGAIN!', COLORS.purpleBright, 1.35);
       game.freshFirePress = false;
     }
-  } else if (!fireJammed && !fireSuppressed && aw.phase === 'CANNON_CHARGING') {
+  } else if (!gaugeBurn && !fireJammed && !fireSuppressed && aw.phase === 'CANNON_CHARGING') {
     if (game.freshFirePress && aw.cannonTapGrace <= 0) {
       // Tap 2: Immediately fire AOE Cannon Shot!
       fireCannonShot(game);
@@ -1008,15 +1151,17 @@ export function updatePlayer(game, dt) {
     }
   }
 
-  const hasCyan = hasPowerup(game, 'CYAN');
-  const hasRed = hasPowerup(game, 'RED');
-  const hasPurple = hasPowerup(game, 'PURPLE');
-  const hasYellow = hasPowerup(game, 'YELLOW');
-  const hasPayload = hasPowerup(game, 'PAYLOAD');
-  const purplePendingCannon = aw.phase === 'CANNON_READY' || aw.phase === 'CANNON_CHARGING';
-  // Zero-Day bullets fire while PAYLOAD is live in BONUS/FIRED, and are strictly blocked while CHARGING or aiming Beacon!
+  const hasCyan = !gaugeBurn && hasPowerup(game, 'CYAN');
+  const hasRed = !gaugeBurn && hasPowerup(game, 'RED');
+  const hasPurple = !gaugeBurn && hasPowerup(game, 'PURPLE');
+  const hasYellow = !gaugeBurn && hasPowerup(game, 'YELLOW');
+  const hasPayload = !gaugeBurn && hasPowerup(game, 'PAYLOAD');
+  const hasCipher = !gaugeBurn && hasPowerup(game, 'CIPHER');
+  const purplePendingCannon = !gaugeBurn && (aw.phase === 'CANNON_READY' || aw.phase === 'CANNON_CHARGING');
+  // Zero-Day bullets fire while PAYLOAD is live in BONUS/FIRED, and are strictly blocked while CHARGING, burning, or aiming Beacon!
   const zeroDayBulletsActive = !!(hasPayload && !fireSuppressed && zd && (zd.phase === 'BONUS' || zd.phase === 'FIRED'));
-  const hasAnyWeaponPowerup = hasCyan || hasRed || hasPurple || hasYellow || purplePendingCannon;
+  // Bit Render (CIPHER) replaces regular white Aurex bolts while active (auto-resumes if gauge burns or ammo finishes!)
+  const hasAnyWeaponPowerup = hasCyan || hasRed || hasPurple || hasYellow || hasCipher || purplePendingCannon;
 
   const baseDmg = getPlayerDamageMult(game);
   const weakened = baseDmg < 0.999;
@@ -1122,6 +1267,14 @@ export function updatePlayer(game, dt) {
       }
       consumedTap = true;
     }
+  }
+
+  // 4b) Cipher Capsule — Bit Render layer (1.5s attack-speed cadence, 10 shots, 8 dmg X-cross slash, 1.5x bolt speed!)
+  if (hasCipher && wantsFire && (p.bitRenderCooldown || 0) <= 0) {
+    fireBitRenderShot(game, baseDmg);
+    consumePowerupEnergy(game, 'CIPHER', BIT_RENDER_SHOT_COST);
+    p.bitRenderCooldown = BIT_RENDER_FIRE_INTERVAL * getPlayerFireCooldownMult(game);
+    consumedTap = true;
   }
 
   // 5) Zero-Day Bullets (when PAYLOAD bonus active & NOT charging) OR Standard White Pulse Cannon

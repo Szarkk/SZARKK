@@ -7,12 +7,17 @@ import {
   ARC_WAVE_MAX,
   BEACON_DURATION,
   BEACON_SHIELD_MAX_HP,
+  BIT_RENDER_FIRE_INTERVAL,
+  BIT_RENDER_MAX_SHOTS,
+  BIT_RENDER_SHOT_COST,
   CANNON_AUTO_FIRE_DELAY,
   CHAIN_LIGHTNING_CANNON_CHARGE_DUR,
   CHAIN_LIGHTNING_MAX_SHOTS,
   COLORS,
   CYAN_SHOT_ENERGY_COST,
   FORCEFIELD_MAX_HP,
+  FORCE_QUIT_DUR,
+  FORCE_QUIT_TOGGLE_INTERVAL,
   GAME_VERSION,
   LOGICAL_H,
   LOGICAL_W,
@@ -106,6 +111,14 @@ export function cacheDomElements(game) {
   game.pillShockLabel = document.getElementById('pill-shock-label');
   game.pillShockTime = document.getElementById('pill-shock-time');
   game.pillShockFill = document.getElementById('pill-shock-fill');
+
+  game.pillGhostDmg = document.getElementById('pill-ghost-dmg');
+  game.pillGhostDmgTime = document.getElementById('pill-ghost-dmg-time');
+  game.pillGhostDmgFill = document.getElementById('pill-ghost-dmg-fill');
+
+  game.pillGaugeBurn = document.getElementById('pill-gauge-burn');
+  game.pillGaugeBurnTime = document.getElementById('pill-gauge-burn-time');
+  game.pillGaugeBurnFill = document.getElementById('pill-gauge-burn-fill');
 
   game.btnAuto = document.getElementById('btn-auto');
   game.btnCrt = document.getElementById('btn-crt');
@@ -772,6 +785,58 @@ function drawArchiveEntityCanvas(game, c, id, t, w = 68, h = 58) {
     drawPixelCapsule(c, 34, 29 + bob, 'BEACON', t, 1.35);
   } else if (id === 'CAPSULE_FORCEFIELD') {
     drawPixelCapsule(c, 34, 29 + bob, 'FORCEFIELD', t, 1.35);
+  } else if (id === 'CAPSULE_CIPHER') {
+    drawPixelCapsule(c, 34, 29 + bob, 'CIPHER', t, 1.35);
+  } else if (id === 'CAPSULE_PURGE') {
+    drawPixelCapsule(c, 34, 29 + bob, 'PURGE', t, 1.35);
+  } else if (id === 'GHOST_PROCESS') {
+    // Live preview alternates between 1st Form (Ghost Process) & 2nd Form (Fatal.ERR)!
+    const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
+    c.imageSmoothingEnabled = !isPixelEnemy;
+    const isFatal = (Math.floor(t / 2.4) % 2) === 1;
+    drawEnemySprite(c, {
+      type: 'GHOST_PROCESS',
+      ghostPhase: isFatal ? 2 : 1,
+      ghostChasing: isFatal && ((t % 2.4) > 1.4),
+      x: 34,
+      y: isFatal ? 27 + bob * 0.7 : 29 + bob,
+      hp: isFatal ? 24 : 4,
+      maxHp: isFatal ? 24 : 4,
+      hitFlash: 0,
+      angle: 0,
+      animPhase: 0
+    }, t, isFatal ? 0.76 : 0.96, game.enemySkin);
+  } else if (id === 'BIT_BUG') {
+    // Live preview shows initial 6-HP Cipher parent (left) & inverted 1-HP cell-divided clone (right)!
+    const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
+    c.imageSmoothingEnabled = !isPixelEnemy;
+    drawEnemySprite(c, {
+      type: 'BIT_BUG',
+      isBitBugClone: false,
+      bitBugCanSplit: true,
+      bitBugSplitTimer: 2.0,
+      legClock: t * 5,
+      x: 23,
+      y: 29 + bob * 0.6,
+      hp: 6,
+      maxHp: 6,
+      hitFlash: 0,
+      angle: 0,
+      animPhase: 0
+    }, t, 0.78, game.enemySkin);
+    drawEnemySprite(c, {
+      type: 'BIT_BUG',
+      isBitBugClone: true,
+      bitBugCanSplit: false,
+      legClock: t * 6 + 1,
+      x: 48,
+      y: 31 - bob * 0.6,
+      hp: 1,
+      maxHp: 1,
+      hitFlash: 0,
+      angle: 0,
+      animPhase: 1.5
+    }, t, 0.74, game.enemySkin);
   } else if (id === 'SENTRY') {
     const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
     c.imageSmoothingEnabled = !isPixelEnemy;
@@ -989,6 +1054,8 @@ export function renderArchivePreviews(game) {
 
 const ENEMY_SHOWCASE_CYCLE = [
   { type: 'METAMORPH', scale: 0.78, yOff: 1 },
+  { type: 'GHOST_PROCESS', scale: 0.96, yOff: 0 },
+  { type: 'BIT_BUG', scale: 0.98, yOff: 0 },
   { type: 'MASTER_FLUX_ENFORCER', scale: 0.76, yOff: 3 },
   { type: 'MASTER_NULL_ENFORCER', scale: 0.76, yOff: 3 },
   { type: 'POLYMORPH', scale: 0.78, yOff: 1 },
@@ -1205,6 +1272,8 @@ function getLbPowerupChipClass(type) {
   if (type === 'PAYLOAD') return 'pwr-payload';
   if (type === 'BEACON') return 'pwr-beacon';
   if (type === 'FORCEFIELD') return 'pwr-forcefield';
+  if (type === 'CIPHER') return 'pwr-cipher';
+  if (type === 'PURGE') return 'pwr-purge';
   return 'pwr-cyan';
 }
 
@@ -1784,6 +1853,10 @@ function buildFloatingGaugeSlots(game, activeTypes, slotClsFor) {
       ovCv.setAttribute('aria-hidden', 'true');
       track.appendChild(ovCv);
       overlayCtx = ovCv.getContext('2d');
+    } else if (type === 'CIPHER') {
+      overlayFill = document.createElement('div');
+      overlayFill.className = 'flt-cipher-charge';
+      track.appendChild(overlayFill);
     }
 
     slot.append(elVal, track);
@@ -1915,6 +1988,10 @@ function buildPowerupGaugeSlots(game, activeTypes, readyGroups, prismActive = fa
       ovCv.setAttribute('aria-hidden', 'true');
       track.appendChild(ovCv);
       overlayCtx = ovCv.getContext('2d');
+    } else if (type === 'CIPHER') {
+      overlayFill = document.createElement('div');
+      overlayFill.className = 'pwr-cipher-charge';
+      track.appendChild(overlayFill);
     }
 
     slot.append(meta, track);
@@ -2176,7 +2253,69 @@ export function updateStatusPills(game) {
         }
         refs.elVal.textContent = compact ? `${hp}/${maxHp}` : `${hp}/${maxHp} HP`;
         refs.fill.style.width = `${clamp((hp / Math.max(1, maxHp)) * 100, 0, 100)}%`;
+      } else if (type === 'CIPHER') {
+        const shotsLeft = Math.max(0, Math.min(BIT_RENDER_MAX_SHOTS, Math.ceil((energy - 0.01) / BIT_RENDER_SHOT_COST)));
+        const cd = Math.max(0, p.bitRenderCooldown || 0);
+        const ch = clamp(1 - cd / Math.max(0.1, BIT_RENDER_FIRE_INTERVAL), 0, 1);
+        const isRdy = cd <= 0.03;
+        if (refs.elName) {
+          refs.elName.textContent = compact
+            ? (isRdy ? '✕ BIT RNDR' : `BIT ${cd.toFixed(1)}s`)
+            : (isRdy ? 'BIT RENDER // ✕ READY' : `BIT RENDER // CHG ${cd.toFixed(1)}s`);
+        }
+        refs.elVal.textContent = compact ? `${shotsLeft}/${BIT_RENDER_MAX_SHOTS}` : `${shotsLeft}/${BIT_RENDER_MAX_SHOTS} SHOTS`;
+        refs.fill.style.width = `${pct}%`;
+        if (refs.overlayFill) {
+          refs.overlayFill.style.width = `${(ch * 100).toFixed(1)}%`;
+        }
+        if (refs.slot) {
+          refs.slot.classList.toggle('is-cipher-ready', isRdy);
+        }
+      } else if (type === 'PURGE') {
+        const fq = game.forceQuitState;
+        if (fq && fq.phase === 'PURGING') {
+          const zLbl = fq.lockedZone === 'PLAYER' ? 'DODGE' : 'ENEMY';
+          if (refs.elName) {
+            refs.elName.textContent = compact ? `PURGE ${zLbl}` : `FORCE QUIT // PURGING ${zLbl}`;
+          }
+          refs.elVal.textContent = `${Math.max(0, fq.timer || 0).toFixed(1)}s`;
+          refs.fill.style.width = `${clamp(((fq.timer || 0) / Math.max(0.1, fq.maxTimer || FORCE_QUIT_DUR)) * 100, 0, 100)}%`;
+        } else {
+          const zLbl = (fq && fq.zone === 'PLAYER') ? 'PLAYER ZONE' : 'ENEMY ZONE';
+          const zShort = (fq && fq.zone === 'PLAYER') ? 'DODGE' : 'ENEMY';
+          const tFlip = fq ? Math.max(0, fq.toggleTimer || 0) : FORCE_QUIT_TOGGLE_INTERVAL;
+          if (refs.elName) {
+            refs.elName.textContent = compact ? `F-QUIT:${zShort}` : `FORCE QUIT // ${zLbl}`;
+          }
+          refs.elVal.textContent = compact ? 'TAP' : `TAP (${tFlip.toFixed(1)}s)`;
+          refs.fill.style.width = '100%';
+        }
       }
+    }
+
+    // Fatal.ERR 8-second burning glitch power-up gauge visual & button lockout (PURGE / Force Quit exempt!)
+    const gaugeBurn = (p.gaugeBurnTimer || 0) > 0;
+    game.pwrGaugeBar.classList.toggle('is-gauge-burning', gaugeBurn);
+    if (gaugeBurn) {
+      game.pwrGaugeBar.dataset.burnLabel = `GAUGE ON FIRE ${p.gaugeBurnTimer.toFixed(1)}s // ONLY FORCE QUIT`;
+    } else if (game.pwrGaugeBar.dataset.burnLabel) {
+      delete game.pwrGaugeBar.dataset.burnLabel;
+    }
+    if (game.floatingGaugeOverlay) {
+      game.floatingGaugeOverlay.classList.toggle('is-gauge-burning', gaugeBurn);
+    }
+    game.pwrGaugeBar.querySelectorAll('.pwr-ready-btn').forEach((btn) => {
+      const locked = gaugeBurn && btn.dataset.readyType !== 'PURGE';
+      btn.classList.toggle('is-burn-locked', locked);
+      btn.disabled = locked || btn.classList.contains('is-prism-reveal');
+    });
+    game.pwrGaugeBar.querySelectorAll('.pwr-slot:not(.is-ready-slot):not(.pwr-empty)').forEach((sl) => {
+      sl.classList.toggle('is-burn-locked', gaugeBurn && !sl.classList.contains('pwr-purge'));
+    });
+    if (game.floatingGaugeOverlay) {
+      game.floatingGaugeOverlay.querySelectorAll('.flt-pwr-slot').forEach((sl) => {
+        sl.classList.toggle('is-burn-locked', gaugeBurn && !sl.classList.contains('pwr-purge'));
+      });
     }
   }
 
@@ -2224,6 +2363,26 @@ export function updateStatusPills(game) {
       game.pillShockFill.style.width = `${clamp((p.sparkSlowTimer / Math.max(0.1, p.sparkSlowMax)) * 100, 0, 100)}%`;
     } else {
       game.pillShock.classList.add('hidden');
+    }
+  }
+
+  if (game.pillGhostDmg) {
+    if ((p.pwrDmgDebuffTimer || 0) > 0) {
+      game.pillGhostDmg.classList.remove('hidden');
+      game.pillGhostDmgTime.textContent = `${p.pwrDmgDebuffTimer.toFixed(1)}s`;
+      game.pillGhostDmgFill.style.width = `${clamp((p.pwrDmgDebuffTimer / Math.max(0.1, p.pwrDmgDebuffMax || 8)) * 100, 0, 100)}%`;
+    } else {
+      game.pillGhostDmg.classList.add('hidden');
+    }
+  }
+
+  if (game.pillGaugeBurn) {
+    if ((p.gaugeBurnTimer || 0) > 0) {
+      game.pillGaugeBurn.classList.remove('hidden');
+      game.pillGaugeBurnTime.textContent = `${p.gaugeBurnTimer.toFixed(1)}s`;
+      game.pillGaugeBurnFill.style.width = `${clamp((p.gaugeBurnTimer / Math.max(0.1, p.gaugeBurnMax || 8)) * 100, 0, 100)}%`;
+    } else {
+      game.pillGaugeBurn.classList.add('hidden');
     }
   }
 }

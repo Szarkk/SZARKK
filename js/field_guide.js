@@ -14,6 +14,18 @@ import {
   BEACON_SHIELD_MAX_HP,
   BEACON_SHIELD_POST_DUR,
   BEACON_SHIELD_PULSE_STRIDE,
+  BIT_BUG_CLONE_HP,
+  BIT_BUG_FIRST_SPLIT_DELAY,
+  BIT_BUG_INIT_HP,
+  BIT_BUG_MAX_DIVISIONS,
+  BIT_BUG_MAX_INITIAL,
+  BIT_BUG_SPLIT_COUNT,
+  BIT_BUG_SPLIT_INTERVAL,
+  BIT_BUG_START_SECTOR,
+  BIT_RENDER_DMG,
+  BIT_RENDER_FIRE_INTERVAL,
+  BIT_RENDER_MAX_SHOTS,
+  BIT_RENDER_SPEED_MULT,
   CENTOID_MAX_SPLITS,
   CHALLENGE_CENTOID_TIME_LIMIT,
   CHALLENGE_ELITE_START,
@@ -27,6 +39,15 @@ import {
   FLUX_THREAD_MAX_REFRACTIONS,
   FLUX_THREAD_SLOW_DUR,
   FORCEFIELD_MAX_HP,
+  FORCE_QUIT_DUR,
+  FORCE_QUIT_TOGGLE_INTERVAL,
+  GHOST_BLAST_DEBUFF_DUR,
+  GHOST_FATAL_BURN_DUR,
+  GHOST_FATAL_CHASE_DELAY,
+  GHOST_FATAL_HP,
+  GHOST_PROCESS_HP,
+  GHOST_PROCESS_START_SECTOR,
+  GHOST_TRANSFORM_DELAY,
   HARD_FIELD_DEBUFF_CHANCE,
   HARD_FIELD_DEBUFF_DUR,
   HARD_MODE_CHALLENGE_OFFSET,
@@ -173,7 +194,28 @@ export const FIELD_GUIDE_ENTRIES = [
     accent: 'gold',
     lines: [
       `At ${METAMORPH_ADAPT_HP} HP, Metamorph permanently gains 75% resistance against whichever power-up dealt the most damage to it (cannot resist normal Aurex shots)—switch weapons or deploy Pulse Beacons (${BEACON_METAMORPH_DMG_MULT}x dmg) to break through!`,
-      `At ${METAMORPH_ABSORB_HP} HP, it absorbs a random Elite or Master tier enemy's movement & attacks (disables sniper in Mirai Legion & Flux/Null Enforcer forms) and regenerates ${METAMORPH_REGEN_TOTAL} HP (+1 HP every ${METAMORPH_REGEN_INTERVAL}s). Its sniper shots can rip through allies & shields for 0.5 dmg (0 score on ally kills).`
+      `At ${METAMORPH_ABSORB_HP} HP, it downloads a random Elite or Master tier enemy's movement & attacks (disables sniper in Mirai Legion & Flux/Null Enforcer forms) and regenerates ${METAMORPH_REGEN_TOTAL} HP (+1 HP every ${METAMORPH_REGEN_INTERVAL}s). Its sniper shots can rip through allies & shields for 0.5 dmg (0 score on ally kills).`
+    ]
+  },
+  {
+    section: 'rules',
+    name: 'BIT BUGS & BIT RENDER (CIPHER)',
+    tag: `${sec(BIT_BUG_START_SECTOR)}+ • ${BIT_BUG_INIT_HP}→${BIT_BUG_CLONE_HP} HP • ${BIT_RENDER_DMG} DMG`,
+    accent: 'red',
+    lines: [
+      `Up to ${BIT_BUG_MAX_INITIAL} initial Bit Bugs (${BIT_BUG_INIT_HP} HP) can spawn at round start. They never shoot: ${BIT_BUG_FIRST_SPLIT_DELAY}s after entering formation they perform 1→${BIT_BUG_SPLIT_COUNT} mitosis into blue/purple/red ${BIT_BUG_CLONE_HP}-HP TRON-style grid crawlers every ${BIT_BUG_SPLIT_INTERVAL}s (only 1 daughter stays fertile with a pulsing red nucleus; max ${BIT_BUG_MAX_DIVISIONS} splits). Drops roll once per lineage when the last bug in that lineage dies (10% Cipher, 1% rare early Pulse Beacon).`,
+      `Cipher Capsule equips Bit Render (${BIT_RENDER_MAX_SHOTS} conserved shots, ${BIT_RENDER_FIRE_INTERVAL}s charge replacing regular white Aurex bolts, ${BIT_RENDER_SPEED_MULT}x bolt speed). On impact it carves a pixelated organic cross "X" slash (0.9x–1.3x Lightning Cannon AoE diameter) for ${BIT_RENDER_DMG} damage.`
+    ]
+  },
+  {
+    section: 'rules',
+    name: 'GHOST PROCESS & FORCE QUIT',
+    tag: `${sec(GHOST_PROCESS_START_SECTOR)}+ • ${GHOST_PROCESS_HP}/${GHOST_FATAL_HP} HP • BURN LOCK`,
+    accent: 'purple',
+    lines: [
+      `Ghost Process (${GHOST_PROCESS_HP} HP) drifts off-screen and wraps from new edges without counting as re-entry, firing 3x-sized glitch fireballs. After ${GHOST_TRANSFORM_DELAY}s alive it morphs into Fatal.ERR (${GHOST_FATAL_HP} HP, strictly max 1 on field, no ranged shots, hunts closer after ${GHOST_FATAL_CHASE_DELAY}s). Touching Fatal.ERR wipes ALL shields at once (including Prism Shields) or takes 2 lives if unshielded!`,
+      `Death flames: Ghost Process drops a Lightning-sized glitch blast (-50% power-up DMG for ${GHOST_BLAST_DEBUFF_DUR}s; standard Aurex shots unaffected). Fatal.ERR's +20% larger flame sets your Power-Up Gauge on fire for ${GHOST_FATAL_BURN_DUR}s, locking all power-ups & buttons EXCEPT Force Quit / Purge Capsule.`,
+      `Purge Capsule arms Force Quit: alternates every ${FORCE_QUIT_TOGGLE_INTERVAL}s between highlighting the Enemy Zone & Player Dodge Zone. Tap Fire to lock and destroy every enemy, shield, thread & projectile inside in random staggered order over ${FORCE_QUIT_DUR}s (cannot fire while purging).`
     ]
   },
   {
@@ -183,7 +225,7 @@ export const FIELD_GUIDE_ENTRIES = [
     accent: 'cyan',
     lines: [
       `Homing Missiles shatter crimson Null Threads (${NULL_THREAD_HITS}-hit walls; ${NULL_THREAD_DMG_DEBUFF_DUR}s -20% DMG, no slow) in 1 hit and deal ${HOMING_VS_NULL_MULT}x to Null Enforcers (${HOMING_VS_FLUX_MULT}x vs Flux Enforcers). Continuous Laser deals ${RED_LASER_VS_FLUX_MULT}x to Flux Enforcers (${RED_LASER_VS_NULL_MULT}x vs Null Enforcers), ${RED_LASER_VS_NORMAL_MULT}x vs Normal ships, and refracts on Cyan Flux Threads (${FLUX_THREAD_SLOW_DUR}s stasis slow; breaks after ${FLUX_THREAD_MAX_REFRACTIONS} refractions) into ${RED_LASER_FLUX_REFRACT_SPEED_MULT}x-speed laser bolts.`,
-      `Innate resistances: All Centoids resist Arc Wave/Cannon by 50%, Pulsars resist Chain Lightning/Cannon by 50% (and cannot be chained), and Mirai Legion Polymorphs/Botnets + Solo Polymorphs resist Continuous Laser by 33% (Legions also block Laser piercing).`
+      `Innate resistances: Bit Bugs (initial & split) resist Continuous Laser and ALL Arc Wave/Cannon damage by 75%; all Centoids resist Arc Wave/Cannon by 50%; Pulsars resist Chain Lightning/Cannon by 50% (and cannot be chained); Mirai Legion Polymorphs/Botnets + Solo Polymorphs resist Continuous Laser by 33% (Legions also block Laser piercing).`
     ]
   },
   {

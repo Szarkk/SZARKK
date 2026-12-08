@@ -23,9 +23,11 @@ import {
   createPowerupState,
   createPulseBeaconState,
   createZeroDayState,
+  destroyAndCollectCapsule,
   getPowerupDisplayName,
   pickRandomCapsuleType,
   queueReadyPowerup,
+  removePowerupSlot,
   updatePowerupCapsules,
   updatePowerupTimers
 } from './powerups.js';
@@ -34,15 +36,29 @@ import {
   clampPlayerPosition,
   createPlayerState,
   damagePlayer,
+  isLightningShieldActive,
+  isPlasmaShieldActive,
   updatePlayer
 } from './player.js';
 import { getTopLeaderboardScore } from './leaderboard.js';
-import { updateEnforcerWingsAndThreads } from './enforcers.js';
+import { damageEnforcerWing, shatterThreadTrail, updateEnforcerWingsAndThreads } from './enforcers.js';
 import {
   beginSector,
+  damageEnemy,
+  damageSentryByteShield,
+  destroyEnemy,
+  getSentryByteShieldY,
+  hitTestSentryByteShield,
+  isSentryByteShieldActive,
   updateEnemies,
   updateSectorPhase
 } from './enemies.js';
+import {
+  createForceQuitState,
+  updateBitRender,
+  updateForceQuit,
+  updateGhostFlames
+} from './ghost_bitbug.js';
 import {
   updateArcWavesAndCannon,
   updateContinuousLaserBeams,
@@ -208,6 +224,7 @@ export class SzarkkGame {
     this.centoidChains = new Map();
     this.miraiLegionIdSeq = 1;
     this.miraiLegions = new Map();
+    this.bitBugRootSeq = 1;
     this.zeroDayTapQueued = false;
     this.midWaveSpawns = [];
     this.waveQueue = [];
@@ -289,6 +306,7 @@ export class SzarkkGame {
     this.zeroDayState = createZeroDayState();
     this.pulseBeaconState = createPulseBeaconState();
     this.forcefieldState = createForcefieldState();
+    this.forceQuitState = createForceQuitState();
 
     this.capsules = [];
     this.pendingCapsuleDrops = [];
@@ -308,6 +326,9 @@ export class SzarkkGame {
     this.plasmaRings = [];
     this.zeroDayBolts = [];
     this.virusBullets = [];
+    this.bitRenderShots = [];
+    this.bitRenderSlashes = [];
+    this.ghostFlames = [];
     this.cannonShots = [];
     this.aoeBlasts = [];
     this.electroCannonShots = [];
@@ -414,8 +435,8 @@ export class SzarkkGame {
     showGameOverOverlay(this);
   }
 
-  damagePlayer(hitX = null, hitY = null) {
-    damagePlayer(this, hitX, hitY);
+  damagePlayer(hitX = null, hitY = null, opts = null) {
+    damagePlayer(this, hitX, hitY, opts);
   }
 
   applyThreadDebuff(variant) {
@@ -743,6 +764,23 @@ export class SzarkkGame {
     updateArcWavesAndCannon(this, dt);
     updatePlasmaRings(this, dt);
     updatePulseBeacon(this, dt);
+    updateForceQuit(this, dt, {
+      destroyEnemy,
+      damageEnforcerWing,
+      shatterThreadTrail,
+      removePowerupSlot
+    });
+    updateBitRender(this, dt, {
+      damageEnemy,
+      damageSentryByteShield,
+      getSentryByteShieldY,
+      hitTestSentryByteShield,
+      isSentryByteShieldActive,
+      damageEnforcerWing,
+      shatterThreadTrail,
+      destroyAndCollectCapsule
+    });
+    updateGhostFlames(this, dt, isPlasmaShieldActive, isLightningShieldActive);
     updateFighterClonesAndBolts(this, dt);
     updatePlayerBullets(this, dt);
     updateHomingMissiles(this, dt);

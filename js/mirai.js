@@ -18,6 +18,8 @@ import {
   COLORS,
   LOGICAL_H,
   LOGICAL_W,
+  MIRAI_DEFENSE_ATTACK_MAX,
+  MIRAI_DEFENSE_ATTACK_MIN,
   MIRAI_DEFENSE_BLITZ_SPEED_MULT,
   MIRAI_DEFENSE_ENTRY_FIRE_DELAY,
   MIRAI_DEFENSE_MAX_BOTNETS,
@@ -31,7 +33,12 @@ import {
   MIRAI_LEGION_REPLACE_DELAY,
   MIRAI_LEGION_TRIPLE_VOLLEY_CHANCE,
   MIRAI_OFFENSE_MAX_BOTNETS,
+  MIRAI_OFFENSE_SWARM_AFTER_ATTACKS,
+  MIRAI_OFFENSE_SWARM_CHANCE,
+  MIRAI_OFFENSE_SWARM_INTERVAL,
+  MIRAI_OFFENSE_SWARM_LOCK_DUR,
   MIRAI_PALETTES,
+  PLAYER_MIN_Y,
   POLYMORPH_BOTNET_FIRE_INTERVAL,
   POLYMORPH_EMPTY_DIVE_DELAY,
   POLYMORPH_FORMATION_INFECT_DELAY,
@@ -151,7 +158,9 @@ export function tryInfectEnemy(game, target, attackerTier = 4, fromZeroDayShot =
         }
       }
     }
-    restoreCorruptedEntity(game, subject);
+    const magOwner = game.enemies.find(o => o.id === subject.magnetByPolyId) ||
+      (subject.magnetByLegionId && game.miraiLegions ? game.miraiLegions.get(subject.magnetByLegionId) : null);
+    restoreCorruptedEntity(game, subject, magOwner ? { x: magOwner.x, y: magOwner.y } : null);
   }
 
   if (!silent) {
@@ -221,7 +230,8 @@ function findEligibleMiraiTargets(game, opts = null) {
   return game.enemies.filter((o) => {
     if (!o) return false;
     if (excludeId !== null && o.id === excludeId) return false;
-    if (o.type === 'POLYMORPH' || o.type === 'METAMORPH') return false;
+    if (o.type === 'POLYMORPH' || o.type === 'METAMORPH' || o.type === 'GHOST_PROCESS') return false;
+    if (o.type === 'BIT_BUG' && o.state === 'BIT_BUG_SPLITTING') return false;
     if (o.isChallengeElite) return false;
     if (o.miraiLegionId || o.selfOwnerId || o.magnetByPolyId || o.magnetByLegionId) return false;
     if (isEnemyInfected(game, o)) return false;
@@ -267,8 +277,13 @@ function capturePreCorruptionSnapshot(game, e) {
     v1Synergy: e.v1Synergy || null,
     miraiArchetype: e.miraiArchetype || null,
     pulsarTimer: e.pulsarTimer || 0,
-    homeX: e.homeX,
-    homeY: e.homeY,
+    isBitBugClone: !!e.isBitBugClone,
+    bitBugRootId: e.bitBugRootId || null,
+    bitBugDivCount: e.bitBugDivCount || 0,
+    bitBugCanSplit: !!e.bitBugCanSplit,
+    bitBugSplitTimer: e.bitBugSplitTimer || 0,
+    homeX: Number.isFinite(e.origHomeX) ? e.origHomeX : e.homeX,
+    homeY: Number.isFinite(e.origHomeY) ? e.origHomeY : e.homeY,
     rowIdx: e.rowIdx
   };
   e.wingSurgeQueue = 0;
@@ -279,9 +294,10 @@ function capturePreCorruptionSnapshot(game, e) {
   e.isCentoidTail = false;
 }
 
-export function restoreCorruptedEntity(game, e) {
+export function restoreCorruptedEntity(game, e, pushOrigin = null, fallbackAngle = null) {
   if (!e) return;
   const snap = e.corruptedFrom;
+  const prevOrbitAngle = e.orbitBaseAngle;
   e.selfOwnerId = null;
   e.magnetByPolyId = null;
   e.magnetByLegionId = null;
@@ -290,10 +306,53 @@ export function restoreCorruptedEntity(game, e) {
   e.blitzTrail = [];
   e.angle = 0;
 
+  // Compute gentle radial push-out vector away from the Polymorph's orbit so freed units scatter smoothly
+  // instead of teleporting back into their formation spots on frame 1!
+  const calcPushTarget = (baseDist = 54) => {
+    const startX = clamp(e.x, 28, LOGICAL_W - 28);
+    const startY = clamp(e.y, 48, LOGICAL_H - 96);
+    if (!pushOrigin) return null;
+    const dx = startX - pushOrigin.x;
+    const dy = startY - pushOrigin.y;
+    const dist = Math.hypot(dx, dy);
+    let ux;
+    let uy;
+    if (dist > 4) {
+      ux = dx / dist;
+      uy = dy / dist;
+    } else {
+      const a = fallbackAngle !== null
+        ? fallbackAngle
+        : (typeof prevOrbitAngle === 'number' ? prevOrbitAngle : Math.random() * Math.PI * 2);
+      ux = Math.cos(a);
+      uy = Math.sin(a);
+    }
+    const pushDist = dist > 130 ? Math.min(32, baseDist) : baseDist;
+    const maxSafeY = Math.max(startY, PLAYER_MIN_Y - 26);
+    return {
+      startX,
+      startY,
+      endX: clamp(startX + ux * pushDist, 28, LOGICAL_W - 28),
+      endY: clamp(startY + uy * pushDist, 52, Math.min(maxSafeY, PLAYER_MIN_Y - 26))
+    };
+  };
+
   if (!snap) {
-    e.homeX = clamp(e.x, 42, LOGICAL_W - 42);
-    e.homeY = clamp(e.y, 78, 260);
-    e.state = 'FORMATION';
+    const push = calcPushTarget(52);
+    e.homeX = clamp(push ? push.endX : e.x, 36, LOGICAL_W - 36);
+    e.homeY = clamp(push ? push.endY : e.y, 56, PLAYER_MIN_Y - 28);
+    if (push) {
+      e.bounceStartX = push.startX;
+      e.bounceStartY = push.startY;
+      e.bounceEndX = push.endX;
+      e.bounceEndY = push.endY;
+      e.bounceT = 0;
+      e.bounceDur = 0.34;
+      e.bounceToFormation = true;
+      e.state = 'BOUNCING';
+    } else {
+      e.state = 'FORMATION';
+    }
     return;
   }
 
@@ -309,10 +368,20 @@ export function restoreCorruptedEntity(game, e) {
   e.v1Synergy = snap.v1Synergy;
   e.miraiArchetype = snap.miraiArchetype;
   e.pulsarTimer = snap.pulsarTimer || 0;
+  e.isBitBugClone = !!snap.isBitBugClone;
+  e.bitBugRootId = snap.bitBugRootId || null;
+  e.bitBugDivCount = snap.bitBugDivCount || 0;
+  e.bitBugCanSplit = !!snap.bitBugCanSplit;
+  e.bitBugSplitTimer = snap.bitBugSplitTimer || 0;
   e.miraiLegionId = null;
   e.corruptedFrom = null;
 
   if (snap.isCentoid && snap.centoidChainSnap) {
+    const push = calcPushTarget(38);
+    if (push) {
+      e.x = push.endX;
+      e.y = push.endY;
+    }
     e.isCentoid = true;
     e.isCentoidHead = true;
     e.isCentoidTail = true;
@@ -331,10 +400,34 @@ export function restoreCorruptedEntity(game, e) {
     e.isCentoid = false;
     e.isCentoidHead = false;
     e.isCentoidTail = false;
-    e.homeX = clamp(snap.homeX || e.x, 42, LOGICAL_W - 42);
-    e.homeY = clamp(snap.homeY || e.y, 78, 260);
+    // Remember original formation slot so the enemy returns there naturally on its next dive/blitz re-entry,
+    // while staying displaced at its pushed-out orbit spot for now!
+    e.origHomeX = clamp(snap.homeX || e.x, 36, LOGICAL_W - 36);
+    e.origHomeY = clamp(snap.homeY || e.y, 56, PLAYER_MIN_Y - 28);
     e.rowIdx = snap.rowIdx ?? 1;
-    e.state = 'FORMATION';
+    if (e.type === 'SENTRY') {
+      e.shieldProg = 0;
+    }
+    const push = calcPushTarget(56);
+    if (push) {
+      e.homeX = clamp(push.endX, 36, LOGICAL_W - 36);
+      e.homeY = clamp(push.endY, 56, PLAYER_MIN_Y - 28);
+      e.bounceStartX = push.startX;
+      e.bounceStartY = push.startY;
+      e.bounceEndX = push.endX;
+      e.bounceEndY = push.endY;
+      e.bounceT = 0;
+      e.bounceDur = 0.34;
+      e.bounceToFormation = true;
+      e.state = 'BOUNCING';
+    } else {
+      e.homeX = clamp(e.x, 36, LOGICAL_W - 36);
+      e.homeY = clamp(e.y, 56, PLAYER_MIN_Y - 28);
+      e.state = 'FORMATION';
+      if (e.type === 'SENTRY') {
+        e.shieldState = (e.shieldHp || 0) > 0 ? 'MATERIALIZING' : 'BROKEN';
+      }
+    }
     if (e.type === 'BOTNET') {
       e.blitzCooldown = BOTNET_POST_ENTRY_MIN_DELAY +
         Math.random() * (BOTNET_POST_ENTRY_MAX_DELAY - BOTNET_POST_ENTRY_MIN_DELAY);
@@ -347,13 +440,15 @@ export function releaseSoloPolymorphBotnets(game, poly, silent = false) {
   const isSoloPoly = poly.type === 'POLYMORPH' && !poly.miraiLegionId;
   const isMetamorphOwner = poly.type === 'METAMORPH';
   if (!isSoloPoly && !isMetamorphOwner) return 0;
+  const owned = game.enemies.filter(o => o.selfOwnerId === poly.id || o.magnetByPolyId === poly.id);
+  const origin = { x: poly.x, y: poly.y };
   let released = 0;
-  for (const o of game.enemies) {
-    if (o.selfOwnerId === poly.id || o.magnetByPolyId === poly.id) {
-      restoreCorruptedEntity(game, o);
-      game.spawnDeleteBurst(o.x, o.y, MIRAI_PALETTES.SOLO.hexBot, 7, 115);
-      released++;
-    }
+  for (let i = 0; i < owned.length; i++) {
+    const o = owned[i];
+    const spreadAng = (i / Math.max(1, owned.length)) * Math.PI * 2;
+    restoreCorruptedEntity(game, o, origin, spreadAng);
+    game.spawnDeleteBurst(o.x, o.y, MIRAI_PALETTES.SOLO.hexBot, 7, 115);
+    released++;
   }
   if (released > 0) {
     // Give the solo Polymorph a fresh 2.0s delay before it can re-infect again
@@ -617,6 +712,11 @@ export function spawnMiraiLegion(game, archetype = 'OFFENSE', cx = LOGICAL_W * 0
     swayDir: Math.random() < 0.5 ? 1 : -1,
     tightSway,
     blitzTimer: arch === 'OFFENSE' ? 1.35 : MIRAI_DEFENSE_ENTRY_FIRE_DELAY,
+    normalAttackCount: 0,
+    rapidBarrageActive: false,
+    rapidBarrageStarted: false,
+    rapidBarrageTimer: 0,
+    rapidBarrageFiredIds: null,
     launchCursor: 0,
     polyId: null,
     botnetIds: [],
@@ -780,6 +880,11 @@ export function attachMiraiLegionToMetamorph(game, meta) {
     swayClock: 0,
     swayDir: Math.random() < 0.5 ? 1 : -1,
     blitzTimer: arch === 'OFFENSE' ? 1.45 : MIRAI_DEFENSE_ENTRY_FIRE_DELAY,
+    normalAttackCount: 0,
+    rapidBarrageActive: false,
+    rapidBarrageStarted: false,
+    rapidBarrageTimer: 0,
+    rapidBarrageFiredIds: null,
     launchCursor: 0,
     polyId: meta.id,
     botnetIds: [],
@@ -951,7 +1056,7 @@ export function startBotnetBlitz(game, b, opts = null) {
   const sightDist = Math.max(dist, 220);
   b.blitzPrevState = b.state;
   b.state = 'BOTNET_LOCK';
-  b.blitzLockTimer = BOTNET_LOCK_DUR;
+  b.blitzLockTimer = (opts && typeof opts.lockDur === 'number' && opts.lockDur > 0) ? opts.lockDur : BOTNET_LOCK_DUR;
   b.blitzLockTargetKind = target.kind;
   b.blitzLockTargetRef = target.ref;
   b.blitzTargetX = (hasBaseAngle || angleOffset !== 0) ? (b.x + ux * sightDist) : target.x;
@@ -1006,12 +1111,13 @@ export function handleMiraiEnemyDestroyed(game, e, directKill = true, destroyEne
     const legion = game.miraiLegions.get(e.miraiLegionId);
     const pal = e.miraiArchetype === 'OFFENSE' ? MIRAI_PALETTES.OFFENSE : MIRAI_PALETTES.DEFENSE;
     if (legion) {
-      // Release any entity currently mid-pull toward this Legion back to normal
-      for (const o of game.enemies) {
-        if (o.magnetByLegionId === legion.id) {
-          restoreCorruptedEntity(game, o);
-        }
-      }
+      // Release any entity currently mid-pull toward this Legion with a gentle outward push from orbit
+      const midPull = game.enemies.filter(o => o.magnetByLegionId === legion.id);
+      const legOrigin = { x: e.x, y: e.y };
+      midPull.forEach((o, mi) => {
+        restoreCorruptedEntity(game, o, legOrigin, (mi / Math.max(1, midPull.length)) * Math.PI * 2);
+        game.spawnDeleteBurst(o.x, o.y, pal.hexBot, 7, 115);
+      });
       const linkedBots = game.enemies.filter(o => o !== e && o.miraiLegionId === legion.id);
       for (const bot of linkedBots) {
         const bi = game.enemies.indexOf(bot);
@@ -1289,12 +1395,56 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
       poly.noGrabTimer = 0;
     }
 
-    // Launch Botnet blitzers from the Legion (Offense launches much faster than Defense!)
+    // Launch Botnet blitzers from the Legion (Offense fires faster + 40% rapid all-Botnet barrage every 3 normal attacks; Defense is 40% slower!)
     // In Challenges, Legion Botnets share the Challenge 1-3s staggered turn scheduler instead of firing simultaneously!
     const hasAnyTarget = (p && p.alive) || (game.fighterClones && game.fighterClones.some(cl => cl && cl.detached));
+    if (isEnemyInfected(game, poly) || (poly.fireDisabledTimer || 0) > 0 || leg.exiting) {
+      leg.rapidBarrageActive = false;
+      leg.rapidBarrageStarted = false;
+      leg.rapidBarrageFiredIds = null;
+    }
     if (!leg.entering && !leg.exiting && !game.sandboxIdle && !isEnemyInfected(game, poly) && !(poly.fireDisabledTimer > 0) && hasAnyTarget) {
       if (game.isChallengeStage) {
         if (leg.blitzTimer > 0) leg.blitzTimer = Math.max(0, leg.blitzTimer - dt);
+      } else if (leg.archetype === 'OFFENSE' && leg.rapidBarrageActive) {
+        // OFFENSE RAPID BARRAGE: launches ALL available Botnets sequentially, freshly re-targeting the player on EVERY launch!
+        leg.rapidBarrageTimer -= dt;
+        if (leg.rapidBarrageTimer <= 0) {
+          if (!leg.rapidBarrageFiredIds) leg.rapidBarrageFiredIds = new Set();
+          const allBots = game.enemies.filter(
+            e => e.type === 'BOTNET' && e.miraiLegionId === legId && !isEnemyInfected(game, e)
+          );
+          const readyUnfired = allBots
+            .filter(b => b.state === 'MIRAI_FORMATION' && !(b.fireDisabledTimer > 0) && !leg.rapidBarrageFiredIds.has(b.id))
+            .sort((a, b) => (a.miraiSlotIdx || 0) - (b.miraiSlotIdx || 0));
+
+          if (readyUnfired.length > 0) {
+            // Prioritize targeting the live non-invulnerable player directly on each repeated launch!
+            const playerTarget = (p && p.alive && !p.capturedById && (p.invulnTimer || 0) <= 0)
+              ? { x: p.x, y: p.y, kind: 'PLAYER', ref: p }
+              : null;
+            const chosen = readyUnfired[leg.launchCursor % readyUnfired.length];
+            const freshTarget = playerTarget || findBotnetLockTarget(game, chosen);
+            if (freshTarget && startBotnetBlitz(game, chosen, { target: freshTarget, lockDur: MIRAI_OFFENSE_SWARM_LOCK_DUR })) {
+              leg.rapidBarrageStarted = true;
+              leg.rapidBarrageFiredIds.add(chosen.id);
+              leg.launchCursor++;
+              leg.rapidBarrageTimer = MIRAI_OFFENSE_SWARM_INTERVAL;
+            } else {
+              // Player currently blinking invulnerable / no valid lock target — abort wait gracefully
+              leg.rapidBarrageTimer = 0.22;
+            }
+          } else if (!leg.rapidBarrageStarted && allBots.length > 0) {
+            // Wait briefly if all Botnets were mid-blitz right as the 3rd normal attack triggered the barrage
+            leg.rapidBarrageTimer = 0.20;
+          } else {
+            // Every available Botnet has been launched! Brief recovery breather before resuming normal attacks
+            leg.rapidBarrageActive = false;
+            leg.rapidBarrageStarted = false;
+            leg.rapidBarrageFiredIds = null;
+            leg.blitzTimer = 2.0 + Math.random() * 0.55;
+          }
+        }
       } else {
         leg.blitzTimer -= dt;
         if (leg.blitzTimer <= 0) {
@@ -1306,7 +1456,7 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
           const readyBots = myBots.filter(b => b.state === 'MIRAI_FORMATION' && !(b.fireDisabledTimer > 0));
           let launched = false;
           if (readyBots.length > 0 && canStartVolley) {
-            // Every Mirai Legion attack throws either 1 dead-on Botnet or a 3-Botnet triple spread (never 2!)
+            // Every normal Mirai Legion attack throws either 1 dead-on Botnet or a 3-Botnet triple spread (never 2!)
             const maxAdd = leg.archetype === 'OFFENSE' ? Math.max(1, 5 - busyCount) : 3;
             const wantsTriple = Math.random() < MIRAI_LEGION_TRIPLE_VOLLEY_CHANCE;
             const volleyCount = (wantsTriple && readyBots.length >= 3 && maxAdd >= 3) ? 3 : 1;
@@ -1347,11 +1497,28 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
               if (launchedCount > 0) {
                 launched = true;
                 leg.launchCursor += launchedCount;
+                if (leg.archetype === 'OFFENSE') {
+                  leg.normalAttackCount = (leg.normalAttackCount || 0) + 1;
+                  if (leg.normalAttackCount >= MIRAI_OFFENSE_SWARM_AFTER_ATTACKS) {
+                    leg.normalAttackCount = 0;
+                    if (Math.random() < MIRAI_OFFENSE_SWARM_CHANCE) {
+                      leg.rapidBarrageActive = true;
+                      leg.rapidBarrageStarted = false;
+                      leg.rapidBarrageFiredIds = new Set();
+                      leg.rapidBarrageTimer = 0.55;
+                      poly.magnetPulseTimer = 1.05;
+                      game.synth.playPolymorphMagnet();
+                      game.spawnPopup(poly.x, Math.max(46, poly.y - 34), 'BOTNET BARRAGE!', MIRAI_PALETTES.OFFENSE.hexPoly, 1.35);
+                    }
+                  }
+                }
               }
             }
           }
           leg.blitzTimer = launched
-            ? (leg.archetype === 'OFFENSE' ? (1.15 + Math.random() * 0.45) : (2.75 + Math.random() * 0.85))
+            ? (leg.archetype === 'OFFENSE'
+              ? (1.15 + Math.random() * 0.45)
+              : (MIRAI_DEFENSE_ATTACK_MIN + Math.random() * (MIRAI_DEFENSE_ATTACK_MAX - MIRAI_DEFENSE_ATTACK_MIN)))
             : 0.35;
         }
       }
@@ -1497,7 +1664,8 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
       const poly = game.enemies.find(o => o.id === e.magnetByPolyId);
       const leg = e.magnetByLegionId && game.miraiLegions ? game.miraiLegions.get(e.magnetByLegionId) : null;
       if (!poly || isEnemyInfected(game, poly) || (e.magnetByLegionId && !leg)) {
-        restoreCorruptedEntity(game, e);
+        const pushSrc = poly ? { x: poly.x, y: poly.y } : (leg ? { x: leg.x, y: leg.y } : null);
+        restoreCorruptedEntity(game, e, pushSrc);
         continue;
       }
       e.magnetT = (e.magnetT || 0) + dt / Math.max(0.2, e.magnetDur || 0.8);
@@ -1604,10 +1772,7 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
     } else if (e.state === 'POLY_ORBIT') {
       const owner = game.enemies.find(o => o.id === e.selfOwnerId);
       if (!owner) {
-        e.selfOwnerId = null;
-        e.homeX = clamp(e.x, 42, LOGICAL_W - 42);
-        e.homeY = clamp(e.y, 78, 250);
-        e.state = 'FORMATION';
+        restoreCorruptedEntity(game, e, { x: e.homeX || LOGICAL_W * 0.5, y: e.homeY || 140 });
       } else {
         const ang = (e.orbitBaseAngle || 0) + (game.formationClock || 0) * 1.35;
         const r = e.orbitRadius || 50;
@@ -1653,6 +1818,13 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
 
       // Wrap off-screen cleanly from the top — explicitly DOES NOT count as a re-entry!
       if (e.x < -34 || e.x > LOGICAL_W + 34 || e.y < -38 || e.y > LOGICAL_H + 38) {
+        // Restore original formation slot when a displaced solo Botnet re-enters after blitzing!
+        if (!e.miraiLegionId && !e.selfOwnerId && Number.isFinite(e.origHomeX) && Number.isFinite(e.origHomeY)) {
+          e.homeX = e.origHomeX;
+          e.homeY = e.origHomeY;
+          e.origHomeX = null;
+          e.origHomeY = null;
+        }
         const anchor = getBotnetReturnAnchor(game, e);
         e.x = anchor.x;
         e.y = -24;

@@ -74,6 +74,7 @@ import { absorbForcefieldHit, getPlayerDamageMult, getPlayerFireCooldownMult, ge
 import { damageEnforcerWing, shatterThreadTrail } from './enforcers.js';
 import { damageEnemy, damageSentryByteShield, getSentryByteShieldNormal, getSentryByteShieldY, hitTestSentryByteShield, isSentryByteShieldActive } from './enemies.js';
 import { tryInfectEnemy } from './mirai.js';
+import { isGaugeBurnActive } from './ghost_bitbug.js';
 
 export function spawnArcWaveFromPlayer(game) {
   const p = game.player;
@@ -260,12 +261,13 @@ export function fireHomingMissiles(game, shipOffsets, baseDmg, weakened) {
  */
 export function updateContinuousLaserBeams(game, dt = 0) {
   const p = game.player;
-  if (
-    !p.alive ||
-    p.capturedById ||
-    !hasPowerup(game, 'RED') ||
-    !game.redLaserActive
-  ) {
+    if (
+      !p.alive ||
+      p.capturedById ||
+      isGaugeBurnActive(game) ||
+      !hasPowerup(game, 'RED') ||
+      !game.redLaserActive
+    ) {
     p.laserTickCooldown = 0;
     p.laserFxCooldown = 0;
     game.activeLaserBeams = [];
@@ -530,7 +532,8 @@ export function updateArcWavesAndCannon(game, dt) {
     game.player.alive &&
     !game.player.capturedById &&
     (game.player.fireJamTimer || 0) <= 0 &&
-    !zeroDayCharging
+    !zeroDayCharging &&
+    !isGaugeBurnActive(game)
   ) {
     aw.cannonTimer -= dt;
     if (Math.random() < 0.35) {
@@ -1785,8 +1788,8 @@ export function updateFighterClonesAndBolts(game, dt) {
         cl.y = desiredY;
       }
 
-      // Autonomous rapid dark-purple bolts at 2x speed!
-      if (!inPauseWindow && (game.enemies.length > 0 || game.enforcerWings.length > 0 || game.capsules.length > 0)) {
+      // Autonomous rapid dark-purple bolts at 2x speed (paused during Fatal.ERR burning gauge lockout!)
+      if (!inPauseWindow && !isGaugeBurnActive(game) && (game.enemies.length > 0 || game.enforcerWings.length > 0 || game.capsules.length > 0)) {
         cl.fireCooldown -= dt;
         if (cl.fireCooldown <= 0) {
           cl.fireCooldown = CLONE_FIRE_COOLDOWN * fireMult;
@@ -1960,11 +1963,20 @@ export function updateEnemyBullets(game, dt) {
       }
     }
 
+    // Ghost Process 1st Form oversized 3x glitch fireball trail
+    if (eb.ghostFireball) {
+      eb.age = (eb.age || 0) + dt;
+      if (!eb.trail) eb.trail = [];
+      eb.trail.push({ x: eb.x, y: eb.y });
+      if (eb.trail.length > 8) eb.trail.shift();
+    }
+
     const prevX = eb.x;
     const prevY = eb.y;
     eb.x += eb.vx * dt;
     eb.y += eb.vy * dt;
-    if (eb.y > LOGICAL_H + 28 || eb.y < -28 || eb.x < -28 || eb.x > LOGICAL_W + 28) {
+    const offPad = eb.ghostFireball ? 40 : 28;
+    if (eb.y > LOGICAL_H + offPad || eb.y < -offPad || eb.x < -offPad || eb.x > LOGICAL_W + offPad) {
       game.enemyBullets.splice(curIdx, 1);
       continue;
     }
@@ -2056,12 +2068,14 @@ export function updateEnemyBullets(game, dt) {
       }
     }
 
+    const ebHitPad = eb.ghostFireball ? Math.max(0, (eb.radius || 13) - 4) : 0;
+
     // Check hits against detached Fighter Clones (3 HP each, respects 1.0s i-frames)
     let hitClone = false;
     if (game.fighterClones && game.fighterClones.length > 0) {
       for (let ci = game.fighterClones.length - 1; ci >= 0; ci--) {
         const cl = game.fighterClones[ci];
-        if (cl.detached && cl.invulnTimer <= 0 && Math.hypot(eb.x - cl.x, eb.y - cl.y) < 13) {
+        if (cl.detached && cl.invulnTimer <= 0 && Math.hypot(eb.x - cl.x, eb.y - cl.y) < 13 + ebHitPad) {
           damageFighterClone(game, ci);
           const rmIdx = game.enemyBullets.indexOf(eb);
           if (rmIdx >= 0) game.enemyBullets.splice(rmIdx, 1);
@@ -2073,7 +2087,7 @@ export function updateEnemyBullets(game, dt) {
     if (hitClone) continue;
 
     // Temporary Plasma Aim/Post-Fire Shield absorbs enemy bullets cleanly with zero damage!
-    if (p.alive && !p.capturedById && isPlasmaShieldActive(game) && Math.hypot(eb.x - p.x, eb.y - p.y) < (p.dual ? 33 : 25)) {
+    if (p.alive && !p.capturedById && isPlasmaShieldActive(game) && Math.hypot(eb.x - p.x, eb.y - p.y) < (p.dual ? 33 : 25) + ebHitPad) {
       game.spawnDeleteBurst(eb.x, eb.y, COLORS.centophageAcid, 5, 105, 'PLAYER');
       game.synth.playThreadDeflect();
       const rmIdx = game.enemyBullets.indexOf(eb);
@@ -2082,14 +2096,14 @@ export function updateEnemyBullets(game, dt) {
     }
 
     // Personal 10-HP Forcefield (when materialized) intercepts enemy bullets cleanly on its outer dome!
-    if (p.alive && !p.capturedById && isForcefieldShieldActive(game) && Math.hypot(eb.x - p.x, eb.y - p.y) < (p.dual ? 33 : 24)) {
+    if (p.alive && !p.capturedById && isForcefieldShieldActive(game) && Math.hypot(eb.x - p.x, eb.y - p.y) < (p.dual ? 33 : 24) + ebHitPad) {
       const rmIdx = game.enemyBullets.indexOf(eb);
       if (rmIdx >= 0) game.enemyBullets.splice(rmIdx, 1);
       absorbForcefieldHit(game, eb.x, eb.y);
       continue;
     }
 
-    if (p.alive && !p.capturedById && (p.invulnTimer <= 0 || isLightningShieldActive(game)) && Math.hypot(eb.x - p.x, eb.y - p.y) < (p.dual ? 22 : 13)) {
+    if (p.alive && !p.capturedById && (p.invulnTimer <= 0 || isLightningShieldActive(game)) && Math.hypot(eb.x - p.x, eb.y - p.y) < (p.dual ? 22 : 13) + ebHitPad) {
       if (isPlayerShootingLightning(game)) {
         // Bullet touches user while shooting Chain Lightning -> RICOCHET back to hit enemies!
         const speed = 560;
@@ -2492,6 +2506,7 @@ export function updatePulseBeacon(game, dt) {
   if (!Array.isArray(bs.beacons) || bs.beacons.length === 0) return;
 
   const inPauseWindow =
+    isGaugeBurnActive(game) ||
     game.sectorPhase === 'PRISM_INTRO' ||
     game.sectorPhase === 'BANNER' ||
     game.sectorPhase === 'CHALLENGE_BANNER' ||
