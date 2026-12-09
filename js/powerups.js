@@ -11,7 +11,9 @@ import {
   BEACON_SHIELD_POST_DUR,
   BIT_BUG_DROP_BEACON,
   BIT_BUG_DROP_CIPHER,
+  BIT_RENDER_DUAL_MAX_SHOTS,
   BIT_RENDER_MAX_SHOTS,
+  BIT_RENDER_SHOT_COST,
   CAPSULE_BOUNDS,
   CAPSULE_DROP_DELAY,
   CAPSULE_UNLOCK_SECTORS,
@@ -78,8 +80,41 @@ export function createPowerupState() {
       PURGE: 0
     },
     order: [],  // Active distinct power-up types (max 6) in collection order
-    paused: []  // Shifted-out standby power-ups ({ type, energy, snapshot }) waiting for a free 6th slot
+    paused: [], // Shifted-out standby power-ups ({ type, energy, snapshot }) waiting for a free 6th slot
+    cipherMaxShots: BIT_RENDER_MAX_SHOTS,
+    cipherDualBonusGranted: false
   };
+}
+
+/**
+ * Tracks Solo <-> Dual Fighter transitions for Bit Render (CIPHER):
+ * - When gaining Dual Fighter mid-gauge, immediately raises max ammo 20 -> 26 and grants the +6 bonus
+ *   shots once for that gauge, and randomly chooses the left (-1) or right (+1) fighter to fire first.
+ * - When losing a fighter, keeps any remaining shots above 20 untouched (cadence reverts to 1.0s in player.js).
+ */
+export function syncBitRenderDualTransition(game) {
+  const p = game && game.player;
+  if (!p || !game.powerup || !game.powerup.slots) return;
+  const isDual = !!p.dual;
+  const wasDual = !!p._wasDual;
+  if (isDual === wasDual) return;
+  p._wasDual = isDual;
+  if (!isDual) return;
+
+  if ((game.powerup.slots.CIPHER || 0) > 0) {
+    p.bitRenderNextSide = Math.random() < 0.5 ? -1 : 1;
+    if (!game.powerup.cipherDualBonusGranted) {
+      const bonusShots = Math.max(0, BIT_RENDER_DUAL_MAX_SHOTS - BIT_RENDER_MAX_SHOTS);
+      const capEnergy = BIT_RENDER_DUAL_MAX_SHOTS * BIT_RENDER_SHOT_COST;
+      game.powerup.slots.CIPHER = Math.min(capEnergy, game.powerup.slots.CIPHER + bonusShots * BIT_RENDER_SHOT_COST);
+      game.powerup.cipherMaxShots = BIT_RENDER_DUAL_MAX_SHOTS;
+      game.powerup.cipherDualBonusGranted = true;
+      if (bonusShots > 0 && game.spawnPopup) {
+        game.spawnPopup(p.x, Math.max(48, p.y - 48), `BIT RENDER +${bonusShots} AMMO!`, COLORS.cipherBrightRed, 1.25);
+      }
+      if (game.updateStatusPills) game.updateStatusPills();
+    }
+  }
 }
 
 export function createForcefieldState() {
@@ -321,7 +356,11 @@ function pausePowerupSlot(game, type) {
     snapshot = { ...game.forcefieldState };
     resetForcefieldState(game);
   } else if (type === 'CIPHER' && game.player) {
-    snapshot = { bitRenderCooldown: game.player.bitRenderCooldown || 0 };
+    snapshot = {
+      bitRenderCooldown: game.player.bitRenderCooldown || 0,
+      cipherMaxShots: (game.powerup && game.powerup.cipherMaxShots) || BIT_RENDER_MAX_SHOTS,
+      cipherDualBonusGranted: !!(game.powerup && game.powerup.cipherDualBonusGranted)
+    };
     game.player.bitRenderCooldown = 0;
   } else if (type === 'PURGE' && game.forceQuitState) {
     snapshot = { zone: game.forceQuitState.zone || 'ENEMY', phase: 'SELECTING' };
@@ -389,6 +428,20 @@ function resumeNextPausedPowerup(game) {
       });
     } else if (type === 'CIPHER' && snapshot && game.player) {
       game.player.bitRenderCooldown = snapshot.bitRenderCooldown || 0;
+      if (game.powerup) {
+        game.powerup.cipherMaxShots = snapshot.cipherMaxShots || BIT_RENDER_MAX_SHOTS;
+        game.powerup.cipherDualBonusGranted = !!snapshot.cipherDualBonusGranted;
+        if (game.player.dual) {
+          game.player.bitRenderNextSide = Math.random() < 0.5 ? -1 : 1;
+          if (!game.powerup.cipherDualBonusGranted) {
+            const bonusShots = Math.max(0, BIT_RENDER_DUAL_MAX_SHOTS - BIT_RENDER_MAX_SHOTS);
+            const capEnergy = BIT_RENDER_DUAL_MAX_SHOTS * BIT_RENDER_SHOT_COST;
+            game.powerup.slots.CIPHER = Math.min(capEnergy, (game.powerup.slots.CIPHER || 0) + bonusShots * BIT_RENDER_SHOT_COST);
+            game.powerup.cipherMaxShots = BIT_RENDER_DUAL_MAX_SHOTS;
+            game.powerup.cipherDualBonusGranted = true;
+          }
+        }
+      }
     } else if (type === 'PURGE' && game.forceQuitState) {
       resetForceQuitState(game);
       game.forceQuitState.phase = 'SELECTING';
@@ -423,6 +476,8 @@ export function clearActivePowerup(game) {
   game.powerup.slots.PURGE = 0;
   game.powerup.order = [];
   game.powerup.paused = [];
+  game.powerup.cipherMaxShots = BIT_RENDER_MAX_SHOTS;
+  game.powerup.cipherDualBonusGranted = false;
   game.readyPowerups = [];
   resetArcWaveState(game);
   game.arcWaveState.auraFade = 0;
@@ -490,6 +545,10 @@ export function removePowerupSlot(game, type, silent = false) {
     resetForceQuitState(game);
   } else if (type === 'CIPHER' && game.player) {
     game.player.bitRenderCooldown = 0;
+    if (game.powerup) {
+      game.powerup.cipherMaxShots = BIT_RENDER_MAX_SHOTS;
+      game.powerup.cipherDualBonusGranted = false;
+    }
   } else if (type === 'YELLOW' && game.player) {
     game.player.lightningBurstLeft = 0;
     game.player.lightningBurstTimer = 0;
@@ -772,16 +831,26 @@ function capsuleColorForType(type) {
 
 export function spawnFighterClones(game) {
   const p = game.player;
-  const slots = [
-    { role: 'LEFT', ox: -34, oy: 4 },
-    { role: 'RIGHT', ox: 34, oy: 4 },
-    { role: 'BACK', ox: 0, oy: 30 }
-  ];
+  const isDual = !!(p && p.dual);
+  // Solo: 3 clones (left, right, back). Dual Fighter: 4 clones (left & back of left fighter, right & back of right fighter)!
+  const slots = isDual
+    ? [
+        { role: 'LEFT', ox: -46, oy: 4, anchorOx: -14 },
+        { role: 'BACK_LEFT', ox: -14, oy: 30, anchorOx: -14 },
+        { role: 'RIGHT', ox: 46, oy: 4, anchorOx: 14 },
+        { role: 'BACK_RIGHT', ox: 14, oy: 30, anchorOx: 14 }
+      ]
+    : [
+        { role: 'LEFT', ox: -34, oy: 4, anchorOx: 0 },
+        { role: 'RIGHT', ox: 34, oy: 4, anchorOx: 0 },
+        { role: 'BACK', ox: 0, oy: 30, anchorOx: 0 }
+      ];
   game.fighterClones = slots.map((slot, idx) => ({
     id: idx + 1,
     role: slot.role,
     ox: slot.ox,
     oy: slot.oy,
+    anchorOx: slot.anchorOx,
     x: clamp(p.x + slot.ox, 20, LOGICAL_W - 20),
     y: clamp(p.y + slot.oy, 360, LOGICAL_H - 18),
     hp: CLONE_HP,
@@ -791,9 +860,9 @@ export function spawnFighterClones(game) {
     invulnTimer: 0,
     hitFlash: 0,
     fireCooldown: 0.14 + idx * 0.08,
-    patrolPhase: idx * 2.1,
+    patrolPhase: idx * (isDual ? 1.57 : 2.1),
     targetX: clamp(p.x + slot.ox, 32, LOGICAL_W - 32),
-    targetY: clamp(p.y - 34 + idx * 22, 385, LOGICAL_H - 36)
+    targetY: clamp(p.y - 34 + idx * 18, 385, LOGICAL_H - 36)
   }));
   game.cloneTimer = CLONE_DURATION;
   game.synth.playCloneSpawn();
@@ -969,6 +1038,7 @@ export function collectCapsule(game, cap) {
   if (!game.powerup.order.includes(cap.type)) {
     game.powerup.order.push(cap.type);
   }
+  const prevSlotEnergy = game.powerup.slots[cap.type] || 0;
   game.powerup.slots[cap.type] = POWERUP_MAX_ENERGY;
 
   if (cap.type === 'PURPLE') {
@@ -995,9 +1065,10 @@ export function collectCapsule(game, cap) {
     game.spawnPopup(game.player.x, game.player.y - 34, label, col, 1.35);
   } else if (cap.type === 'CLONE') {
     spawnFighterClones(game);
+    const cloneCnt = (game.fighterClones || []).length || 3;
     const label = alreadyHasSame
-      ? `CLONES REFRESHED ${Math.round(CLONE_DURATION)}s!`
-      : (isStacking ? 'STACKED // FIGHTER CLONES!' : 'FIGHTER CLONES x3!');
+      ? `CLONES x${cloneCnt} REFRESHED ${Math.round(CLONE_DURATION)}s!`
+      : (isStacking ? `STACKED // CLONES x${cloneCnt}!` : `FIGHTER CLONES x${cloneCnt}!`);
     game.spawnPopup(game.player.x, game.player.y - 34, label, '#b9a6ff', 1.45);
   } else if (cap.type === 'PLASMA') {
     // Activate Plasma Rings aim-pause! Ship stops & arena border lights up green/dark-purple/yellow!
@@ -1084,10 +1155,26 @@ export function collectCapsule(game, cap) {
       : (isStacking ? `STACKED // FORCEFIELD (${FORCEFIELD_MAX_HP} HP)!` : `FORCEFIELD ONLINE (${FORCEFIELD_MAX_HP} HP)!`);
     game.spawnPopup(game.player.x, game.player.y - 36, label, COLORS.forcefieldIce, 1.45);
   } else if (cap.type === 'CIPHER') {
-    if (game.player) game.player.bitRenderCooldown = 0;
+    const isDual = !!(game.player && game.player.dual);
+    const targetShots = isDual ? BIT_RENDER_DUAL_MAX_SHOTS : BIT_RENDER_MAX_SHOTS;
+    const targetEnergy = targetShots * BIT_RENDER_SHOT_COST;
+    // Never reduce remaining ammo below what a solo fighter still carries over 20 from Dual Fighter!
+    const grantedEnergy = Math.max(alreadyHasSame ? prevSlotEnergy : 0, targetEnergy);
+    const grantedShots = Math.round(grantedEnergy / BIT_RENDER_SHOT_COST);
+    game.powerup.slots.CIPHER = grantedEnergy;
+    const hasDualCap = isDual || grantedShots > BIT_RENDER_MAX_SHOTS;
+    game.powerup.cipherMaxShots = hasDualCap ? BIT_RENDER_DUAL_MAX_SHOTS : BIT_RENDER_MAX_SHOTS;
+    game.powerup.cipherDualBonusGranted = hasDualCap;
+    if (game.player) {
+      game.player.bitRenderCooldown = 0;
+      game.player._wasDual = isDual;
+      if (isDual) {
+        game.player.bitRenderNextSide = Math.random() < 0.5 ? -1 : 1;
+      }
+    }
     const label = alreadyHasSame
-      ? `BIT RENDER RECHARGED (${BIT_RENDER_MAX_SHOTS})!`
-      : (isStacking ? 'STACKED // BIT RENDER!' : `BIT RENDER! (${BIT_RENDER_MAX_SHOTS}x X-SLASH)`);
+      ? `BIT RENDER RECHARGED (${grantedShots})!`
+      : (isStacking ? `STACKED // BIT RENDER (${grantedShots})!` : `BIT RENDER! (${grantedShots}x X-SLASH)`);
     game.spawnPopup(game.player.x, game.player.y - 36, label, COLORS.cipherBrightRed, 1.45);
   } else if (cap.type === 'PURGE') {
     if (!game.forceQuitState) game.forceQuitState = createForceQuitState();

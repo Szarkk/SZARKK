@@ -360,7 +360,7 @@ export const SECTOR_ENTRIES = [
     badge: 'FULL ROSTER',
     accent: 'ghost',
     metaChips: [
-      { text: '5 GHOST FORMATIONS', cls: 'emerald' },
+      { text: '4 GHOST • 1 BIT BUG FORM', cls: 'emerald' },
       { text: 'ALL MOBS & CAPSULES LIVE', cls: 'emerald' },
       { text: 'MAX 1 FATAL.ERR ACTIVE', cls: 'warn' },
       { text: `CH EVERY ${CHALLENGE_INTERVAL} SECTORS`, cls: 'gold' }
@@ -372,7 +372,7 @@ export const SECTOR_ENTRIES = [
       { id: 'CAPSULE_PURGE', name: 'FORCE QUIT', capsuleName: 'PURGE CAPSULE', sub: `NO TIMER • ${FORCE_QUIT_DUR}s WIPE`, badgeCls: 'ghost' }
     ],
     notes: [
-      `Unlocks 5 Ghost Formations (Swarm Lockdown, Ghost Protocol, Brood Feast, Spectral Vault & Dead Signal — Sector 10+ & Hard Mode; cost-based swaps enabled) and completes the full SZARKK roster! Ghost Process (${GHOST_PROCESS_HP} HP) wraps off-screen from new edges (not re-entry) and fires 3x glitch fireballs (2 hits to kill: 1st hit burns gauge & marks you for ${GHOST_FIRE_AURA_DUR}s; a 2nd fireball or any Ghost/Fatal.ERR death explosion while marked kills you!). After ${GHOST_TRANSFORM_DELAY}s alive it morphs into Fatal.ERR (${GHOST_FATAL_HP} HP, max 1, no ranged shots).`,
+      `Unlocks 4 Ghost Formations (Ghost Protocol, Brood Feast, Spectral Vault & Dead Signal) plus the Swarm Lockdown Bit Bug Formation (Ghost secondary) — all Sector 10+ & Hard Mode with cost-based swaps enabled — completing the full SZARKK roster! Ghost Process (${GHOST_PROCESS_HP} HP) wraps off-screen from new edges (not re-entry) and fires 3x glitch fireballs (2 hits to kill: 1st hit burns gauge & marks you for ${GHOST_FIRE_AURA_DUR}s; a 2nd fireball or any Ghost/Fatal.ERR death explosion while marked kills you!). After ${GHOST_TRANSFORM_DELAY}s alive it morphs into Fatal.ERR (${GHOST_FATAL_HP} HP, max 1, no ranged shots).`,
       `Fatal.ERR locks on (100%) ${GHOST_FATAL_FIRST_LOCK_MIN}–${GHOST_FATAL_FIRST_LOCK_MAX}s after morphing for ${GHOST_FATAL_LOCK_DUR}s at half speed, then enters a ${GHOST_FATAL_LOCK_COOLDOWN}s cooldown (+${GHOST_FATAL_REGEN_AMT} HP every ${GHOST_FATAL_REGEN_INTERVAL}s for ${GHOST_FATAL_REGEN_DUR}s) before retrying at ${pct(GHOST_FATAL_RELOCK_CHANCE)}. Contact wipes ALL shields (incl. Prism) or takes 2 lives if unshielded; death flame inflicts -50% pwr DMG (${GHOST_BLAST_DEBUFF_DUR}s, 1st form) or ${GHOST_FATAL_BURN_DUR}s burning gauge lockout (2nd form).`,
       `Purge Capsule (${pct(GHOST_DROP_PURGE)} drop) toggles between Enemy Zone & Player Dodge Zone with no placement timer — tap Fire to lock and wipe every enemy, shield, thread & projectile inside in random staggered order over ${FORCE_QUIT_DUR}s (you can keep firing while purging; works even while gauge is on fire!).`
     ]
@@ -394,8 +394,8 @@ export const SECTOR_ENTRIES = [
     emptyRosterBanner: `ALL SECTOR 01–${String(HARD_MODE_MAX_UNLOCK_SECTOR).padStart(2, '0')} ENEMIES, FORMATIONS & CAPSULES ARE LIVE FROM H01 WAVE 1!`,
     notes: [
       'Opens with 3 animated Light Prisms granting 3 free random unlocked capsules before H01 starts, plus 1 guaranteed capsule on your first H01 Master kill.',
-      `H01 runs full formations every wave at Sector 0${1 + HARD_MODE_SECTOR_OFFSET}+ intensity (including Cipher Matrix and all 5 Ghost Formations with swaps enabled, plus all 5 choreographed Malware Syndicate Full Formations: Mirai Hive, Apex Citadel, Aegis Bastion, Vanguard Trap & Firewall Blitz).`,
-      `Surviving Elite & Master Enforcers returning from dives roll ${pct(HARD_FIELD_DEBUFF_CHANCE)} for a ${HARD_FIELD_DEBUFF_DUR}s Flux Field (1.5x slow) or Null Field (${NULL_FIELD_DMG_MULT}x DMG). Challenges begin at CH.0${1 + HARD_MODE_CHALLENGE_OFFSET}+!`
+      `H01 runs full formations every wave at Sector 0${1 + HARD_MODE_SECTOR_OFFSET}+ intensity (including both Bit Bug Formations [Cipher Matrix & Swarm Lockdown] and all 4 Ghost Formations with swaps enabled, plus all 5 choreographed Malware Syndicate Full Formations: Mirai Hive, Apex Citadel, Aegis Bastion, Vanguard Trap & Firewall Blitz).`,
+      `Surviving Elite & Master Enforcers returning from dives roll ${pct(HARD_FIELD_DEBUFF_CHANCE)} for a ${HARD_FIELD_DEBUFF_DUR}s Flux Field (1.5x slow) or Null Field (${NULL_FIELD_DMG_MULT}x DMG). Challenges begin at CH.0${1 + HARD_MODE_CHALLENGE_OFFSET}+ — shooting down 100% of enemies across ALL rounds of a Hard Mode Challenge (main Data Stream + every Extra Round) awards a Dual Fighter!`
     ]
   }
 ];

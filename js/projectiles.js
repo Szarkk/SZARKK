@@ -16,6 +16,11 @@ import {
   CANNON_AOE_RADIUS,
   CANNON_SHOT_DMG,
   CANNON_SHOT_SPEED,
+  CHAIN_LIGHTNING_ATOMIC_AOE_RADIUS,
+  CHAIN_LIGHTNING_ATOMIC_BLAST_DUR,
+  CHAIN_LIGHTNING_ATOMIC_DELAY,
+  CHAIN_LIGHTNING_ATOMIC_MAT_DUR,
+  CHAIN_LIGHTNING_ATOMIC_PUSH_DIST,
   CHAIN_LIGHTNING_CANNON_AOE_RADIUS,
   CHAIN_LIGHTNING_CANNON_DISABLE_DUR,
   CHAIN_LIGHTNING_CANNON_DMG,
@@ -1328,6 +1333,7 @@ export function fireElectroBallCannon(game, baseDmg) {
   const p = game.player;
   if (!p || !p.alive || p.capturedById) return;
   if (!game.electroCannonShots) game.electroCannonShots = [];
+  const fromDual = !!p.dual;
   game.electroCannonShots.push({
     x: p.x,
     y: p.y - 22,
@@ -1335,69 +1341,147 @@ export function fireElectroBallCannon(game, baseDmg) {
     radius: 13,
     dmg: baseDmg * CHAIN_LIGHTNING_CANNON_DMG,
     aoeRadius: CHAIN_LIGHTNING_CANNON_AOE_RADIUS,
+    fromDual,
     trail: []
   });
   game.shotsFired++;
   game.shake = Math.max(game.shake, 0.14);
   game.synth.playChainLightning();
   game.spawnDeleteBurst(p.x, p.y - 18, COLORS.yellow, 10, 145, 'PLAYER');
-  game.spawnPopup(p.x, p.y - 36, 'ELECTRO CANNON!', COLORS.yellow, 1.2);
+  game.spawnPopup(p.x, p.y - 36, fromDual ? 'DUAL ELECTRO CANNON!' : 'ELECTRO CANNON!', COLORS.yellow, 1.2);
 }
 
-function detonateElectroBallCannon(game, x, y, dmg, aoeRadius, directTarget = null) {
+function disableEnemyFromLightningCannon(game, target, showPopup = false) {
+  if (!target || game.enemies.indexOf(target) < 0) return false;
+  target.fireDisabledTimer = Math.max(target.fireDisabledTimer || 0, CHAIN_LIGHTNING_CANNON_DISABLE_DUR);
+  target.wingSurgeQueue = 0;
+  if (target.state === 'BOTNET_LOCK') {
+    target.angle = 0;
+    target.state = target.miraiLegionId
+      ? 'MIRAI_FORMATION'
+      : (target.selfOwnerId ? 'POLY_ORBIT' : 'FORMATION');
+  }
+  if (target.state === 'BEAM_APPROACH' || target.state === 'BEAMING') {
+    if (game.activeBeamBoss === target) {
+      game.activeBeamBoss = null;
+      game.synth.stopTractorBeam();
+    }
+    target.state = 'FORMATION';
+  }
+  if (target.isCentoid) {
+    const head = game.enemies.find(o => o.isCentoid && o.centoidChainId === target.centoidChainId && o.isCentoidHead);
+    if (head) head.fireDisabledTimer = Math.max(head.fireDisabledTimer || 0, CHAIN_LIGHTNING_CANNON_DISABLE_DUR);
+  }
+  if (showPopup) {
+    game.spawnPopup(target.x, target.y - 26, 'ATTACKS DISABLED 5s!', COLORS.yellow, 1.25);
+  }
+  return true;
+}
+
+function applyAtomicLightningPushback(game, e, cx, cy, aoeRadius) {
+  if (!e || game.enemies.indexOf(e) < 0) return;
+  if (e.ghostOffscreen || e.bitBugHidden || e.isCentoid) return;
+  if (e.state === 'ENTERING' || e.state === 'MAGNETIZED' || e.state === 'MIRAI_FORMATION' || e.state === 'POLY_ORBIT') return;
+  if (e.state === 'BIT_BUG_SPLITTING' || e.state === 'CHALLENGE_ELITE' || e.state === 'CHALLENGE_GUARD' || e.state === 'CHALLENGE_EXTRA') return;
+
+  let dx = e.x - cx;
+  let dy = e.y - cy;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 4) {
+    const ang = ((e.id || 1) * 1.6180339) * Math.PI * 2;
+    dx = Math.cos(ang);
+    dy = Math.sin(ang) - 0.35;
+  }
+  const norm = Math.max(0.001, Math.hypot(dx, dy));
+  const ux = dx / norm;
+  const uy = dy / norm;
+  const falloff = clamp(1 - (dist / Math.max(1, aoeRadius + (e.hitRadius || 16))) * 0.45, 0.55, 1);
+
+  if (e.state === 'MIRAI_CORE' && e.miraiLegionId && game.miraiLegions && game.miraiLegions.has(e.miraiLegionId)) {
+    const leg = game.miraiLegions.get(e.miraiLegionId);
+    const shift = Math.round(CHAIN_LIGHTNING_ATOMIC_PUSH_DIST * 0.52 * falloff);
+    leg.baseX = clamp((leg.baseX ?? leg.x) + ux * shift, 108, LOGICAL_W - 108);
+    leg.baseY = clamp((leg.baseY ?? leg.y) + uy * shift, 96, 256);
+    leg.x = clamp(leg.x + ux * shift, 108, LOGICAL_W - 108);
+    leg.y = clamp(leg.y + uy * shift, 96, 256);
+    return;
+  }
+
+  const pushDist = CHAIN_LIGHTNING_ATOMIC_PUSH_DIST * falloff;
+  const fromFormation = e.state === 'FORMATION';
+  if (fromFormation && !Number.isFinite(e.origHomeX)) {
+    e.origHomeX = e.homeX;
+    e.origHomeY = e.homeY;
+  }
+  const maxY = (e.type === 'GHOST_PROCESS' || (e.type === 'BIT_BUG' && e.isBitBugClone))
+    ? (LOGICAL_H - 96)
+    : (PLAYER_MIN_Y - 28);
+  e.bounceStartX = e.x;
+  e.bounceStartY = e.y;
+  e.bounceEndX = clamp(e.x + ux * pushDist, 28, LOGICAL_W - 28);
+  e.bounceEndY = clamp(e.y + uy * pushDist, 48, maxY);
+  e.bounceT = 0;
+  e.bounceDur = 0.26;
+  e.bounceToFormation = fromFormation;
+  e.bouncePreserveShield = e.type === 'SENTRY' && e.shieldState === 'ACTIVE' && (e.shieldHp || 0) > 0;
+  if (e.type === 'BIT_BUG' && e.isBitBugClone) {
+    e.bitBugBudT = 1;
+  }
+  e.state = 'BOUNCING';
+}
+
+function detonateElectroBallCannon(game, x, y, dmg, aoeRadius, directTarget = null, opts = null) {
+  const isAtomic = !!(opts && opts.isAtomic);
+  const fromDual = !!(opts && opts.fromDual);
   if (!game.electroAoeBlasts) game.electroAoeBlasts = [];
+  const blastDur = isAtomic ? CHAIN_LIGHTNING_ATOMIC_BLAST_DUR : 0.56;
   game.electroAoeBlasts.push({
     x,
     y,
-    radius: 12,
+    radius: isAtomic ? 10 : 12,
     maxRadius: aoeRadius,
-    life: 0.56,
-    maxLife: 0.56
+    life: blastDur,
+    maxLife: blastDur,
+    variant: isAtomic ? 'ATOMIC' : 'PRIMARY',
+    seed: Math.floor(Math.random() * 9999),
+    spawnAtomicAfter: (!isAtomic && fromDual)
+      ? {
+          x: clamp(x, 36, LOGICAL_W - 36),
+          y: clamp(y, 52, LOGICAL_H - 48),
+          dmg,
+          aoeRadius: CHAIN_LIGHTNING_ATOMIC_AOE_RADIUS
+        }
+      : null
   });
-  game.shake = Math.max(game.shake, 0.24);
-  game.hitStop = Math.max(game.hitStop || 0, 0.03);
+  game.shake = Math.max(game.shake, isAtomic ? 0.30 : 0.24);
+  game.hitStop = Math.max(game.hitStop || 0, isAtomic ? 0.036 : 0.03);
   game.synth.playChainLightning();
   game.synth.playCannonBoom();
-  game.spawnDeleteBurst(x, y, COLORS.yellow, 22, 200, 'PLAYER');
-  game.spawnDeleteBurst(x, y, '#ffffff', 12, 155, 'PLAYER');
-
-  // 1) Disable the direct-hit target's ranged attacks, summons (Enforcer Wings, Tractor Beam) & Botnet attacks for 5.0s!
-  if (directTarget && game.enemies.indexOf(directTarget) >= 0) {
-    directTarget.fireDisabledTimer = Math.max(directTarget.fireDisabledTimer || 0, CHAIN_LIGHTNING_CANNON_DISABLE_DUR);
-    directTarget.wingSurgeQueue = 0;
-    if (directTarget.state === 'BOTNET_LOCK') {
-      directTarget.angle = 0;
-      directTarget.state = directTarget.miraiLegionId
-        ? 'MIRAI_FORMATION'
-        : (directTarget.selfOwnerId ? 'POLY_ORBIT' : 'FORMATION');
-    }
-    if (directTarget.state === 'BEAM_APPROACH' || directTarget.state === 'BEAMING') {
-      if (game.activeBeamBoss === directTarget) {
-        game.activeBeamBoss = null;
-        game.synth.stopTractorBeam();
-      }
-      directTarget.state = 'FORMATION';
-    }
-    if (directTarget.isCentoid) {
-      const head = game.enemies.find(o => o.isCentoid && o.centoidChainId === directTarget.centoidChainId && o.isCentoidHead);
-      if (head) head.fireDisabledTimer = Math.max(head.fireDisabledTimer || 0, CHAIN_LIGHTNING_CANNON_DISABLE_DUR);
-    }
-    game.spawnPopup(directTarget.x, directTarget.y - 26, 'ATTACKS DISABLED 5s!', COLORS.yellow, 1.25);
+  game.spawnDeleteBurst(x, y, isAtomic ? COLORS.cyan : COLORS.yellow, isAtomic ? 24 : 22, isAtomic ? 225 : 200, 'PLAYER');
+  game.spawnDeleteBurst(x, y, isAtomic ? COLORS.yellow : '#ffffff', isAtomic ? 16 : 12, isAtomic ? 175 : 155, 'PLAYER');
+  if (isAtomic) {
+    game.spawnDeleteBurst(x, y, '#ffffff', 10, 140, 'PLAYER');
   }
 
-  // 2) Void enemy bullets inside moderate AOE
+  // 1) Disable the direct-hit target's ranged attacks, summons (Enforcer Wings, Tractor Beam) & Botnet attacks for 5.0s!
+  if (!isAtomic && directTarget && game.enemies.indexOf(directTarget) >= 0) {
+    disableEnemyFromLightningCannon(game, directTarget, true);
+  }
+
+  // 2) Void enemy bullets inside AOE
   for (let i = game.enemyBullets.length - 1; i >= 0; i--) {
     const eb = game.enemyBullets[i];
     if (Math.hypot(eb.x - x, eb.y - y) <= aoeRadius) {
-      game.spawnDeleteBurst(eb.x, eb.y, COLORS.yellow, 3, 75);
+      game.spawnDeleteBurst(eb.x, eb.y, isAtomic ? COLORS.cyan : COLORS.yellow, 3, 75);
       game.enemyBullets.splice(i, 1);
     }
   }
 
-  // 3) Track refs hit by AOE so the 2-target lightning chain hits 2 OTHER targets without double-hitting!
+  // 3) Track refs hit by AOE so the lightning chain jumps to OTHER targets without double-hitting!
   const aoeHitRefs = new Set();
   if (directTarget) aoeHitRefs.add(directTarget);
   let electroHitAny = !!directTarget;
+  let atomicDisabledCount = 0;
 
   for (let li = game.enforcerWings.length - 1; li >= 0; li--) {
     const ew = game.enforcerWings[li];
@@ -1408,7 +1492,7 @@ function detonateElectroBallCannon(game, x, y, dmg, aoeRadius, directTarget = nu
     }
   }
 
-  // Snapshot-safe AOE damage across enemies (3.0 base dmg across 56px radius = fits 2 Elites!)
+  // Snapshot-safe AOE damage across enemies (+ radial knockback & 5.0s attack disable on Dual Fighter's 2nd atomic pulse!)
   for (const e of [...game.enemies]) {
     const ei = game.enemies.indexOf(e);
     if (ei < 0 || e.ghostOffscreen || e.bitBugHidden || (e.bitBugSpawnGrace || 0) > 0) continue;
@@ -1418,9 +1502,18 @@ function detonateElectroBallCannon(game, x, y, dmg, aoeRadius, directTarget = nu
       if (isSentryByteShieldActive(e) && y > e.y + 8) {
         damageSentryByteShield(game, e, dmg, e.x, getSentryByteShieldY(e, e.x), false);
       } else {
-        damageEnemy(game, ei, dmg, e.x, e.y, COLORS.yellow, false, { source: 'YELLOW' });
+        damageEnemy(game, ei, dmg, e.x, e.y, isAtomic ? COLORS.cyan : COLORS.yellow, false, { source: 'YELLOW' });
+      }
+      if (isAtomic && game.enemies.indexOf(e) >= 0) {
+        if (disableEnemyFromLightningCannon(game, e, false)) {
+          atomicDisabledCount++;
+        }
+        applyAtomicLightningPushback(game, e, x, y, aoeRadius);
       }
     }
+  }
+  if (isAtomic && atomicDisabledCount > 0) {
+    game.spawnPopup(x, Math.max(46, y - 28), 'ATOMIC PULSE • DISABLED 5s!', COLORS.cyan, 1.25);
   }
 
   // Pop floating capsules caught in the AOE
@@ -1478,8 +1571,8 @@ function detonateElectroBallCannon(game, x, y, dmg, aoeRadius, directTarget = nu
     }
   }
 
-  // Count at most 1 hit toward accuracy for this Electro Ball Cannon shot!
-  if (electroHitAny) game.shotsHit++;
+  // Count at most 1 hit toward accuracy for this Electro Ball Cannon shot (excluding bonus Dual atomic pulse)!
+  if (!isAtomic && electroHitAny) game.shotsHit++;
 
   if (segments.length > 0) {
     game.lightningBolts.push({
@@ -1652,7 +1745,43 @@ export function updateFighterClonesAndBolts(game, dt) {
       bl.life -= dt;
       const prog = clamp(1 - bl.life / Math.max(0.01, bl.maxLife), 0, 1);
       bl.radius = lerp(12, bl.maxRadius, 1 - Math.pow(1 - prog, 2.5));
-      if (bl.life <= 0) game.electroAoeBlasts.splice(i, 1);
+      if (bl.life <= 0) {
+        const nextAtomic = bl.spawnAtomicAfter;
+        game.electroAoeBlasts.splice(i, 1);
+        if (nextAtomic) {
+          if (!Array.isArray(game.electroAtomicOrbs)) game.electroAtomicOrbs = [];
+          game.electroAtomicOrbs.push({
+            x: nextAtomic.x,
+            y: nextAtomic.y,
+            dmg: nextAtomic.dmg,
+            aoeRadius: nextAtomic.aoeRadius,
+            phase: 'WAIT', // 0.2s pause after 1st AoE ends -> 0.5s atomic orb materialization -> 2nd AoE!
+            timer: CHAIN_LIGHTNING_ATOMIC_DELAY,
+            matDur: CHAIN_LIGHTNING_ATOMIC_MAT_DUR,
+            age: 0,
+            seed: Math.floor(Math.random() * 9999)
+          });
+        }
+      }
+    }
+  }
+  if (game.electroAtomicOrbs && game.electroAtomicOrbs.length > 0) {
+    for (let i = game.electroAtomicOrbs.length - 1; i >= 0; i--) {
+      const orb = game.electroAtomicOrbs[i];
+      orb.age = (orb.age || 0) + dt;
+      orb.timer -= dt;
+      if (orb.phase === 'WAIT') {
+        if (orb.timer <= 0) {
+          orb.phase = 'MATERIALIZING';
+          orb.timer = orb.matDur || CHAIN_LIGHTNING_ATOMIC_MAT_DUR;
+          orb.age = 0;
+          if (game.synth && game.synth.playArmorPing) game.synth.playArmorPing();
+          game.spawnDeleteBurst(orb.x, orb.y, COLORS.cyan, 6, 65, 'PLAYER');
+        }
+      } else if (orb.timer <= 0) {
+        game.electroAtomicOrbs.splice(i, 1);
+        detonateElectroBallCannon(game, orb.x, orb.y, orb.dmg, orb.aoeRadius, null, { isAtomic: true });
+      }
     }
   }
   if (game.electroCannonShots && game.electroCannonShots.length > 0) {
@@ -1715,7 +1844,7 @@ export function updateFighterClonesAndBolts(game, dt) {
 
       if (detonated) {
         game.electroCannonShots.splice(i, 1);
-        detonateElectroBallCannon(game, ec.x, ec.y, ec.dmg, ec.aoeRadius, directEnemy);
+        detonateElectroBallCannon(game, ec.x, ec.y, ec.dmg, ec.aoeRadius, directEnemy, { fromDual: !!ec.fromDual });
       } else if (ec.y < -28) {
         game.electroCannonShots.splice(i, 1);
       }

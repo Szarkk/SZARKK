@@ -28,6 +28,8 @@ import {
   drawBeaconShieldAura,
   drawBitRenderFx,
   drawDeathCrossLightning,
+  drawElectroAtomicBlast,
+  drawElectroAtomicOrb,
   drawEnemyFireDisabledSparks,
   drawForceQuitOverlay,
   drawGhostDeathFlames,
@@ -1030,8 +1032,9 @@ export function renderFrame(game) {
         ctx.strokeStyle = 'rgba(138, 61, 255, 0.52)';
         ctx.setLineDash([3, 3]);
         ctx.lineWidth = 1.3;
+        const anchorX = game.player.x + (game.player.dual ? (cl.anchorOx || 0) : 0);
         ctx.beginPath();
-        ctx.moveTo(game.player.x, game.player.y);
+        ctx.moveTo(anchorX, game.player.y);
         ctx.lineTo(cl.x, cl.y);
         ctx.stroke();
         ctx.restore();
@@ -1430,6 +1433,10 @@ export function renderFrame(game) {
   }
   if (game.electroAoeBlasts && game.electroAoeBlasts.length > 0) {
     for (const bl of game.electroAoeBlasts) {
+      if (bl.variant === 'ATOMIC') {
+        drawElectroAtomicBlast(ctx, bl, game.clock, isPixelPlayerFx);
+        continue;
+      }
       if (isPixelPlayerFx) {
         drawPixelElectroAoeBlast(ctx, bl, game.clock);
         continue;
@@ -1481,6 +1488,13 @@ export function renderFrame(game) {
         }
       }
       ctx.restore();
+    }
+  }
+
+  // 10b2) Dual-Fighter Electro Cannon materializing atomic electro orb (0.2s wait -> 0.5s mat -> +20% atomic AoE!)
+  if (game.electroAtomicOrbs && game.electroAtomicOrbs.length > 0) {
+    for (const orb of game.electroAtomicOrbs) {
+      drawElectroAtomicOrb(ctx, orb, game.clock, isPixelPlayerFx);
     }
   }
 

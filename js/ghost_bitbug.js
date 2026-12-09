@@ -838,8 +838,14 @@ export function updateBitBug(game, e, dt, spdMult, infected) {
     return;
   }
 
-  // Initial 12-HP Bit Bug in formation: wait independent random 3.0–6.0s then divide!
+  // Initial Bit Bug in formation: wait independent random 3.0–6.0s then divide!
+  // (If a cell-divided clone lands in FORMATION after being freed from a Polymorph, resume grid crawling.)
   if (e.state === 'FORMATION') {
+    if (e.isBitBugClone) {
+      e.state = 'BIT_BUG_CRAWL';
+      e.bitBugBudT = 1;
+      return;
+    }
     if (e.bitBugCanSplit && (e.bitBugDivCount || 0) < BIT_BUG_MAX_DIVISIONS && !infected) {
       e.bitBugSplitTimer = (e.bitBugSplitTimer !== undefined ? e.bitBugSplitTimer : rollBitBugFirstSplitDelay()) - dt;
       if (e.bitBugSplitTimer <= 0) {
@@ -1195,8 +1201,17 @@ export function fireBitRenderShot(game, baseDmg) {
   const p = game.player;
   if (!p || !p.alive || p.capturedById) return;
   if (!Array.isArray(game.bitRenderShots)) game.bitRenderShots = [];
+  let ox = 0;
+  if (p.dual) {
+    if (p.bitRenderNextSide !== -1 && p.bitRenderNextSide !== 1) {
+      p.bitRenderNextSide = Math.random() < 0.5 ? -1 : 1;
+    }
+    ox = p.bitRenderNextSide * 14;
+    p.bitRenderNextSide = -p.bitRenderNextSide;
+  }
+  const sx = p.x + ox;
   game.bitRenderShots.push({
-    x: p.x,
+    x: sx,
     y: p.y - 20,
     vy: -Math.round(PLAYER_BULLET_SPEED * BIT_RENDER_SPEED_MULT), // 1.5x faster than regular Aurex (1140 px/s)
     dmg: baseDmg * BIT_RENDER_DMG,
@@ -1208,9 +1223,9 @@ export function fireBitRenderShot(game, baseDmg) {
     trail: []
   });
   game.shotsFired++;
+  game.spawnDeleteBurst(sx, p.y - 18, COLORS.cipherBrightRed, 5, 110, 'PLAYER');
   game.shake = Math.max(game.shake, 0.06);
   if (game.synth && game.synth.playBitRenderFire) game.synth.playBitRenderFire();
-  game.spawnDeleteBurst(p.x, p.y - 18, COLORS.cipherBrightRed, 5, 110, 'PLAYER');
 }
 
 function buildOrganicSlashArm(ix, iy, baseAngle) {

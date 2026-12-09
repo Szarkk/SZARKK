@@ -7,6 +7,8 @@ import {
   ARC_WAVE_MAX,
   BEACON_DURATION,
   BEACON_SHIELD_MAX_HP,
+  BIT_RENDER_DUAL_FIRE_INTERVAL,
+  BIT_RENDER_DUAL_MAX_SHOTS,
   BIT_RENDER_FIRE_INTERVAL,
   BIT_RENDER_MAX_SHOTS,
   BIT_RENDER_SHOT_COST,
@@ -2268,17 +2270,22 @@ export function updateStatusPills(game) {
         refs.elVal.textContent = compact ? `${hp}/${maxHp}` : `${hp}/${maxHp} HP`;
         refs.fill.style.width = `${clamp((hp / Math.max(1, maxHp)) * 100, 0, 100)}%`;
       } else if (type === 'CIPHER') {
-        const shotsLeft = Math.max(0, Math.min(BIT_RENDER_MAX_SHOTS, Math.ceil((energy - 0.01) / BIT_RENDER_SHOT_COST)));
+        const shotsLeft = Math.max(0, Math.min(BIT_RENDER_DUAL_MAX_SHOTS, Math.ceil((energy - 0.01) / BIT_RENDER_SHOT_COST)));
+        const maxShots = shotsLeft > BIT_RENDER_MAX_SHOTS
+          ? BIT_RENDER_DUAL_MAX_SHOTS
+          : (p.dual ? (game.powerup.cipherMaxShots || BIT_RENDER_MAX_SHOTS) : BIT_RENDER_MAX_SHOTS);
+        const interval = p.dual ? BIT_RENDER_DUAL_FIRE_INTERVAL : BIT_RENDER_FIRE_INTERVAL;
         const cd = Math.max(0, p.bitRenderCooldown || 0);
-        const ch = clamp(1 - cd / Math.max(0.1, BIT_RENDER_FIRE_INTERVAL), 0, 1);
+        const ch = clamp(1 - cd / Math.max(0.05, interval), 0, 1);
         const isRdy = cd <= 0.03;
+        const cipherPct = clamp((shotsLeft / Math.max(1, maxShots)) * 100, 0, 100);
         if (refs.elName) {
           refs.elName.textContent = compact
-            ? (isRdy ? '✕ BIT RNDR' : `BIT ${cd.toFixed(1)}s`)
-            : (isRdy ? 'BIT RENDER // ✕ READY' : `BIT RENDER // CHG ${cd.toFixed(1)}s`);
+            ? (isRdy ? '✕ BIT RNDR' : `BIT ${cd.toFixed(2)}s`)
+            : (isRdy ? 'BIT RENDER // ✕ READY' : `BIT RENDER // CHG ${cd.toFixed(2)}s`);
         }
-        refs.elVal.textContent = compact ? `${shotsLeft}/${BIT_RENDER_MAX_SHOTS}` : `${shotsLeft}/${BIT_RENDER_MAX_SHOTS} SHOTS`;
-        refs.fill.style.width = `${pct}%`;
+        refs.elVal.textContent = compact ? `${shotsLeft}/${maxShots}` : `${shotsLeft}/${maxShots} SHOTS`;
+        refs.fill.style.width = `${cipherPct}%`;
         if (refs.overlayFill) {
           refs.overlayFill.style.width = `${(ch * 100).toFixed(1)}%`;
         }

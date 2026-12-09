@@ -176,9 +176,11 @@ export const BIT_BUG_RESIST_MULT = 0.25;        // 75% resistant to Continuous L
 export const BIT_BUG_DROP_CIPHER = 0.10;        // 10% Cipher Capsule (rolls once per lineage when cleared!)
 export const BIT_BUG_DROP_BEACON = 0.01;        // 1% Pulse Beacon (rare early drop, rolls once per lineage!)
 export const CIPHER_POWERUP_START_SECTOR = 4;   // Cipher Capsule (Bit Render) unlocks Sector 04+
-export const BIT_RENDER_MAX_SHOTS = 20;         // 20 conserved X-cross shots per gauge
-export const BIT_RENDER_SHOT_COST = 100 / 20;   // 5 energy per shot
-export const BIT_RENDER_FIRE_INTERVAL = 1.0;    // 1.0s cooldown cadence for X-cross shot
+export const BIT_RENDER_MAX_SHOTS = 20;         // 20 conserved X-cross shots per gauge (solo)
+export const BIT_RENDER_DUAL_MAX_SHOTS = 26;    // 26 conserved X-cross shots when collected/activated as Dual Fighter (never dropped to 20 if a fighter dies!)
+export const BIT_RENDER_SHOT_COST = 100 / 20;   // 5 energy per shot (Dual Fighter grants 26 * 5 = 130 energy)
+export const BIT_RENDER_FIRE_INTERVAL = 1.0;    // 1.0s cooldown cadence for X-cross shot (solo)
+export const BIT_RENDER_DUAL_FIRE_INTERVAL = 0.25; // 0.25s rapid cadence while Dual Fighter is active!
 export const BIT_RENDER_DMG = 8.0;              // 8.0 damage per hit & X-slash AoE
 export const BIT_RENDER_SPEED_MULT = 1.5;       // 1.5x faster than regular Aurex shots (760 * 1.5 = 1140 px/s)
 export const BIT_RENDER_BASE_DIAMETER = 156;    // Matches Chain Lightning Cannon AoE diameter (78 * 2 = 156px)
@@ -332,6 +334,11 @@ export const CHAIN_LIGHTNING_CANNON_AOE_RADIUS = 78;  // +40% AoE radius (56 -> 
 export const CHAIN_LIGHTNING_CANNON_DMG = 6.0;        // 6.0 damage across AoE & up to 6 chain jumps
 export const CHAIN_LIGHTNING_CANNON_MAX_JUMPS = 6;    // Lightning chain jumps to up to 6 other targets
 export const CHAIN_LIGHTNING_CANNON_DISABLE_DUR = 5.0;// Disables direct-hit target's ranged/summon/botnet attacks for 5.0s
+export const CHAIN_LIGHTNING_ATOMIC_DELAY = 0.20;     // Dual Fighter: 0.2s pause after 1st Cannon AoE animation finishes
+export const CHAIN_LIGHTNING_ATOMIC_MAT_DUR = 0.50;   // Dual Fighter: 0.5s atomic electro ball materialization before 2nd blast
+export const CHAIN_LIGHTNING_ATOMIC_AOE_RADIUS = Math.round(CHAIN_LIGHTNING_CANNON_AOE_RADIUS * 1.20); // 94px (+20% bigger 2nd AoE!)
+export const CHAIN_LIGHTNING_ATOMIC_BLAST_DUR = 0.68; // Distinct atomic resonance 2nd AoE animation duration
+export const CHAIN_LIGHTNING_ATOMIC_PUSH_DIST = 44;   // Slight radial knockback distance on enemies hit by the 2nd atomic AoE
 export const HOMING_TRACK_HALF_WIDTH = 76;      // Homing tracking corridor: 2 planes (76px) on each side
 export const CHAIN_LIGHTNING_BURST_COUNT = 3;   // 3 bolts fired per burst
 export const CHAIN_LIGHTNING_BURST_INTERVAL = 0.25; // 3 bolts go out over 0.50s (0.00s, 0.25s, 0.50s)
@@ -673,6 +680,7 @@ export const ARCHIVE_ENTRIES = [
     ],
     specRows: [
       { label: 'ELECTRO CANNON', value: `Don't shoot ${CHAIN_LIGHTNING_CANNON_CHARGE_DUR}s -> ${CHAIN_LIGHTNING_CANNON_DMG}.0 DMG AOE + ${CHAIN_LIGHTNING_CANNON_DISABLE_DUR}s attack disable` },
+      { label: 'DUAL FIGHTER', value: `${CHAIN_LIGHTNING_ATOMIC_DELAY}s after 1st Cannon AoE: ${CHAIN_LIGHTNING_ATOMIC_MAT_DUR}s atomic orb -> ${CHAIN_LIGHTNING_ATOMIC_AOE_RADIUS}px (+20%) AoE w/ pushback & ${CHAIN_LIGHTNING_CANNON_DISABLE_DUR}s disable`, tone: 'strong' },
       { label: 'SHOCK SHIELD', value: `${CHAIN_LIGHTNING_SHIELD_DUR}s invuln aura • Repels ships (${CHAIN_LIGHTNING_DISABLE_DUR}s off) • 1.5 DMG ricochet` },
       { label: 'ON DEATH', value: `Cross Lightning 1-SHOTS everything in cross + ${CHAIN_LIGHTNING_DMG}.0 chains` },
       { label: 'WEAK VS', value: 'Pulsars (-50% DMG, no chain) • Cannot chain ByteShields', tone: 'warn' }
@@ -698,6 +706,7 @@ export const ARCHIVE_ENTRIES = [
     ],
     specRows: [
       { label: 'BEHAVIOR', value: `Breaks off after ${CLONE_BREAKOFF_TIME}s (${CLONE_IFRAMES}s i-frames) firing 2x-speed bolts` },
+      { label: 'DUAL FIGHTER', value: 'Deploys 4 clones (left & back of left fighter, right & back of right fighter)', tone: 'strong' },
       { label: 'PERSISTENCE', value: 'Timer pauses between waves/sectors • Stays active if you die' },
       { label: 'HOW TO GET', value: `${_fmtSec(CLONE_POWERUP_START_SECTOR)}+ • ${_fmtPct(ALPHA_CENTOID_DROP_CHANCE)} Super Centoid • ${_fmtPct(CENTOPHAGE_DROP_CLONE)} Centophage` }
     ],
@@ -820,6 +829,7 @@ export const ARCHIVE_ENTRIES = [
     ],
     specRows: [
       { label: 'ATTACK SPEED', value: `${BIT_RENDER_FIRE_INTERVAL}s charge cycle per X-cross shot (replaces regular bolts)` },
+      { label: 'DUAL FIGHTER', value: `${BIT_RENDER_DUAL_FIRE_INTERVAL}s cadence • ${BIT_RENDER_DUAL_MAX_SHOTS} shots (+${BIT_RENDER_DUAL_MAX_SHOTS - BIT_RENDER_MAX_SHOTS} right away if upgraded mid-gauge; kept if >${BIT_RENDER_MAX_SHOTS} on ship loss) • Alternating L/R nose fire`, tone: 'strong' },
       { label: 'IMPACT EFFECT', value: 'Pixelated dark-red, crimson, purple & blue X-slash cleaving intersecting foes' },
       { label: 'HOW TO GET', value: `${_fmtSec(CIPHER_POWERUP_START_SECTOR)}+ • ${_fmtPct(BIT_BUG_DROP_CIPHER)} Bit Bug lineage clear • Light Prism pool` }
     ],
@@ -959,7 +969,7 @@ export const ARCHIVE_ENTRIES = [
       { text: '75% LASER & ARC RESIST', cls: 'warn' },
       { text: `DROP: ${_fmtPct(BIT_BUG_DROP_CIPHER)}C / ${_fmtPct(BIT_BUG_DROP_BEACON)}B`, cls: 'gold' }
     ],
-    desc: `Alien digital grid crawler (${_fmtSec(BIT_BUG_START_SECTOR)}+, max ${BIT_BUG_MAX_INITIAL} per round start). Materializes straight into formation from thin air (matching standard wave-entry timing) at ${BIT_BUG_INIT_HP} HP in Cipher crimson/purple/blue armor and never shoots. Each initial bug independently waits ${BIT_BUG_FIRST_SPLIT_MIN.toFixed(0)}–${BIT_BUG_FIRST_SPLIT_MAX.toFixed(0)}s in formation before dividing into ${BIT_BUG_SPLIT_COUNT} blue/purple/red ${BIT_BUG_CLONE_HP}-HP bugs that glide slowly across the grid. Every division rolls a ${_fmtPct(BIT_BUG_DOUBLE_SPLIT_CHANCE)} chance for 2 daughters to stay fertile instead of 1 (marked by a pulsing red core), and each fertile bug independently divides every ${BIT_BUG_SPLIT_MIN.toFixed(0)}–${BIT_BUG_SPLIT_MAX.toFixed(0)}s (unsynchronized, up to ${BIT_BUG_MAX_DIVISIONS} generations, capped at ${BIT_BUG_MAX_LINEAGE_ALIVE} living per lineage). Defeating any fertile Bit Bug before max divisions rolls a ${_fmtPct(BIT_BUG_DEATH_SPLIT_CHANCE)} chance to immediately split 1→${BIT_BUG_SPLIT_COUNT} with ${BIT_BUG_DEATH_SPLIT_IFRAMES.toFixed(1)}s spawn invincibility frames (suppressed by Force Quit). Both initial and divided Bit Bugs resist Continuous Laser & all Arc Wave / Arc Cannon damage by 75%. Clearing a full lineage rolls ${_fmtPct(BIT_BUG_DROP_CIPHER)} Cipher Capsule (Bit Render) and ${_fmtPct(BIT_BUG_DROP_BEACON)} Pulse Beacon.`
+    desc: `Alien digital grid crawler (${_fmtSec(BIT_BUG_START_SECTOR)}+, max ${BIT_BUG_MAX_INITIAL} per round start). Materializes straight into formation from thin air (matching standard wave-entry timing) at ${BIT_BUG_INIT_HP} HP in Cipher crimson/purple/blue armor and never shoots. Each initial bug independently waits ${BIT_BUG_FIRST_SPLIT_MIN.toFixed(0)}–${BIT_BUG_FIRST_SPLIT_MAX.toFixed(0)}s in formation before dividing into ${BIT_BUG_SPLIT_COUNT} blue/purple/red ${BIT_BUG_CLONE_HP}-HP bugs that glide slowly across the grid. Every division rolls a ${_fmtPct(BIT_BUG_DOUBLE_SPLIT_CHANCE)} chance for 2 daughters to stay fertile instead of 1 (marked by a pulsing red core), and each fertile bug independently divides every ${BIT_BUG_SPLIT_MIN.toFixed(0)}–${BIT_BUG_SPLIT_MAX.toFixed(0)}s (unsynchronized, up to ${BIT_BUG_MAX_DIVISIONS} generations, capped at ${BIT_BUG_MAX_LINEAGE_ALIVE} living per lineage). Defeating any fertile Bit Bug before max divisions rolls a ${_fmtPct(BIT_BUG_DEATH_SPLIT_CHANCE)} chance to immediately split 1→${BIT_BUG_SPLIT_COUNT} with ${BIT_BUG_DEATH_SPLIT_IFRAMES.toFixed(1)}s spawn invincibility frames (suppressed by Force Quit). Both initial and divided Bit Bugs resist Continuous Laser & all Arc Wave / Arc Cannon damage by 75%. Initial Bit Bugs cannot be infected by Polymorphs or Mirai Legions (cell-divided clones can still be infected). Clearing a full lineage rolls ${_fmtPct(BIT_BUG_DROP_CIPHER)} Cipher Capsule (Bit Render) and ${_fmtPct(BIT_BUG_DROP_BEACON)} Pulse Beacon.`
   },
   {
     id: 'GHOST_PROCESS',

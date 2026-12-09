@@ -11,6 +11,7 @@ import {
   BEACON_ORB_SPEED,
   BEACON_PULSE_INTERVAL,
   BEACON_SHIELD_IFRAMES,
+  BIT_RENDER_DUAL_FIRE_INTERVAL,
   BIT_RENDER_FIRE_INTERVAL,
   BIT_RENDER_SHOT_COST,
   CANNON_AUTO_FIRE_DELAY,
@@ -54,7 +55,8 @@ import {
   consumePowerupEnergy,
   getActivePowerups,
   hasPowerup,
-  removePowerupSlot
+  removePowerupSlot,
+  syncBitRenderDualTransition
 } from './powerups.js';
 import { fireCannonShot, fireChainLightning, fireElectroBallCannon, fireHomingMissiles, fireSinglePlasmaRing, spawnArcWaveFromPlayer, triggerDeathCrossLightning } from './projectiles.js';
 import { fireZeroDayBolt } from './mirai.js';
@@ -101,6 +103,8 @@ export function createPlayerState() {
     lightningShieldTimer: 0,
     lightningCannonCharge: 0,
     bitRenderCooldown: 0,
+    bitRenderNextSide: 0,
+    _wasDual: false,
     vibrateAmp: 0,
     missileVibTimer: 0,
     slowTimer: 0,
@@ -693,6 +697,7 @@ export function applyThreadDebuff(game, variant) {
 export function updatePlayer(game, dt) {
   const p = game.player;
   const aw = game.arcWaveState;
+  syncBitRenderDualTransition(game);
 
   if (!p.alive && game.lives > 0) {
     p.respawnTimer -= dt;
@@ -1326,12 +1331,19 @@ export function updatePlayer(game, dt) {
     }
   }
 
-  // 4b) Cipher Capsule — Bit Render layer (1.5s attack-speed cadence, 10 shots, 8 dmg X-cross slash, 1.5x bolt speed!)
-  if (hasCipher && wantsFire && (p.bitRenderCooldown || 0) <= 0) {
-    fireBitRenderShot(game, baseDmg);
-    consumePowerupEnergy(game, 'CIPHER', BIT_RENDER_SHOT_COST);
-    p.bitRenderCooldown = BIT_RENDER_FIRE_INTERVAL * getPlayerFireCooldownMult(game);
-    consumedTap = true;
+  // 4b) Cipher Capsule — Bit Render layer (Solo: 1.0s cadence / 20 shots; Dual Fighter: 0.25s cadence / 26 shots, firing from both noses!)
+  if (hasCipher) {
+    const bitInterval = (p.dual ? BIT_RENDER_DUAL_FIRE_INTERVAL : BIT_RENDER_FIRE_INTERVAL) * getPlayerFireCooldownMult(game);
+    // If the player upgrades to Dual Fighter mid-cooldown, trim leftover 1.0s cooldown immediately to 0.25s
+    if (p.dual && (p.bitRenderCooldown || 0) > bitInterval) {
+      p.bitRenderCooldown = bitInterval;
+    }
+    if (wantsFire && (p.bitRenderCooldown || 0) <= 0) {
+      fireBitRenderShot(game, baseDmg);
+      consumePowerupEnergy(game, 'CIPHER', BIT_RENDER_SHOT_COST);
+      p.bitRenderCooldown = bitInterval;
+      consumedTap = true;
+    }
   }
 
   // 5) Zero-Day Bullets (when PAYLOAD bonus active & NOT charging) OR Standard White Pulse Cannon

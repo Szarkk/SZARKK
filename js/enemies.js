@@ -110,7 +110,8 @@ import {
   getUnlockedCapsuleTypes,
   pickRandomCapsuleType,
   rollEnemyCapsuleDrop,
-  spawnCapsule
+  spawnCapsule,
+  syncBitRenderDualTransition
 } from './powerups.js';
 import { handleFatalErrPlayerContact, isLightningShieldActive, isPlasmaShieldActive } from './player.js';
 import {
@@ -162,8 +163,10 @@ export const CENTOID_FORMATIONS = [
   'CENTOID_SWARM_NEXUS'
 ];
 export const BIT_BUG_FORMATIONS = [
-  'CIPHER_MATRIX'
+  'CIPHER_MATRIX',
+  'SWARM_LOCKDOWN'
 ];
+const BIT_BUG_EARLY_FORMATIONS = BIT_BUG_FORMATIONS.filter(f => f !== 'SWARM_LOCKDOWN');
 export const MIRAI_FORMATIONS = [
   'MIRAI_LEGION_SPEAR',
   'MIRAI_LEGION_BASTION',
@@ -200,7 +203,6 @@ export const MALWARE_SYNDICATE_FORMATIONS = [
   'SYNDICATE_FIREWALL_BLITZ'
 ];
 export const GHOST_FORMATIONS = [
-  'SWARM_LOCKDOWN',
   'GHOST_PROTOCOL',
   'BROOD_FEAST',
   'SPECTRAL_VAULT',
@@ -404,8 +406,8 @@ function scheduleMidWaveSpawns(game, effSec, style, fullFormation = false) {
     }
   }
 
-  // 4) Ghost Process (Sec 10+ / Hard Mode H01+): 0-2 floating glitch skulls per wave (skips duplicates on Ghost formations)
-  if (!GHOST_FORMATIONS.includes(style) && secForUnlocks >= GHOST_PROCESS_START_SECTOR) {
+  // 4) Ghost Process (Sec 10+ / Hard Mode H01+): 0-2 floating glitch skulls per wave (skips duplicates on formations with Ghosts)
+  if (!GHOST_FORMATIONS.includes(style) && style !== 'SWARM_LOCKDOWN' && secForUnlocks >= GHOST_PROCESS_START_SECTOR) {
     let spawned = 0;
     const chance = effSec === GHOST_PROCESS_START_SECTOR ? 0.50 : 0.28;
     for (let r = 0; r < 2; r++) {
@@ -424,7 +426,7 @@ function scheduleMidWaveSpawns(game, effSec, style, fullFormation = false) {
 
 function getSectorDebutFormations(effSec, isFullWave = false) {
   if (effSec === POLYMORPH_START_SECTOR) return BREACH_FORMATIONS;        // Sec 03: Botnets & Solo Polymorph
-  if (effSec === CENTOID_START_SECTOR) return [...CENTOID_FORMATIONS, ...BIT_BUG_FORMATIONS]; // Sec 04: Centoids & Bit Bugs
+  if (effSec === CENTOID_START_SECTOR) return [...CENTOID_FORMATIONS, ...BIT_BUG_EARLY_FORMATIONS]; // Sec 04: Centoids & Cipher Matrix (Bit Bug)
   if (effSec === MIRAI_LEGION_START_SECTOR) return MIRAI_FORMATIONS;      // Sec 05: Mirai Legion
   if (effSec === SENTRY_START_SECTOR) return SENTRY_FORMATIONS;           // Sec 06: Sentries + Master Enforcers
   if (effSec === PULSAR_START_SECTOR) return PULSAR_FORMATIONS;           // Sec 07: Pulsars (+ Super Centoid on W4)
@@ -436,7 +438,7 @@ function getSectorDebutFormations(effSec, isFullWave = false) {
       ? [...METAMORPH_FORMATIONS, 'SYNDICATE_APEX_CITADEL', 'SYNDICATE_AEGIS_BASTION', 'SYNDICATE_VANGUARD_TRAP']
       : METAMORPH_FORMATIONS;                                             // Sec 09: Metamorph
   }
-  if (effSec === GHOST_PROCESS_START_SECTOR) return GHOST_FORMATIONS;     // Sec 10: Ghost & Brood Formations
+  if (effSec === GHOST_PROCESS_START_SECTOR) return [...GHOST_FORMATIONS, 'SWARM_LOCKDOWN']; // Sec 10: Ghost Formations + Swarm Lockdown (Bit Bug w/ Ghost secondary)
   return null;
 }
 
@@ -453,7 +455,7 @@ export function prepareStandardWave(game, waveNum) {
   const pool = [...BASE_FORMATION_STYLES];
   if (secForUnlocks >= POLYMORPH_START_SECTOR) pool.push(...BREACH_FORMATIONS);
   if (secForUnlocks >= CENTOID_START_SECTOR) pool.push(...CENTOID_FORMATIONS);
-  if (secForUnlocks >= BIT_BUG_START_SECTOR) pool.push(...BIT_BUG_FORMATIONS);
+  if (secForUnlocks >= BIT_BUG_START_SECTOR) pool.push(...BIT_BUG_EARLY_FORMATIONS);
   if (secForUnlocks >= MIRAI_LEGION_START_SECTOR) pool.push(...MIRAI_FORMATIONS);
   if (secForUnlocks >= SENTRY_START_SECTOR) pool.push(...SENTRY_FORMATIONS);
   if (secForUnlocks >= PULSAR_START_SECTOR) pool.push(...PULSAR_FORMATIONS);
@@ -465,7 +467,7 @@ export function prepareStandardWave(game, waveNum) {
     pool.push(...MALWARE_SYNDICATE_FORMATIONS);
   }
   if (game.hardMode || secForUnlocks >= GHOST_PROCESS_START_SECTOR) {
-    pool.push(...GHOST_FORMATIONS);
+    pool.push(...GHOST_FORMATIONS, 'SWARM_LOCKDOWN');
   }
 
   // Normal Mode Unlock-Sector Pacing:
@@ -1903,41 +1905,63 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
       });
     }
   } else if (BIT_BUG_FORMATIONS.includes(style)) {
-    // CIPHER MATRIX [SEC 04+ / HARD] — 24 units, Cost 37/50, cost-based swaps ENABLED!
-    // Dedicated Bit Bug showcase: 3-point Bit Bug incubation triangle above an open Centoid corridor,
-    // framed by twin Polymorph corners, V1 Enforcers, Botnet posts & lower Interceptor chevron.
-    centoidSpawns.push({
-      type: 'CENTOID',
-      startX: opts.instant ? 306 : 34,
-      startY: 204,
-      dirX: 1,
-      delay: 0.55
-    });
-    slots.push(
-      { type: 'BIT_BUG', homeX: 240, homeY: 84, rowIdx: 0, squad: 0 },
-      { type: 'BIT_BUG', homeX: 136, homeY: 148, rowIdx: 1, squad: 2 },
-      { type: 'BIT_BUG', homeX: 344, homeY: 148, rowIdx: 1, squad: 3 },
-      { type: 'POLYMORPH', homeX: 72, homeY: 112, rowIdx: 0, squad: 0 },
-      { type: 'POLYMORPH', homeX: 408, homeY: 112, rowIdx: 0, squad: 1 },
-      { type: 'V1_ENFORCER', homeX: 164, homeY: 84, rowIdx: 0, squad: 0 },
-      { type: 'V1_ENFORCER', homeX: 316, homeY: 84, rowIdx: 0, squad: 1 },
-      { type: 'DRONE', homeX: 196, homeY: 144, rowIdx: 1, squad: 2 },
-      { type: 'DRONE', homeX: 284, homeY: 144, rowIdx: 1, squad: 3 },
-      { type: 'BOTNET', homeX: 64, homeY: 176, rowIdx: 2, squad: 2 },
-      { type: 'BOTNET', homeX: 416, homeY: 176, rowIdx: 2, squad: 3 },
-      { type: 'BOTNET', homeX: 64, homeY: 240, rowIdx: 2, squad: 2 },
-      { type: 'BOTNET', homeX: 416, homeY: 240, rowIdx: 2, squad: 3 },
-      { type: 'BOTNET', homeX: 190, homeY: 268, rowIdx: 3, squad: 4 },
-      { type: 'BOTNET', homeX: 290, homeY: 268, rowIdx: 3, squad: 5 },
-      { type: 'INTERCEPTOR', homeX: 122, homeY: 268, rowIdx: 3, squad: 4 },
-      { type: 'INTERCEPTOR', homeX: 358, homeY: 268, rowIdx: 3, squad: 5 },
-      { type: 'INTERCEPTOR', homeX: 156, homeY: 312, rowIdx: 3, squad: 4 },
-      { type: 'INTERCEPTOR', homeX: 212, homeY: 312, rowIdx: 3, squad: 4 },
-      { type: 'INTERCEPTOR', homeX: 268, homeY: 312, rowIdx: 3, squad: 5 },
-      { type: 'INTERCEPTOR', homeX: 324, homeY: 312, rowIdx: 3, squad: 5 },
-      { type: 'DRONE', homeX: 86, homeY: 312, rowIdx: 3, squad: 4 },
-      { type: 'DRONE', homeX: 394, homeY: 312, rowIdx: 3, squad: 5 }
-    );
+    if (style === 'SWARM_LOCKDOWN') {
+      // SWARM LOCKDOWN [BIT BUG FORM • SEC 10+ / HARD • Ghost secondary] — 22 units, Cost 40/50, cost-based swaps ENABLED!
+      // Symmetrical Botnet containment cage incubating 3 Bit Bugs guarded by twin Ghost Processes, Sentries & Pulsars.
+      [60, 120, 180, 300, 360, 420].forEach((x) => {
+        slots.push({ type: 'BOTNET', homeX: x, homeY: 80, rowIdx: 0, squad: x < 240 ? 0 : 1 });
+      });
+      slots.push(
+        { type: 'BIT_BUG', homeX: 240, homeY: 80, rowIdx: 0, squad: 0 },
+        { type: 'GHOST_PROCESS', homeX: 60, homeY: 140, rowIdx: 1, squad: 2 },
+        { type: 'BIT_BUG', homeX: 160, homeY: 140, rowIdx: 1, squad: 2 },
+        { type: 'BIT_BUG', homeX: 320, homeY: 140, rowIdx: 1, squad: 3 },
+        { type: 'GHOST_PROCESS', homeX: 420, homeY: 140, rowIdx: 1, squad: 3 },
+        { type: 'SENTRY', homeX: 180, homeY: 200, rowIdx: 2, squad: 2 },
+        { type: 'SENTRY', homeX: 300, homeY: 200, rowIdx: 2, squad: 3 },
+        { type: 'PULSAR', homeX: 60, homeY: 220, rowIdx: 2, squad: 2 },
+        { type: 'PULSAR', homeX: 420, homeY: 220, rowIdx: 2, squad: 3 }
+      );
+      [60, 120, 180, 240, 300, 360, 420].forEach((x) => {
+        slots.push({ type: 'BOTNET', homeX: x, homeY: 280, rowIdx: 3, squad: x <= 240 ? 4 : 5 });
+      });
+    } else {
+      // CIPHER MATRIX [BIT BUG FORM • SEC 04+ / HARD] — 24 units, Cost 37/50, cost-based swaps ENABLED!
+      // Dedicated Bit Bug showcase: 3-point Bit Bug incubation triangle above an open Centoid corridor,
+      // framed by twin Polymorph corners, V1 Enforcers, Botnet posts & lower Interceptor chevron.
+      centoidSpawns.push({
+        type: 'CENTOID',
+        startX: opts.instant ? 306 : 34,
+        startY: 204,
+        dirX: 1,
+        delay: 0.55
+      });
+      slots.push(
+        { type: 'BIT_BUG', homeX: 240, homeY: 84, rowIdx: 0, squad: 0 },
+        { type: 'BIT_BUG', homeX: 136, homeY: 148, rowIdx: 1, squad: 2 },
+        { type: 'BIT_BUG', homeX: 344, homeY: 148, rowIdx: 1, squad: 3 },
+        { type: 'POLYMORPH', homeX: 72, homeY: 112, rowIdx: 0, squad: 0 },
+        { type: 'POLYMORPH', homeX: 408, homeY: 112, rowIdx: 0, squad: 1 },
+        { type: 'V1_ENFORCER', homeX: 164, homeY: 84, rowIdx: 0, squad: 0 },
+        { type: 'V1_ENFORCER', homeX: 316, homeY: 84, rowIdx: 0, squad: 1 },
+        { type: 'DRONE', homeX: 196, homeY: 144, rowIdx: 1, squad: 2 },
+        { type: 'DRONE', homeX: 284, homeY: 144, rowIdx: 1, squad: 3 },
+        { type: 'BOTNET', homeX: 64, homeY: 176, rowIdx: 2, squad: 2 },
+        { type: 'BOTNET', homeX: 416, homeY: 176, rowIdx: 2, squad: 3 },
+        { type: 'BOTNET', homeX: 64, homeY: 240, rowIdx: 2, squad: 2 },
+        { type: 'BOTNET', homeX: 416, homeY: 240, rowIdx: 2, squad: 3 },
+        { type: 'BOTNET', homeX: 190, homeY: 268, rowIdx: 3, squad: 4 },
+        { type: 'BOTNET', homeX: 290, homeY: 268, rowIdx: 3, squad: 5 },
+        { type: 'INTERCEPTOR', homeX: 122, homeY: 268, rowIdx: 3, squad: 4 },
+        { type: 'INTERCEPTOR', homeX: 358, homeY: 268, rowIdx: 3, squad: 5 },
+        { type: 'INTERCEPTOR', homeX: 156, homeY: 312, rowIdx: 3, squad: 4 },
+        { type: 'INTERCEPTOR', homeX: 212, homeY: 312, rowIdx: 3, squad: 4 },
+        { type: 'INTERCEPTOR', homeX: 268, homeY: 312, rowIdx: 3, squad: 5 },
+        { type: 'INTERCEPTOR', homeX: 324, homeY: 312, rowIdx: 3, squad: 5 },
+        { type: 'DRONE', homeX: 86, homeY: 312, rowIdx: 3, squad: 4 },
+        { type: 'DRONE', homeX: 394, homeY: 312, rowIdx: 3, squad: 5 }
+      );
+    }
   } else if (GHOST_FORMATIONS.includes(style)) {
     if (style === 'GHOST_PROTOCOL') {
       // GHOST PROTOCOL [SEC 10+ / HARD] — 17 units, exact 50/50 cost, cost-based swaps ENABLED on outer ring & corners!
@@ -2066,26 +2090,6 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
         { type: 'DRONE', homeX: 208, homeY: 338, rowIdx: 3, squad: 4 },
         { type: 'DRONE', homeX: 272, homeY: 338, rowIdx: 3, squad: 5 }
       );
-    } else {
-      // SWARM LOCKDOWN [SEC 10+ / HARD] — 22 units, Cost 40, cost-based swaps ENABLED!
-      // Symmetrical Botnet containment cage incubating 3 Bit Bugs guarded by twin Ghost Processes, Sentries & Pulsars.
-      [60, 120, 180, 300, 360, 420].forEach((x) => {
-        slots.push({ type: 'BOTNET', homeX: x, homeY: 80, rowIdx: 0, squad: x < 240 ? 0 : 1 });
-      });
-      slots.push(
-        { type: 'BIT_BUG', homeX: 240, homeY: 80, rowIdx: 0, squad: 0 },
-        { type: 'GHOST_PROCESS', homeX: 60, homeY: 140, rowIdx: 1, squad: 2 },
-        { type: 'BIT_BUG', homeX: 160, homeY: 140, rowIdx: 1, squad: 2 },
-        { type: 'BIT_BUG', homeX: 320, homeY: 140, rowIdx: 1, squad: 3 },
-        { type: 'GHOST_PROCESS', homeX: 420, homeY: 140, rowIdx: 1, squad: 3 },
-        { type: 'SENTRY', homeX: 180, homeY: 200, rowIdx: 2, squad: 2 },
-        { type: 'SENTRY', homeX: 300, homeY: 200, rowIdx: 2, squad: 3 },
-        { type: 'PULSAR', homeX: 60, homeY: 220, rowIdx: 2, squad: 2 },
-        { type: 'PULSAR', homeX: 420, homeY: 220, rowIdx: 2, squad: 3 }
-      );
-      [60, 120, 180, 240, 300, 360, 420].forEach((x) => {
-        slots.push({ type: 'BOTNET', homeX: x, homeY: 280, rowIdx: 3, squad: x <= 240 ? 4 : 5 });
-      });
     }
   } else {
     // 5 Base Formations: PHALANX, CHEVRON, TWIN_FLANKS, DIAMOND, ARCH
@@ -3423,9 +3427,51 @@ export function evaluateChallengeCapsuleReward(game, isExtra = false) {
 export function finishChallengeStage(game) {
   const hits = game.challengeHits;
   const total = Math.max(1, game.challengeTotal);
-  const allPerfect = hits >= total;
+  const allPerfect = game.challengeTotal > 0 && hits >= game.challengeTotal;
+  const regPerfect = (game.challengeRegTotal || 0) > 0 && (game.challengeRegHits || 0) >= game.challengeRegTotal;
+  const extraPerfect = (game.challengeExtraRounds || 0) <= 0 || (
+    (game.challengeExtraTotal || 0) > 0 &&
+    (game.challengeExtraHits || 0) >= game.challengeExtraTotal &&
+    (game.challengeSubRound || 0) >= game.challengeExtraRounds
+  );
+  const mastersPerfect =
+    (game.challengeRegMastersKilled || 0) >= (game.challengeRegMastersSpawned || 0) &&
+    (game.challengeExtraMastersKilled || 0) >= (game.challengeExtraMastersSpawned || 0);
+  const hardPerfectAllRounds = Boolean(
+    game.hardMode &&
+    !game.sandboxChallengeTest &&
+    allPerfect &&
+    regPerfect &&
+    extraPerfect &&
+    mastersPerfect
+  );
   const bonus = allPerfect ? 10000 : hits * 100;
   if (bonus > 0) game.addScore(bonus);
+
+  let hardDualAwarded = false;
+  if (
+    hardPerfectAllRounds &&
+    game.player &&
+    !game.player.dual &&
+    (game.lives > 0 || game.sandboxMode)
+  ) {
+    game.player.dual = true;
+    syncBitRenderDualTransition(game);
+    game.clampPlayerPosition();
+    hardDualAwarded = true;
+    if (game.player.alive) {
+      game.spawnDeleteBurst(game.player.x, game.player.y, COLORS.emerald, 20, 180, 'PLAYER');
+      if (game.spawnPowerupFx) {
+        game.spawnPowerupFx(game.player.x, game.player.y, COLORS.emerald, 'SHIP_SYNC');
+      }
+    }
+    game.spawnPopup(game.player.x, game.player.y - 38, 'PERFECT CLEAR // DUAL FIGHTER!', COLORS.emerald, 2.0);
+    if (game.updateHUD) game.updateHUD();
+    if (game.updateStatusPills) game.updateStatusPills();
+    if (game.sandboxMode && game.syncSandboxUI) {
+      game.syncSandboxUI();
+    }
+  }
 
   const isExtraEval = game.challengeExtraRounds > 0;
   const reward = evaluateChallengeCapsuleReward(game, isExtraEval);
@@ -3475,6 +3521,11 @@ export function finishChallengeStage(game) {
     game.synth.playSectorStart(false);
   }
 
+  if (hardDualAwarded) {
+    game.bannerNote = 'ALL ROUNDS 100% // DUAL FIGHTER AWARDED! (+10000)';
+    game.bannerNoteColor = COLORS.emerald;
+  }
+
   if (!game.sandboxMode && !game.sandboxChallengeTest) {
     if (!Array.isArray(game.challengeClearTimes)) game.challengeClearTimes = [];
     game.challengeClearTimes.push(Math.max(0.1, Number((game.currentChallengeTime || 0).toFixed(2))));
@@ -3486,7 +3537,7 @@ export function finishChallengeStage(game) {
   game.challengeSerpentMax = 0;
   game.challengeSerpentEscaping = false;
   game.sectorPhase = 'CLEARED';
-  game.phaseTimer = 2.4;
+  game.phaseTimer = hardDualAwarded ? 2.8 : 2.4;
 }
 
 function isMasterEnforcerDiver(en) {
@@ -5658,7 +5709,9 @@ export function updateEnemies(game, dt) {
           e.homeX = clamp(e.x - (probe.x - e.x), 36, LOGICAL_W - 36);
           e.homeY = clamp(e.y - (probe.y - e.y), 56, Math.round(LOGICAL_H * 0.60) - 28);
           e.state = (e.type === 'BIT_BUG' && e.isBitBugClone) ? 'BIT_BUG_CRAWL' : 'FORMATION';
-          if (e.type === 'SENTRY') {
+          const keepShield = !!e.bouncePreserveShield;
+          e.bouncePreserveShield = false;
+          if (e.type === 'SENTRY' && !keepShield) {
             if ((e.shieldHp || 0) > 0) {
               e.shieldState = 'MATERIALIZING';
               e.shieldProg = 0;

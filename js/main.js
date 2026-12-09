@@ -333,6 +333,7 @@ export class SzarkkGame {
     this.aoeBlasts = [];
     this.electroCannonShots = [];
     this.electroAoeBlasts = [];
+    this.electroAtomicOrbs = [];
     this.lightningBolts = [];
     this.deathCrossLightnings = [];
     this.fighterClones = [];

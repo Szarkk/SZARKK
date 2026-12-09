@@ -231,7 +231,7 @@ function findEligibleMiraiTargets(game, opts = null) {
     if (!o) return false;
     if (excludeId !== null && o.id === excludeId) return false;
     if (o.type === 'POLYMORPH' || o.type === 'METAMORPH' || o.type === 'GHOST_PROCESS') return false;
-    if (o.type === 'BIT_BUG' && o.state === 'BIT_BUG_SPLITTING') return false;
+    if (o.type === 'BIT_BUG' && (!o.isBitBugClone || o.state === 'BIT_BUG_SPLITTING')) return false;
     if (o.isChallengeElite) return false;
     if (o.miraiLegionId || o.selfOwnerId || o.magnetByPolyId || o.magnetByLegionId) return false;
     if (isEnemyInfected(game, o)) return false;
@@ -241,7 +241,8 @@ function findEligibleMiraiTargets(game, opts = null) {
     if (o.x < 16 || o.x > LOGICAL_W - 16 || o.y <= 14 || o.y >= LOGICAL_H - 90) return false;
 
     const meta = UNIT_META[o.type];
-    if (!meta || meta.tier < 1 || meta.tier > maxTier) return false;
+    const effectiveTier = (o.type === 'BIT_BUG' && o.isBitBugClone) ? 1 : (meta && meta.tier);
+    if (!meta || effectiveTier < 1 || effectiveTier > maxTier) return false;
     if (o.isCentoid) {
       return isSingleHeadCentoid(game, o, allowAlphaSingleHead);
     }

@@ -3097,22 +3097,28 @@ export function drawBitRenderFx(ctx, game, time = 0, isPixel = true) {
     (game.powerup.slots.CIPHER || 0) > 0 &&
     (p.bitRenderCooldown || 0) <= 0.04
   ) {
-    const nx = Math.round(p.x / 2) * 2;
-    const ny = Math.round((p.y - 21) / 2) * 2;
+    const offsets = p.dual ? [-14, 14] : [0];
+    const nextSide = p.bitRenderNextSide === 1 ? 1 : -1;
+    const ny = Math.round(p.y - 19);
     const pulse = (Math.floor(time * 12) % 2 === 0) ? 0.96 : 0.72;
     ctx.save();
-    ctx.globalAlpha = pulse;
-    for (let d = -4; d <= 4; d += 2) {
-      if (d === 0) continue;
-      ctx.fillStyle = Math.abs(d) === 4 ? COLORS.cipherDarkPurple : COLORS.cipherDarkBlue;
-      ctx.fillRect(nx + d, ny + d + 1, 2, 2);
-      ctx.fillRect(nx + d, ny - d + 1, 2, 2);
-      ctx.fillStyle = Math.abs(d) === 4 ? COLORS.cipherRed : COLORS.cipherBrightRed;
-      ctx.fillRect(nx + d, ny + d, 2, 2);
-      ctx.fillRect(nx + d, ny - d, 2, 2);
+    for (const ox of offsets) {
+      const isNextNose = !p.dual || (ox < 0 ? nextSide === -1 : nextSide === 1);
+      ctx.globalAlpha = isNextNose ? pulse : pulse * 0.62;
+      // Match drawSaturnAurexFighter's exact integer center [nx - 1, nx + 1) for both solo & dual noses
+      const nx = Math.round(p.x + ox);
+      for (let d = -4; d <= 4; d += 2) {
+        if (d === 0) continue;
+        ctx.fillStyle = Math.abs(d) === 4 ? COLORS.cipherDarkPurple : COLORS.cipherDarkBlue;
+        ctx.fillRect(nx + d - 1, ny + d, 2, 2);
+        ctx.fillRect(nx + d - 1, ny - d, 2, 2);
+        ctx.fillStyle = Math.abs(d) === 4 ? COLORS.cipherRed : COLORS.cipherBrightRed;
+        ctx.fillRect(nx + d - 1, ny + d - 1, 2, 2);
+        ctx.fillRect(nx + d - 1, ny - d - 1, 2, 2);
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(nx - 1, ny - 1, 2, 2);
     }
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(nx - 1, ny - 1, 2, 2);
     ctx.restore();
   }
 
@@ -3125,8 +3131,8 @@ export function drawBitRenderFx(ctx, game, time = 0, isPixel = true) {
         for (let k = 0; k < tLen; k++) {
           const frac = (k + 1) / tLen;
           const pt = b.trail[k];
-          const tx = Math.round(pt.x / 2) * 2;
-          const ty = Math.round(pt.y / 2) * 2;
+          const tx = Math.round(pt.x);
+          const ty = Math.round(pt.y);
           const sz = frac > 0.6 ? 4 : 2;
           ctx.globalAlpha = frac * 0.78;
           ctx.fillStyle = k % 3 === 0
@@ -3147,33 +3153,34 @@ export function drawBitRenderFx(ctx, game, time = 0, isPixel = true) {
         ctx.globalAlpha = 1;
       }
 
-      const bx = Math.round(b.x / 2) * 2;
-      const by = Math.round(b.y / 2) * 2;
+      // Centered cleanly on [bx - 1, bx + 1) x [by - 1, by + 1) so arms align symmetrically with both noses
+      const bx = Math.round(b.x);
+      const by = Math.round(b.y);
       const flicker = Math.floor(time * 24) % 2 === 0;
       // Stepped 2px pixel-grid X-cross shuriken bolt (dark blue/purple flank + dark red/crimson + white core)
       for (let d = -8; d <= 8; d += 2) {
         const ad = Math.abs(d);
-        // Chromatic outer dark-blue & dark-purple shadow pixels
+        // Chromatic outer dark-blue & dark-purple shadow pixels (exact left/right mirror around bx)
         ctx.fillStyle = COLORS.cipherDarkBlue;
-        ctx.fillRect(bx + d - 2, by + d, 2, 2);
-        ctx.fillRect(bx + d - 2, by - d, 2, 2);
+        ctx.fillRect(bx + d - 3, by + d - 1, 2, 2);
+        ctx.fillRect(bx + d - 3, by - d - 1, 2, 2);
         ctx.fillStyle = COLORS.cipherDarkPurple;
-        ctx.fillRect(bx + d + 2, by + d, 2, 2);
-        ctx.fillRect(bx + d + 2, by - d, 2, 2);
+        ctx.fillRect(bx + d + 1, by + d - 1, 2, 2);
+        ctx.fillRect(bx + d + 1, by - d - 1, 2, 2);
         // Dark red jagged backing
         ctx.fillStyle = COLORS.cipherDarkRed;
-        ctx.fillRect(bx + d, by + d + 2, 2, 2);
-        ctx.fillRect(bx + d, by - d + 2, 2, 2);
+        ctx.fillRect(bx + d - 1, by + d + 1, 2, 2);
+        ctx.fillRect(bx + d - 1, by - d + 1, 2, 2);
         // Vivid crimson/bright-red stepped blade pixel
         ctx.fillStyle = ad >= 8 ? COLORS.cipherRed : (ad <= 2 ? (flicker ? '#ffffff' : COLORS.cipherGlint) : COLORS.cipherBrightRed);
-        ctx.fillRect(bx + d, by + d, 2, 2);
-        ctx.fillRect(bx + d, by - d, 2, 2);
+        ctx.fillRect(bx + d - 1, by + d - 1, 2, 2);
+        ctx.fillRect(bx + d - 1, by - d - 1, 2, 2);
       }
       // Razor vertical pixel tip spear + hot white center block
       ctx.fillStyle = COLORS.cipherBrightRed;
       ctx.fillRect(bx - 2, by - 12, 4, 4);
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(bx - 1, by - 10, 2, 16);
+      ctx.fillRect(bx - 1, by - 10, 2, 18);
       ctx.fillRect(bx - 2, by - 2, 4, 4);
       ctx.restore();
     }
@@ -3374,4 +3381,279 @@ export function drawBitRenderFx(ctx, game, time = 0, isPixel = true) {
     }
     ctx.restore();
   }
+}
+
+/* =========================================================================
+   18) DUAL-FIGHTER LIGHTNING CANNON — ATOMIC ELECTRO BALL & 2ND RESONANCE AOE
+       Materializes for 0.5s (0.2s after 1st AoE stops) as a glowing Bohr-atom
+       electro orb with 3 tilted electron orbits, then detonates in a +20%
+       wider orbital-lattice fission burst!
+   ========================================================================= */
+export function drawElectroAtomicOrb(ctx, orb, time = 0, isPixel = true) {
+  if (!orb || orb.phase !== 'MATERIALIZING') return;
+  const dur = Math.max(0.05, orb.matDur || 0.5);
+  const u = clamp(1 - (orb.timer || 0) / dur, 0, 1);
+  const ease = 1 - Math.pow(1 - u, 2.2);
+  const critical = u > 0.74;
+  const tick = Math.floor(time * 28 + (orb.seed || 7));
+  const jx = critical ? (((tick % 3) - 1) * 1) : 0;
+  const jy = critical ? ((((tick + 1) % 3) - 1) * 1) : 0;
+  const cx = Math.round(orb.x) + jx;
+  const cy = Math.round(orb.y) + jy;
+  const rx = 4 + ease * 12; // Small compact glowing electro-atom (~16px orbit peak)
+  const ry = Math.max(2, rx * 0.40);
+  const spin = u * 1.15 + time * 1.4;
+  const tilts = [0, Math.PI / 3, -Math.PI / 3];
+  const shellCols = ['#2be8ff', COLORS.yellow, '#7efaff'];
+
+  ctx.save();
+  // Converging micro static sparks drawn into the nucleus during materialization
+  const inDist = (1 - u) * 26 + 6;
+  ctx.globalAlpha = (0.35 + u * 0.6) * 0.88;
+  for (let k = 0; k < 4; k++) {
+    const a = k * (Math.PI * 0.5) + Math.PI * 0.25 + u * 1.9;
+    const sx = Math.round(cx + Math.cos(a) * inDist);
+    const sy = Math.round(cy + Math.sin(a) * inDist);
+    ctx.fillStyle = k % 2 === 0 ? '#2be8ff' : COLORS.yellow;
+    ctx.fillRect(sx - 1, sy - 1, 2, 2);
+  }
+
+  // 3 intersecting Bohr-atom elliptical orbital rings + racing electron beads
+  const ringAlpha = clamp(u * 1.4, 0.25, 1);
+  for (let o = 0; o < 3; o++) {
+    const tilt = tilts[o] + spin * (o % 2 === 0 ? 0.55 : -0.45);
+    const cosT = Math.cos(tilt);
+    const sinT = Math.sin(tilt);
+    const col = (critical && (tick + o) % 3 === 0) ? '#ffffff' : shellCols[o];
+    if (isPixel) {
+      const steps = 20;
+      ctx.globalAlpha = ringAlpha * 0.92;
+      for (let i = 0; i < steps; i++) {
+        // Subtle phase-in skip on the very earliest materialization frames
+        if (u < 0.28 && ((i + tick + o) % 2 === 0)) continue;
+        const a = (i / steps) * Math.PI * 2;
+        const ex = Math.cos(a) * rx;
+        const ey = Math.sin(a) * ry;
+        const px = Math.round((cx + ex * cosT - ey * sinT) / 2) * 2;
+        const py = Math.round((cy + ex * sinT + ey * cosT) / 2) * 2;
+        ctx.fillStyle = col;
+        ctx.fillRect(px, py, 2, 2);
+      }
+    } else {
+      ctx.globalAlpha = ringAlpha * 0.92;
+      ctx.strokeStyle = col;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, tilt, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Orbiting blazing electron bead + short afterimage dot
+    const eAng = time * (9.5 + o * 1.9) + o * 2.1 + u * 5.5;
+    for (let tr = 1; tr >= 0; tr--) {
+      const ta = eAng - tr * 0.42;
+      const ex = Math.cos(ta) * rx;
+      const ey = Math.sin(ta) * ry;
+      const bx = cx + ex * cosT - ey * sinT;
+      const by = cy + ex * sinT + ey * cosT;
+      ctx.globalAlpha = tr === 0 ? ringAlpha : ringAlpha * 0.55;
+      ctx.fillStyle = tr === 0 ? '#ffffff' : (o === 1 ? COLORS.yellow : '#2be8ff');
+      if (isPixel) {
+        const sz = tr === 0 ? 3 : 2;
+        ctx.fillRect(Math.round(bx - sz * 0.5), Math.round(by - sz * 0.5), sz, sz);
+      } else {
+        ctx.beginPath();
+        ctx.arc(bx, by, tr === 0 ? 2.4 : 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // Packed oscillating atomic nucleus (dark rim + proton/neutron cyan, gold & white cluster)
+  const nucR = Math.max(2, Math.round(2 + ease * 3.8 + (critical ? 1.2 : 0)));
+  ctx.globalAlpha = ringAlpha;
+  if (isPixel) {
+    drawPixelDisc(ctx, cx, cy, nucR + 1, '#061526');
+    drawPixelDisc(ctx, cx, cy, nucR, critical && tick % 2 === 0 ? '#ffffff' : '#2be8ff');
+    const pOff = u > 0.3 ? 2 : 1;
+    ctx.fillStyle = COLORS.yellow;
+    ctx.fillRect(cx - pOff, cy - pOff, 2, 2);
+    ctx.fillRect(cx + pOff - 1, cy + pOff - 1, 2, 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx - 1, cy - 1, 2, 2);
+  } else {
+    ctx.fillStyle = '#061526';
+    ctx.beginPath();
+    ctx.arc(cx, cy, nucR + 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = critical && tick % 2 === 0 ? '#ffffff' : '#2be8ff';
+    ctx.shadowColor = COLORS.yellow;
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.arc(cx, cy, nucR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = COLORS.yellow;
+    ctx.beginPath();
+    ctx.arc(cx - 1.5, cy - 1.2, 2, 0, Math.PI * 2);
+    ctx.arc(cx + 1.6, cy + 1.2, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+export function drawElectroAtomicBlast(ctx, bl, time = 0, isPixel = true) {
+  if (!bl) return;
+  const maxLife = Math.max(0.05, bl.maxLife || 0.68);
+  const u = clamp(1 - (bl.life || 0) / maxLife, 0, 1);
+  if (u >= 1) return;
+
+  const maxR = bl.maxRadius || 94;
+  const expand = 1 - Math.pow(1 - Math.min(1, u * 1.45), 2.8);
+  const curR = 14 + expand * (maxR - 14);
+  const fade = clamp(1 - Math.pow(u, 1.45), 0, 1);
+  const cx = Math.round(bl.x);
+  const cy = Math.round(bl.y);
+  const tick = Math.floor(time * 24 + (bl.seed || 13));
+  const snap2 = (v) => Math.round(v / 2) * 2;
+  const tilts = [0, Math.PI / 3, -Math.PI / 3];
+  const shellCols = ['#2be8ff', COLORS.yellow, '#b8fbff'];
+
+  ctx.save();
+
+  // 1) Crisp diamond-fission ignition flash at ground zero
+  if (u < 0.34) {
+    const cu = 1 - u / 0.34;
+    const dr = Math.round(curR * 0.48 * cu + 6);
+    if (isPixel) {
+      ctx.globalAlpha = cu * 0.42;
+      for (let dy = -dr; dy <= dr; dy += 2) {
+        const hw = Math.max(2, dr - Math.abs(dy));
+        ctx.fillStyle = dy % 4 === 0 ? '#2be8ff' : '#d4ffff';
+        ctx.fillRect(snap2(cx - hw), snap2(cy + dy), snap2(hw * 2), 2);
+      }
+      ctx.globalAlpha = cu * 0.98;
+      drawPixelStarGlint(ctx, cx, cy, Math.max(4, Math.round(14 * cu)), COLORS.yellow, '#ffffff', 2);
+    } else {
+      ctx.globalAlpha = cu * 0.85;
+      ctx.fillStyle = '#d4ffff';
+      ctx.shadowColor = '#2be8ff';
+      ctx.shadowBlur = 20;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - dr);
+      ctx.lineTo(cx + dr, cy);
+      ctx.lineTo(cx, cy + dr);
+      ctx.lineTo(cx - dr, cy);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // 2) Rotating octagonal ionized plasma containment perimeter (clearly reads the +20% wider reach!)
+  const sides = 8;
+  const octRot = Math.PI / 8 + u * 0.85;
+  const verts = [];
+  for (let s = 0; s < sides; s++) {
+    const a = octRot + (s / sides) * Math.PI * 2;
+    verts.push({ x: cx + Math.cos(a) * curR, y: cy + Math.sin(a) * curR });
+  }
+  ctx.globalAlpha = fade * 0.86;
+  for (let s = 0; s < sides; s++) {
+    const v0 = verts[s];
+    const v1 = verts[(s + 1) % sides];
+    const edgeCol = (s + tick) % 2 === 0 ? '#2be8ff' : COLORS.yellow;
+    if (isPixel) {
+      // Midpoint lightning deflection on active early frames for crackle along the octagon rim
+      if (u < 0.72) {
+        const j = (((Math.sin(s * 37.1 + tick * 9.3) * 43758.5) % 1) - 0.5) * 12 * (1 - u);
+        const ang = octRot + ((s + 0.5) / sides) * Math.PI * 2;
+        const mx = (v0.x + v1.x) * 0.5 + Math.cos(ang) * j;
+        const my = (v0.y + v1.y) * 0.5 + Math.sin(ang) * j;
+        drawPixelThickLine(ctx, v0.x, v0.y, mx, my, 2, edgeCol);
+        drawPixelThickLine(ctx, mx, my, v1.x, v1.y, 2, edgeCol);
+      } else {
+        drawPixelThickLine(ctx, v0.x, v0.y, v1.x, v1.y, 2, edgeCol);
+      }
+      // Corner voltage diamond nodes
+      const vx = snap2(v0.x);
+      const vy = snap2(v0.y);
+      ctx.fillStyle = s % 2 === 0 ? COLORS.yellow : '#2be8ff';
+      ctx.fillRect(vx - 3, vy - 1, 6, 2);
+      ctx.fillRect(vx - 1, vy - 3, 2, 6);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(vx - 1, vy - 1, 2, 2);
+    } else {
+      ctx.strokeStyle = edgeCol;
+      ctx.shadowColor = edgeCol;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 2.0 * fade + 0.8;
+      ctx.beginPath();
+      ctx.moveTo(v0.x, v0.y);
+      ctx.lineTo(v1.x, v1.y);
+      ctx.stroke();
+    }
+  }
+
+  // 3) 3 giant tilted expanding Bohr-atom orbital fracture rings + 6 escaping electron sparks
+  const orbRx = curR * 1.02;
+  const orbRy = curR * (0.40 + u * 0.14);
+  for (let o = 0; o < 3; o++) {
+    const tilt = tilts[o] + u * (o % 2 === 0 ? 1.35 : -1.15);
+    const cosT = Math.cos(tilt);
+    const sinT = Math.sin(tilt);
+    const mainCol = shellCols[o];
+    if (isPixel) {
+      const steps = 40;
+      const thick = u < 0.42 ? 3 : 2;
+      for (let i = 0; i < steps; i++) {
+        // Organic stepped fracture breakup as the atomic shells dissipate
+        if (u > 0.48 && bitHash01(i * 5.7 + o * 31 + (bl.seed || 7)) < (u - 0.48) * 1.75) continue;
+        const a = (i / steps) * Math.PI * 2;
+        const ex = Math.cos(a) * orbRx;
+        const ey = Math.sin(a) * orbRy;
+        const px = snap2(cx + ex * cosT - ey * sinT);
+        const py = snap2(cy + ex * sinT + ey * cosT);
+        ctx.globalAlpha = fade * 0.94;
+        ctx.fillStyle = (i + tick) % 7 === 0 ? '#ffffff' : mainCol;
+        ctx.fillRect(px, py, thick, thick);
+      }
+    } else {
+      ctx.globalAlpha = fade * 0.9;
+      ctx.strokeStyle = mainCol;
+      ctx.shadowColor = mainCol;
+      ctx.shadowBlur = 14;
+      ctx.lineWidth = 2.6 * fade + 0.8;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, orbRx, orbRy, tilt, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Paired opposing electrons racing along each expanding shell
+    for (const phaseOff of [0, Math.PI]) {
+      const ea = phaseOff + u * (6.8 + o * 1.4) + o * 1.1;
+      const ex = Math.cos(ea) * orbRx;
+      const ey = Math.sin(ea) * orbRy;
+      const bx = cx + ex * cosT - ey * sinT;
+      const by = cy + ex * sinT + ey * cosT;
+      ctx.globalAlpha = fade;
+      if (isPixel) {
+        ctx.fillStyle = o === 1 ? COLORS.yellow : '#2be8ff';
+        ctx.fillRect(snap2(bx) - 3, snap2(by) - 3, 6, 6);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(snap2(bx) - 1, snap2(by) - 1, 2, 2);
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(bx, by, 3.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  ctx.restore();
 }
