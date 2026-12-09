@@ -19,11 +19,13 @@ import {
 } from './powerups.js';
 import {
   BASE_FORMATION_STYLES,
+  BIT_BUG_FORMATIONS,
   BREACH_FORMATIONS,
   CENTOID_FORMATIONS,
   CENTOPHAGE_FORMATIONS,
   ENTRY_PATTERNS,
   EXTRA_ROUND_MODES,
+  GHOST_FORMATIONS,
   MALWARE_SYNDICATE_FORMATIONS,
   METAMORPH_FORMATIONS,
   MIRAI_FORMATIONS,
@@ -116,6 +118,9 @@ function getFormationTierPreset(style) {
   if (s === 'PHAGE_OVERFLOW') {
     return { fixedRoster: true, defaultSec: 8, defaultHard: false, hint: 'FIXED UNITS (SEC 08+ W4 / HARD) • ONLY CHANGES DIFFICULTY' };
   }
+  if (GHOST_FORMATIONS.includes(s)) {
+    return { fixedRoster: false, defaultSec: 10, defaultHard: false, hint: 'DEFAULT: SEC 10+ / HARD • SWAPS ENABLED IN LIVE WAVES' };
+  }
   if (METAMORPH_FORMATIONS.includes(s)) {
     return { fixedRoster: false, defaultSec: 9, defaultHard: false, hint: 'DEFAULT: SEC 09 • SETS TOP ENFORCERS & DIFFICULTY' };
   }
@@ -133,6 +138,9 @@ function getFormationTierPreset(style) {
   }
   if (CENTOID_FORMATIONS.includes(s)) {
     return { fixedRoster: false, defaultSec: 4, defaultHard: false, hint: 'DEFAULT: SEC 04 • SEC 07+ UPGRADES SUPER CENTOID' };
+  }
+  if (BIT_BUG_FORMATIONS.includes(s)) {
+    return { fixedRoster: false, defaultSec: 4, defaultHard: false, hint: 'DEFAULT: SEC 04+ / HARD • SWAPS ENABLED IN LIVE WAVES' };
   }
   if (BREACH_FORMATIONS.includes(s)) {
     return { fixedRoster: false, defaultSec: 3, defaultHard: false, hint: 'DEFAULT: SEC 03 • SETS TOP ENFORCERS & DIFFICULTY' };
@@ -1675,11 +1683,13 @@ function populateSandboxDom(game) {
     addGroup('BASE FORMATIONS (5)', BASE_FORMATION_STYLES);
     addGroup('BREACH FORMATIONS [SEC 03+] (3)', BREACH_FORMATIONS);
     addGroup('CENTOID FORMATIONS [SEC 04+] (4)', CENTOID_FORMATIONS);
+    addGroup('BIT BUG FORMATIONS [SEC 04+] (1)', BIT_BUG_FORMATIONS);
     addGroup('MIRAI LEGION FORMATIONS [SEC 05+] (3)', MIRAI_FORMATIONS);
     addGroup('SENTRY FORMATIONS [SEC 06+] (3)', SENTRY_FORMATIONS);
     addGroup('PULSAR FORMATIONS [SEC 07+] (4)', PULSAR_FORMATIONS);
     addGroup('CENTOPHAGE FORMATIONS [SEC 08+] (5)', CENTOPHAGE_FORMATIONS);
     addGroup('METAMORPH FORMATIONS [SEC 09+] (2)', METAMORPH_FORMATIONS);
+    addGroup('GHOST FORMATIONS [SEC 10+ / HARD] (5)', GHOST_FORMATIONS);
     addGroup('MALWARE SYNDICATE [HARD / W4] (5)', MALWARE_SYNDICATE_FORMATIONS);
   }
   refreshCustomFormationDropdown(game);

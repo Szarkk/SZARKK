@@ -208,7 +208,7 @@ export const SECTOR_ENTRIES = [
     badge: 'CH.02 AFTER',
     accent: 'purple',
     metaChips: [
-      { text: '4 CENTOID FORMATIONS', cls: 'emerald' },
+      { text: '4 CENTOID • 1 BIT BUG FORM', cls: 'emerald' },
       { text: '75% LASER/ARC RES (BUGS)', cls: 'warn' },
       { text: `CH.0${CHALLENGE_ELITE_START}: EXTRA ROUNDS`, cls: 'gold' }
     ],
@@ -221,7 +221,7 @@ export const SECTOR_ENTRIES = [
       { id: 'CAPSULE_CIPHER', name: 'BIT RENDER', capsuleName: 'CIPHER CAPSULE', sub: `${BIT_RENDER_DMG} DMG X • ${BIT_RENDER_MAX_SHOTS} SHOTS`, badgeCls: 'cipher' }
     ],
     notes: [
-      'Unlocks 4 dedicated Centoid Formations (Serpent Nest, Coil Wall, Gauntlet, Swarm Nexus) plus 0–3 mid-wave Centoids in non-Centoid waves.',
+      'Unlocks 4 dedicated Centoid Formations (Serpent Nest, Coil Wall, Gauntlet, Swarm Nexus), the Cipher Matrix Bit Bug Formation (cost-based swaps enabled), plus 0–3 mid-wave Centoids in non-Centoid waves.',
       `Bit Bugs (max ${BIT_BUG_MAX_INITIAL} at wave start, ${BIT_BUG_INIT_HP} HP initial) materialize directly into formation instead of flying in and never shoot — each independently waits ${BIT_BUG_FIRST_SPLIT_MIN}–${BIT_BUG_FIRST_SPLIT_MAX}s before dividing 1→${BIT_BUG_SPLIT_COUNT} into blue/purple/red ${BIT_BUG_CLONE_HP}-HP digital grid crawlers. Every split has a ${pct(BIT_BUG_DOUBLE_SPLIT_CHANCE)} chance for 2 daughters to stay fertile instead of 1, each on an unsynchronized ${BIT_BUG_SPLIT_MIN}–${BIT_BUG_SPLIT_MAX}s timer (max ${BIT_BUG_MAX_DIVISIONS} gens, ${BIT_BUG_MAX_LINEAGE_ALIVE} living cap/lineage; ${pct(BIT_BUG_DEATH_SPLIT_CHANCE)} death-split with ${BIT_BUG_DEATH_SPLIT_IFRAMES}s spawn i-frames). Both forms resist Laser & Arc Wave/Cannon by 75%!`,
       `Clearing an entire Bit Bug lineage rolls ${pct(BIT_BUG_DROP_CIPHER)} Cipher Capsule (Bit Render: ${BIT_RENDER_FIRE_INTERVAL}s charge replacing regular bolts, ${BIT_RENDER_DMG}-dmg pixelated X-slash, 1.5x bolt speed) + rare ${pct(BIT_BUG_DROP_BEACON)} early Pulse Beacon!`,
       `Clearing Sector 04 triggers CH.0${CHALLENGE_ELITE_START}: adds 2x-HP Elite Raiders (${ELITE_ENFORCER_HP * 2} HP) and ${CHALLENGE_EXTRA_ROUND_START} Extra Tactical Rounds!`
@@ -360,6 +360,7 @@ export const SECTOR_ENTRIES = [
     badge: 'FULL ROSTER',
     accent: 'ghost',
     metaChips: [
+      { text: '5 GHOST FORMATIONS', cls: 'emerald' },
       { text: 'ALL MOBS & CAPSULES LIVE', cls: 'emerald' },
       { text: 'MAX 1 FATAL.ERR ACTIVE', cls: 'warn' },
       { text: `CH EVERY ${CHALLENGE_INTERVAL} SECTORS`, cls: 'gold' }
@@ -371,7 +372,7 @@ export const SECTOR_ENTRIES = [
       { id: 'CAPSULE_PURGE', name: 'FORCE QUIT', capsuleName: 'PURGE CAPSULE', sub: `NO TIMER • ${FORCE_QUIT_DUR}s WIPE`, badgeCls: 'ghost' }
     ],
     notes: [
-      `Completes the full SZARKK roster! Ghost Process (${GHOST_PROCESS_HP} HP) wraps off-screen from new edges (not re-entry) and fires 3x glitch fireballs (2 hits to kill: 1st hit burns gauge & marks you for ${GHOST_FIRE_AURA_DUR}s; a 2nd fireball or any Ghost/Fatal.ERR death explosion while marked kills you!). After ${GHOST_TRANSFORM_DELAY}s alive it morphs into Fatal.ERR (${GHOST_FATAL_HP} HP, max 1, no ranged shots).`,
+      `Unlocks 5 Ghost Formations (Swarm Lockdown, Ghost Protocol, Brood Feast, Spectral Vault & Dead Signal — Sector 10+ & Hard Mode; cost-based swaps enabled) and completes the full SZARKK roster! Ghost Process (${GHOST_PROCESS_HP} HP) wraps off-screen from new edges (not re-entry) and fires 3x glitch fireballs (2 hits to kill: 1st hit burns gauge & marks you for ${GHOST_FIRE_AURA_DUR}s; a 2nd fireball or any Ghost/Fatal.ERR death explosion while marked kills you!). After ${GHOST_TRANSFORM_DELAY}s alive it morphs into Fatal.ERR (${GHOST_FATAL_HP} HP, max 1, no ranged shots).`,
       `Fatal.ERR locks on (100%) ${GHOST_FATAL_FIRST_LOCK_MIN}–${GHOST_FATAL_FIRST_LOCK_MAX}s after morphing for ${GHOST_FATAL_LOCK_DUR}s at half speed, then enters a ${GHOST_FATAL_LOCK_COOLDOWN}s cooldown (+${GHOST_FATAL_REGEN_AMT} HP every ${GHOST_FATAL_REGEN_INTERVAL}s for ${GHOST_FATAL_REGEN_DUR}s) before retrying at ${pct(GHOST_FATAL_RELOCK_CHANCE)}. Contact wipes ALL shields (incl. Prism) or takes 2 lives if unshielded; death flame inflicts -50% pwr DMG (${GHOST_BLAST_DEBUFF_DUR}s, 1st form) or ${GHOST_FATAL_BURN_DUR}s burning gauge lockout (2nd form).`,
       `Purge Capsule (${pct(GHOST_DROP_PURGE)} drop) toggles between Enemy Zone & Player Dodge Zone with no placement timer — tap Fire to lock and wipe every enemy, shield, thread & projectile inside in random staggered order over ${FORCE_QUIT_DUR}s (you can keep firing while purging; works even while gauge is on fire!).`
     ]
@@ -393,7 +394,7 @@ export const SECTOR_ENTRIES = [
     emptyRosterBanner: `ALL SECTOR 01–${String(HARD_MODE_MAX_UNLOCK_SECTOR).padStart(2, '0')} ENEMIES, FORMATIONS & CAPSULES ARE LIVE FROM H01 WAVE 1!`,
     notes: [
       'Opens with 3 animated Light Prisms granting 3 free random unlocked capsules before H01 starts, plus 1 guaranteed capsule on your first H01 Master kill.',
-      `H01 runs full formations every wave at Sector 0${1 + HARD_MODE_SECTOR_OFFSET}+ intensity (including all 5 choreographed Malware Syndicate Full Formations: Mirai Hive, Apex Citadel, Aegis Bastion, Vanguard Trap & Firewall Blitz).`,
+      `H01 runs full formations every wave at Sector 0${1 + HARD_MODE_SECTOR_OFFSET}+ intensity (including Cipher Matrix and all 5 Ghost Formations with swaps enabled, plus all 5 choreographed Malware Syndicate Full Formations: Mirai Hive, Apex Citadel, Aegis Bastion, Vanguard Trap & Firewall Blitz).`,
       `Surviving Elite & Master Enforcers returning from dives roll ${pct(HARD_FIELD_DEBUFF_CHANCE)} for a ${HARD_FIELD_DEBUFF_DUR}s Flux Field (1.5x slow) or Null Field (${NULL_FIELD_DMG_MULT}x DMG). Challenges begin at CH.0${1 + HARD_MODE_CHALLENGE_OFFSET}+!`
     ]
   }
