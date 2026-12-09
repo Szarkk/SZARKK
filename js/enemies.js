@@ -4,8 +4,8 @@
 
 import {
   ALPHA_CENTOID_START_SECTOR,
-  BIT_BUG_FIRST_SPLIT_DELAY,
   BIT_BUG_INIT_HP,
+  BIT_BUG_MAT_START_U,
   BIT_BUG_MAX_INITIAL,
   BIT_BUG_RESIST_MULT,
   BIT_BUG_START_SECTOR,
@@ -142,7 +142,9 @@ import {
 } from './mirai.js';
 import {
   isPowerupDmgDebuffActive,
+  rollBitBugFirstSplitDelay,
   spawnGhostDeathFlame,
+  tryBitBugDeathSplit,
   updateBitBug,
   updateGhostProcess
 } from './ghost_bitbug.js';
@@ -2869,12 +2871,15 @@ export function spawnEnemyFromItem(game, item) {
                       item.type === 'INTERCEPTOR' ? 160 : 100
                     ))))))))))));
 
-  const startX = item.instant
+  // Bit Bugs NEVER fly into formation — they materialize directly from thin air at their
+  // formation slot using the exact same delay & pathDur timing as a flying entry!
+  const bitBugMatEntry = isBitBug && !item.instant && !item.challenge;
+  const startX = (item.instant || bitBugMatEntry)
     ? item.homeX
     : ((isChallengeElite || isChallengeExtra || isChallengeGuard)
       ? item.startX
       : (item.entryPoints && item.entryPoints.length > 0 ? item.entryPoints[0].x : item.path[0].x));
-  const startY = item.instant
+  const startY = (item.instant || bitBugMatEntry)
     ? item.homeY
     : (isChallengeElite
       ? item.raidLaneY
@@ -3013,14 +3018,19 @@ export function spawnEnemyFromItem(game, item) {
     sentryBurstTimer: 0,
     sentryMuzzleFlash: 0,
     sentrySwayClock: isSentry ? (game.formationClock || 0) : 0,
-    // Sector 04 Elite: Bit Bug cell-division lineage state
+    // Sector 04 Elite: Bit Bug cell-division lineage & thin-air materialization state
     isBitBugClone: false,
     bitBugRootId: isBitBug ? (game.bitBugRootSeq = (game.bitBugRootSeq || 1) + 1) : null,
     bitBugDivCount: 0,
     bitBugCanSplit: isBitBug,
-    bitBugSplitTimer: isBitBug ? BIT_BUG_FIRST_SPLIT_DELAY : 0,
+    bitBugSplitTimer: isBitBug ? rollBitBugFirstSplitDelay() : 0,
     bitBugSplitAnim: 0,
     bitBugSplitDur: 0.52,
+    bitBugMaterializing: bitBugMatEntry,
+    bitBugMatProg: bitBugMatEntry ? 0 : 1,
+    bitBugMatSoundPlayed: false,
+    bitBugHidden: bitBugMatEntry,
+    bitBugSpawnGrace: 0,
     legClock: Math.random() * 10,
     // Sector 10 Elite: Ghost Process / 2nd Form Fatal.ERR state
     ghostPhase: isGhost ? 1 : 0,
@@ -3028,6 +3038,11 @@ export function spawnEnemyFromItem(game, item) {
     ghostTransforming: 0,
     ghostFatalAge: 0,
     ghostChasing: false,
+    ghostLockState: null,
+    ghostLockTimer: 0,
+    ghostRegenTimer: 0,
+    ghostRegenTick: 0,
+    ghostRegenTicksLeft: 0,
     ghostFireTimer: isGhost ? (1.4 + Math.random() * 1.0) : 0,
     ghostOffscreen: false,
     ghostWrapTimer: 0,
@@ -4135,7 +4150,7 @@ export function damageSentryByteShield(game, e, dmg, hitX, hitY, quiet = false) 
 
 export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white, quiet = false, opts = null) {
   const e = game.enemies[idx];
-  if (!e || e.ghostOffscreen) return;
+  if (!e || e.ghostOffscreen || e.bitBugHidden || (e.bitBugSpawnGrace || 0) > 0) return;
 
   // Enforcer Tractor Capacitor Shield absorbs 1.0 hit during approach
   if (e.state === 'BEAM_APPROACH' && e.beamShield > 0.001) {
@@ -4356,6 +4371,13 @@ export function destroyEnemy(game, idx, scored = true, opts = null) {
   } else if (e.isElite) {
     game.shake = 0.18;
     game.hitStop = 0.03;
+  }
+
+  // Fertile Bit Bugs (initial 12-HP parent + the 1 fertile 2-HP clone per split, max 3 divisions)
+  // have a 50% chance to split 1 -> 4 when defeated! Spawn daughters BEFORE lineage drop roll so
+  // the drop waits until the full lineage (including death-split spawns) is cleared.
+  if (e.type === 'BIT_BUG' && scored) {
+    tryBitBugDeathSplit(game, e, opts);
   }
 
   if (scored) {
@@ -4718,6 +4740,7 @@ export function updateEnemies(game, dt) {
     if (e.resistPopupCooldown > 0) e.resistPopupCooldown = Math.max(0, e.resistPopupCooldown - dt);
     if (e.shieldFlash > 0) e.shieldFlash = Math.max(0, e.shieldFlash - dt);
     if (e.sentryMuzzleFlash > 0) e.sentryMuzzleFlash = Math.max(0, e.sentryMuzzleFlash - dt);
+    if (e.bitBugSpawnGrace > 0) e.bitBugSpawnGrace = Math.max(0, e.bitBugSpawnGrace - dt);
     const sentryShieldSlow = (e.type === 'SENTRY' && isSentryByteShieldActive(e)) ? 0.5 : 1.0;
     const spdMult = (e.speedBuffed ? 1.3 : 1.0) * sentryShieldSlow;
 
@@ -4929,7 +4952,24 @@ export function updateEnemies(game, dt) {
     if (e.state === 'ENTERING' || e.state === 'CHALLENGE') {
       e.pathT += (dt * spdMult) / e.pathDur;
       const u = clamp(e.pathT, 0, 1);
-      if (e.entryPoints && e.entryPoints.length >= 2) {
+      if (e.type === 'BIT_BUG' && e.bitBugMaterializing) {
+        // Hold directly on live swaying formation slot & materialize from thin air on flight timing!
+        const tgt = getFormationTarget(game, e);
+        e.x = tgt.x;
+        e.y = tgt.y;
+        e.angle = 0;
+        if (u < BIT_BUG_MAT_START_U) {
+          e.bitBugMatProg = 0;
+          e.bitBugHidden = true;
+        } else {
+          e.bitBugMatProg = clamp((u - BIT_BUG_MAT_START_U) / Math.max(0.05, 1 - BIT_BUG_MAT_START_U), 0, 1);
+          e.bitBugHidden = true;
+          if (!e.bitBugMatSoundPlayed) {
+            e.bitBugMatSoundPlayed = true;
+            if (game.synth && game.synth.playBitBugMaterialize) game.synth.playBitBugMaterialize();
+          }
+        }
+      } else if (e.entryPoints && e.entryPoints.length >= 2) {
         const sample = sampleEntryPath(e.entryPoints, u);
         e.x = sample.x;
         e.y = sample.y;
@@ -4945,7 +4985,7 @@ export function updateEnemies(game, dt) {
           }
           e.angle = ang;
         }
-      } else {
+      } else if (e.path) {
         const pos = evalCubic(e.path, u);
         e.x = pos.x;
         e.y = pos.y;
@@ -4968,8 +5008,20 @@ export function updateEnemies(game, dt) {
           e.blitzCooldown = BOTNET_POST_ENTRY_MIN_DELAY +
             Math.random() * (BOTNET_POST_ENTRY_MAX_DELAY - BOTNET_POST_ENTRY_MIN_DELAY);
         }
-        if (e.type === 'BIT_BUG' && e.isBitBugClone) {
-          e.state = 'BIT_BUG_CRAWL';
+        if (e.type === 'BIT_BUG') {
+          if (e.bitBugMaterializing) {
+            e.bitBugMaterializing = false;
+            e.bitBugMatProg = 1;
+            e.bitBugHidden = false;
+            e.hitFlash = 0.08;
+            game.spawnDeleteBurst(e.x, e.y, COLORS.cipherBrightRed, 6, 68);
+            game.spawnDeleteBurst(e.x, e.y, COLORS.cipherDarkPurple, 4, 52);
+          }
+          if (e.isBitBugClone) {
+            e.state = 'BIT_BUG_CRAWL';
+          } else {
+            e.bitBugSplitTimer = rollBitBugFirstSplitDelay();
+          }
         }
         if (e.type === 'GHOST_PROCESS') {
           e.state = 'GHOST_ROAM';
@@ -5000,7 +5052,7 @@ export function updateEnemies(game, dt) {
           o.isCentoid || o.type === 'CENTOID' || o.type === 'ALPHA_CENTOID' || o.type === 'CENTOPHAGE'
         );
         const isEligiblePrey = (o) => {
-          if (!o || o === e || isCentoidFamily(o)) return false;
+          if (!o || o === e || o.ghostOffscreen || o.bitBugHidden || isCentoidFamily(o)) return false;
           if (o.type === 'POLYMORPH' && o.miraiLegionId) return false;
           if (o.type === 'METAMORPH' || o.type === 'GHOST_PROCESS') return false;
           return o.y >= 16 && o.y <= LOGICAL_H - 36;
@@ -5554,8 +5606,8 @@ export function updateEnemies(game, dt) {
 
     updateCapturedFighterTether(game, e, dt);
 
-    // Direct collision with detached Fighter Clones (3 HP each, respects i-frames; infected/offscreen enemies don't harm clones!)
-    if (!infected && !e.ghostOffscreen && game.fighterClones && game.fighterClones.length > 0) {
+    // Direct collision with detached Fighter Clones (3 HP each, respects i-frames; infected/offscreen/hidden/i-frame enemies don't harm clones!)
+    if (!infected && !e.ghostOffscreen && !e.bitBugHidden && !(e.bitBugSpawnGrace > 0) && game.fighterClones && game.fighterClones.length > 0) {
       for (let ci = game.fighterClones.length - 1; ci >= 0; ci--) {
         const cl = game.fighterClones[ci];
         if (cl.detached && cl.invulnTimer <= 0 && Math.hypot(e.x - cl.x, e.y - cl.y) < e.hitRadius + 10) {
@@ -5564,11 +5616,13 @@ export function updateEnemies(game, dt) {
       }
     }
 
-    // Direct collision with player ship (infected/offscreen enemies stop attacking the player;
+    // Direct collision with player ship (infected/offscreen/hidden/i-frame enemies stop attacking the player;
     // Fatal.ERR 2nd form wipes ALL shields at once including Prism, or takes 2 lives if unshielded!)
     if (
       !infected &&
       !e.ghostOffscreen &&
+      !e.bitBugHidden &&
+      !(e.bitBugSpawnGrace > 0) &&
       p.alive &&
       !p.capturedById &&
       !(e.repelGrace > 0) &&

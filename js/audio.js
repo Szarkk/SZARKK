@@ -445,6 +445,11 @@ export class SynthEngine {
     this.tone(760, 150, 0.16, 'square', 0.14, 0.035);
   }
 
+  playBitBugMaterialize() {
+    this.tone(240, 740, 0.16, 'square', 0.06, 0);
+    this.tone(480, 1120, 0.14, 'triangle', 0.05, 0.05);
+  }
+
   startTractorBeam() {
     if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.tractorOsc) return;
     try {

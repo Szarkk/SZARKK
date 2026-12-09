@@ -29,6 +29,7 @@ import {
   FORCEFIELD_MAX_HP,
   GHOST_BLAST_DEBUFF_DUR,
   GHOST_FATAL_BURN_DUR,
+  GHOST_FIRE_AURA_DUR,
   LOGICAL_H,
   LOGICAL_W,
   NULL_FIELD_DMG_MULT,
@@ -57,7 +58,7 @@ import {
 } from './powerups.js';
 import { fireCannonShot, fireChainLightning, fireElectroBallCannon, fireHomingMissiles, fireSinglePlasmaRing, spawnArcWaveFromPlayer, triggerDeathCrossLightning } from './projectiles.js';
 import { fireZeroDayBolt } from './mirai.js';
-import { beginForceQuitPurge, fireBitRenderShot, isGaugeBurnActive } from './ghost_bitbug.js';
+import { beginForceQuitPurge, fireBitRenderShot, isGaugeBurnActive, triggerGaugeBurn } from './ghost_bitbug.js';
 
 export function createPlayerState() {
   return {
@@ -110,6 +111,8 @@ export function createPlayerState() {
     pwrDmgDebuffMax: GHOST_BLAST_DEBUFF_DUR,
     gaugeBurnTimer: 0,
     gaugeBurnMax: GHOST_FATAL_BURN_DUR,
+    ghostFireAuraTimer: 0,
+    ghostFireAuraMax: GHOST_FIRE_AURA_DUR,
     fireJamTimer: 0,
     fireJamMax: PULSAR_JAM_DUR,
     sparkSlowTimer: 0,
@@ -453,6 +456,62 @@ export function handleFatalErrPlayerContact(game, enemy) {
   damagePlayer(game, enemy ? enemy.x : p.x, enemy ? enemy.y : p.y, { fatalDoubleLife: true });
 }
 
+/**
+ * Ghost Process 1st-Form oversized Fireball hit handler (2 hits to kill!):
+ * - Active Beacon / Prism shields absorb normally first (Forcefield / Plasma / Lightning checked in projectiles.js).
+ * - 1st unshielded hit: does NOT kill the player — burns the Power-Up Gauge (8s) and marks the player
+ *   with a subtle Obsidian Aurora burning aura for 10.0s.
+ * - 2nd hit (while Ghost Fire aura is active): IGNITES and kills the player!
+ */
+export function handleGhostFireballPlayerHit(game, hitX = null, hitY = null) {
+  const p = game.player;
+  if (!p || !p.alive || p.capturedById || p.invulnTimer > 0) return;
+  if (isPlasmaShieldActive(game) || isLightningShieldActive(game)) return;
+  const hx = hitX !== null ? hitX : p.x;
+  const hy = hitY !== null ? hitY : p.y;
+
+  if (absorbForcefieldHit(game, hx, hy)) return;
+  if (absorbBeaconShieldHit(game, p.x, p.y)) return;
+  if (p.dual) {
+    const hitWing = hitX !== null
+      ? (hitX >= p.x)
+      : ((p.prismShieldWing || 0) > 0 || (p.prismShieldMain || 0) <= 0);
+    if (hitWing && absorbPrismShieldHit(game, 'WING', p.x + 14, p.y)) return;
+    if (!hitWing && absorbPrismShieldHit(game, 'MAIN', p.x - 14, p.y)) return;
+  } else if (absorbPrismShieldHit(game, 'MAIN', p.x, p.y)) {
+    return;
+  }
+
+  // Already marked with 10s Ghost Fire Aura -> lethal 2nd hit!
+  if ((p.ghostFireAuraTimer || 0) > 0) {
+    p.ghostFireAuraTimer = 0;
+    if (game.spawnGlitchBlast) {
+      game.spawnGlitchBlast(p.x, p.y, 44, 'FORCE_QUIT');
+    }
+    game.spawnDeleteBurst(p.x, p.y, COLORS.ghostViolet, 16, 175, 'PLAYER');
+    game.spawnDeleteBurst(p.x, p.y, COLORS.ghostCyan, 12, 155, 'PLAYER');
+    game.spawnPopup(p.x, Math.max(48, p.y - 34), 'GHOST FIRE // IGNITED!', COLORS.ghostViolet, 1.5);
+    damagePlayer(game, hx, hy);
+    return;
+  }
+
+  // 1st hit: burn gauge (8s) + apply subtle burning Ghost Fire aura (10s) — survives!
+  p.ghostFireAuraTimer = GHOST_FIRE_AURA_DUR;
+  p.ghostFireAuraMax = GHOST_FIRE_AURA_DUR;
+  p.invulnTimer = 0.55;
+  game.shake = Math.max(game.shake, 0.2);
+  triggerGaugeBurn(game, { silentPopup: true });
+  game.spawnPopup(
+    p.x,
+    Math.max(48, p.y - 34),
+    `GHOST FIRE (${GHOST_FIRE_AURA_DUR.toFixed(0)}s) • GAUGE BURNED!`,
+    COLORS.ghostViolet,
+    1.4
+  );
+  if (game.updateStatusPills) game.updateStatusPills();
+  if (game.sandboxMode && game.syncSandboxUI) game.syncSandboxUI();
+}
+
 export function damagePlayer(game, hitX = null, hitY = null, opts = null) {
   const p = game.player;
   const fatalDoubleLife = !!(opts && opts.fatalDoubleLife);
@@ -560,6 +619,7 @@ export function damagePlayer(game, hitX = null, hitY = null, opts = null) {
   p.dmgDebuffTimer = 0;
   p.pwrDmgDebuffTimer = 0;
   p.gaugeBurnTimer = 0;
+  p.ghostFireAuraTimer = 0;
   p.fireJamTimer = 0;
   p.sparkSlowTimer = 0;
   p.lightningBurstLeft = 0;
@@ -712,6 +772,9 @@ export function updatePlayer(game, dt) {
       game.syncSandboxUI();
     }
   }
+  if ((p.ghostFireAuraTimer || 0) > 0) {
+    p.ghostFireAuraTimer = Math.max(0, p.ghostFireAuraTimer - dt);
+  }
   if (p.fireJamTimer > 0) p.fireJamTimer = Math.max(0, p.fireJamTimer - dt);
   if (p.sparkSlowTimer > 0) p.sparkSlowTimer = Math.max(0, p.sparkSlowTimer - dt);
   if (p.fireCooldown > 0) p.fireCooldown = Math.max(0, p.fireCooldown - dt);
@@ -862,7 +925,8 @@ export function updatePlayer(game, dt) {
   const gaugeBurn = isGaugeBurnActive(game);
 
   // Force Quit (Purge Capsule) State Machine — ALWAYS usable even while Power-Up Gauge is on fire!
-  // Alternates 1.0s between Enemy Zone & Player Dodge Zone; tap Fire to lock & execute (blocks shooting while purging!).
+  // Placement mode alternates between Enemy Zone & Player Dodge Zone with no timer; tap Fire to lock
+  // and execute a 4.0s staggered purge (player CAN fire freely while purging!).
   const fq = game.forceQuitState;
   let forceQuitBlocksFire = false;
   if (fq && fq.phase === 'SELECTING' && !fireJammed) {
@@ -878,13 +942,6 @@ export function updatePlayer(game, dt) {
       beginForceQuitPurge(game);
       forceQuitBlocksFire = true;
     }
-  } else if (fq && fq.phase === 'PURGING') {
-    forceQuitBlocksFire = true;
-    game.tapFireBuffer = 0;
-    game.freshFirePress = false;
-    game.redLaserPulseTimer = 0;
-    game.redLaserActive = false;
-    game.activeLaserBeams = [];
   }
 
   const zd = game.zeroDayState;

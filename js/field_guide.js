@@ -15,12 +15,18 @@ import {
   BEACON_SHIELD_POST_DUR,
   BEACON_SHIELD_PULSE_STRIDE,
   BIT_BUG_CLONE_HP,
-  BIT_BUG_FIRST_SPLIT_DELAY,
+  BIT_BUG_DEATH_SPLIT_CHANCE,
+  BIT_BUG_DEATH_SPLIT_IFRAMES,
+  BIT_BUG_DOUBLE_SPLIT_CHANCE,
+  BIT_BUG_FIRST_SPLIT_MAX,
+  BIT_BUG_FIRST_SPLIT_MIN,
   BIT_BUG_INIT_HP,
   BIT_BUG_MAX_DIVISIONS,
   BIT_BUG_MAX_INITIAL,
+  BIT_BUG_MAX_LINEAGE_ALIVE,
   BIT_BUG_SPLIT_COUNT,
-  BIT_BUG_SPLIT_INTERVAL,
+  BIT_BUG_SPLIT_MAX,
+  BIT_BUG_SPLIT_MIN,
   BIT_BUG_START_SECTOR,
   BIT_RENDER_DMG,
   BIT_RENDER_FIRE_INTERVAL,
@@ -43,8 +49,16 @@ import {
   FORCE_QUIT_TOGGLE_INTERVAL,
   GHOST_BLAST_DEBUFF_DUR,
   GHOST_FATAL_BURN_DUR,
-  GHOST_FATAL_CHASE_DELAY,
+  GHOST_FATAL_FIRST_LOCK_MAX,
+  GHOST_FATAL_FIRST_LOCK_MIN,
   GHOST_FATAL_HP,
+  GHOST_FATAL_LOCK_COOLDOWN,
+  GHOST_FATAL_LOCK_DUR,
+  GHOST_FATAL_REGEN_AMT,
+  GHOST_FATAL_REGEN_DUR,
+  GHOST_FATAL_REGEN_INTERVAL,
+  GHOST_FATAL_RELOCK_CHANCE,
+  GHOST_FIRE_AURA_DUR,
   GHOST_PROCESS_HP,
   GHOST_PROCESS_START_SECTOR,
   GHOST_TRANSFORM_DELAY,
@@ -203,19 +217,20 @@ export const FIELD_GUIDE_ENTRIES = [
     tag: `${sec(BIT_BUG_START_SECTOR)}+ • ${BIT_BUG_INIT_HP}→${BIT_BUG_CLONE_HP} HP • ${BIT_RENDER_DMG} DMG`,
     accent: 'red',
     lines: [
-      `Up to ${BIT_BUG_MAX_INITIAL} initial Bit Bugs (${BIT_BUG_INIT_HP} HP) can spawn at round start. They never shoot: ${BIT_BUG_FIRST_SPLIT_DELAY}s after entering formation they perform 1→${BIT_BUG_SPLIT_COUNT} mitosis into blue/purple/red ${BIT_BUG_CLONE_HP}-HP TRON-style grid crawlers every ${BIT_BUG_SPLIT_INTERVAL}s (only 1 daughter stays fertile with a pulsing red nucleus; max ${BIT_BUG_MAX_DIVISIONS} splits). Drops roll once per lineage when the last bug in that lineage dies (10% Cipher, 1% rare early Pulse Beacon).`,
-      `Cipher Capsule equips Bit Render (${BIT_RENDER_MAX_SHOTS} conserved shots, ${BIT_RENDER_FIRE_INTERVAL}s charge replacing regular white Aurex bolts, ${BIT_RENDER_SPEED_MULT}x bolt speed). On impact it carves a pixelated organic cross "X" slash (0.9x–1.3x Lightning Cannon AoE diameter) for ${BIT_RENDER_DMG} damage.`
+      `Up to ${BIT_BUG_MAX_INITIAL} initial Bit Bugs (${BIT_BUG_INIT_HP} HP) can spawn at round start, materializing straight into formation from thin air (same timing as flying waves). They never shoot: each independently waits ${BIT_BUG_FIRST_SPLIT_MIN}–${BIT_BUG_FIRST_SPLIT_MAX}s in formation before 1→${BIT_BUG_SPLIT_COUNT} mitosis into blue/purple/red ${BIT_BUG_CLONE_HP}-HP digital grid crawlers. Every division rolls a ${pct(BIT_BUG_DOUBLE_SPLIT_CHANCE)} chance for 2 daughters to stay fertile instead of 1 (pulsing red nucleus), each running an independent unsynchronized ${BIT_BUG_SPLIT_MIN}–${BIT_BUG_SPLIT_MAX}s split timer (max ${BIT_BUG_MAX_DIVISIONS} generations, ${BIT_BUG_MAX_LINEAGE_ALIVE} living cap/lineage; defeating a fertile bug rolls a ${pct(BIT_BUG_DEATH_SPLIT_CHANCE)} death-split chance with ${BIT_BUG_DEATH_SPLIT_IFRAMES}s spawn i-frames). Drops roll once per lineage when the last bug in that lineage dies (10% Cipher, 1% rare early Pulse Beacon).`,
+      `Cipher Capsule equips Bit Render (${BIT_RENDER_MAX_SHOTS} conserved shots, ${BIT_RENDER_FIRE_INTERVAL}s cooldown replacing regular white Aurex bolts, ${BIT_RENDER_SPEED_MULT}x bolt speed). On impact it carves a pixelated organic cross "X" slash (0.9x–1.3x Lightning Cannon AoE diameter) for ${BIT_RENDER_DMG} damage.`
     ]
   },
   {
     section: 'rules',
     name: 'GHOST PROCESS & FORCE QUIT',
-    tag: `${sec(GHOST_PROCESS_START_SECTOR)}+ • ${GHOST_PROCESS_HP}/${GHOST_FATAL_HP} HP • BURN LOCK`,
+    tag: `${sec(GHOST_PROCESS_START_SECTOR)}+ • ${GHOST_PROCESS_HP}/${GHOST_FATAL_HP} HP • 2-HIT MARK`,
     accent: 'purple',
     lines: [
-      `Ghost Process (${GHOST_PROCESS_HP} HP) drifts off-screen and wraps from new edges without counting as re-entry, firing 3x-sized glitch fireballs. After ${GHOST_TRANSFORM_DELAY}s alive it morphs into Fatal.ERR (${GHOST_FATAL_HP} HP, strictly max 1 on field, no ranged shots, hunts closer after ${GHOST_FATAL_CHASE_DELAY}s). Touching Fatal.ERR wipes ALL shields at once (including Prism Shields) or takes 2 lives if unshielded!`,
-      `Death flames: Ghost Process drops a Lightning-sized glitch blast (-50% power-up DMG for ${GHOST_BLAST_DEBUFF_DUR}s; standard Aurex shots unaffected). Fatal.ERR's +20% larger flame sets your Power-Up Gauge on fire for ${GHOST_FATAL_BURN_DUR}s, locking all power-ups & buttons EXCEPT Force Quit / Purge Capsule.`,
-      `Purge Capsule arms Force Quit: alternates every ${FORCE_QUIT_TOGGLE_INTERVAL}s between highlighting the Enemy Zone & Player Dodge Zone. Tap Fire to lock and destroy every enemy, shield, thread & projectile inside in random staggered order over ${FORCE_QUIT_DUR}s (cannot fire while purging).`
+      `Ghost Process (${GHOST_PROCESS_HP} HP) drifts off-screen and wraps from new edges without counting as re-entry, firing 3x-sized glitch fireballs (2 hits to kill: 1st unshielded hit burns your gauge & marks you with a subtle burning aura for ${GHOST_FIRE_AURA_DUR}s; a 2nd fireball or ANY Ghost/Fatal.ERR death AoE while marked kills you!). After ${GHOST_TRANSFORM_DELAY}s alive it morphs into Fatal.ERR (${GHOST_FATAL_HP} HP, strictly max 1 on field, no ranged shots).`,
+      `Fatal.ERR locks on (100%) ${GHOST_FATAL_FIRST_LOCK_MIN}–${GHOST_FATAL_FIRST_LOCK_MAX}s after morphing for ${GHOST_FATAL_LOCK_DUR}s at half speed, then enters a ${GHOST_FATAL_LOCK_COOLDOWN}s cooldown (+${GHOST_FATAL_REGEN_AMT} HP every ${GHOST_FATAL_REGEN_INTERVAL}s for ${GHOST_FATAL_REGEN_DUR}s) before retrying lock-on at ${pct(GHOST_FATAL_RELOCK_CHANCE)}. Touching Fatal.ERR wipes ALL shields at once (including Prism Shields) or takes 2 lives if unshielded!`,
+      `Death flames (when unmarked): Ghost Process drops a Lightning-sized glitch blast (-50% power-up DMG for ${GHOST_BLAST_DEBUFF_DUR}s); Fatal.ERR's +20% larger flame sets your Power-Up Gauge on fire for ${GHOST_FATAL_BURN_DUR}s (locking all power-ups & buttons EXCEPT Force Quit / Purge).`,
+      `Purge Capsule arms Force Quit: placement alternates between the Enemy Zone & Player Dodge Zone with no timer. Tap Fire to lock and wipe every enemy, shield, thread & projectile inside in random staggered order over ${FORCE_QUIT_DUR}s — you can keep firing freely while purging!`
     ]
   },
   {

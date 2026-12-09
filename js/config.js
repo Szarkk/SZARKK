@@ -154,22 +154,31 @@ export const BEACON_ORB_SPEED = 780;            // Quick vertical sweep speed to
 
 // SECTOR 4 BIT BUG & CIPHER CAPSULE (BIT RENDER) CONSTANTS
 export const BIT_BUG_START_SECTOR = 4;          // Elite Tier: Bit Bugs debut Sector 04+ (and Hard Mode!)
-export const BIT_BUG_INIT_HP = 6;               // 6 HP initially (prevents early wave spawn-camping)
-export const BIT_BUG_CLONE_HP = 1;              // 1 HP after cell division (inverted color palette!)
+export const BIT_BUG_INIT_HP = 12;              // 12 HP initially (prevents early wave spawn-camping)
+export const BIT_BUG_CLONE_HP = 2;              // 2 HP after cell division (blue / purple / red palette!)
 export const BIT_BUG_MAX_INITIAL = 3;           // Max 3 initial Bit Bugs at wave start
-export const BIT_BUG_FIRST_SPLIT_DELAY = 1.0;   // Splits immediately 1.0s after arriving in formation
-export const BIT_BUG_SPLIT_INTERVAL = 4.0;      // Subsequent cell divisions every 4.0s
+export const BIT_BUG_FIRST_SPLIT_MIN = 3.0;     // Does not split in formation until the 3.0–6.0s mark (independent per bug)
+export const BIT_BUG_FIRST_SPLIT_MAX = 6.0;     // Upper bound of initial formation split delay (3–6s)
+export const BIT_BUG_FIRST_SPLIT_DELAY = 3.0;   // Base alias (min formation split delay)
+export const BIT_BUG_SPLIT_MIN = 1.0;           // Unsynchronized clone division timer min (1.0–6.0s)
+export const BIT_BUG_SPLIT_MAX = 6.0;           // Unsynchronized clone division timer max (1.0–6.0s)
+export const BIT_BUG_SPLIT_INTERVAL = 4.0;      // Legacy alias
 export const BIT_BUG_SPLIT_ANIM_DUR = 0.52;     // Smooth mitosis stretch-and-bud animation before spawning 4
-export const BIT_BUG_SPLIT_COUNT = 4;           // Multiplies into 4 daughter bugs (only 1 stays fertile!)
-export const BIT_BUG_MAX_DIVISIONS = 3;         // Max 3 divisions per lineage (1 -> 4 -> 7 -> 10 total)
-export const BIT_BUG_GRID_SPEED = 48;           // Slow TRON-1982 Grid Bug crawler glide speed
+export const BIT_BUG_SPLIT_COUNT = 4;           // Multiplies into 4 daughter bugs
+export const BIT_BUG_DOUBLE_SPLIT_CHANCE = 0.50;// 50% chance per division for 2 daughters to stay fertile instead of 1
+export const BIT_BUG_MAX_DIVISIONS = 5;         // Max 5 split generations per lineage (1 initial + 4 clone splits)
+export const BIT_BUG_MAX_LINEAGE_ALIVE = 36;    // Safe per-lineage living cap so 50% double-branching stays silky smooth
+export const BIT_BUG_DEATH_SPLIT_CHANCE = 0.50; // 50% chance for a fertile Bit Bug to split 1->4 when defeated
+export const BIT_BUG_DEATH_SPLIT_IFRAMES = 1.5; // 1.5s invincibility frames on death-split offspring so they aren't spawn-killed
+export const BIT_BUG_MAT_START_U = 0.45;        // Normalized entry pathT when thin-air materialization begins
+export const BIT_BUG_GRID_SPEED = 48;           // Slow digital Grid Bug crawler glide speed
 export const BIT_BUG_RESIST_MULT = 0.25;        // 75% resistant to Continuous Laser & Arc Wave (incl. Arc Cannon)
 export const BIT_BUG_DROP_CIPHER = 0.10;        // 10% Cipher Capsule (rolls once per lineage when cleared!)
 export const BIT_BUG_DROP_BEACON = 0.01;        // 1% Pulse Beacon (rare early drop, rolls once per lineage!)
 export const CIPHER_POWERUP_START_SECTOR = 4;   // Cipher Capsule (Bit Render) unlocks Sector 04+
-export const BIT_RENDER_MAX_SHOTS = 10;         // 10 conserved X-cross shots per gauge
-export const BIT_RENDER_SHOT_COST = 100 / 10;   // 10 energy per shot
-export const BIT_RENDER_FIRE_INTERVAL = 1.5;    // 1.5s charge / attack speed cadence for X-cross shot
+export const BIT_RENDER_MAX_SHOTS = 20;         // 20 conserved X-cross shots per gauge
+export const BIT_RENDER_SHOT_COST = 100 / 20;   // 5 energy per shot
+export const BIT_RENDER_FIRE_INTERVAL = 1.0;    // 1.0s cooldown cadence for X-cross shot
 export const BIT_RENDER_DMG = 8.0;              // 8.0 damage per hit & X-slash AoE
 export const BIT_RENDER_SPEED_MULT = 1.5;       // 1.5x faster than regular Aurex shots (760 * 1.5 = 1140 px/s)
 export const BIT_RENDER_BASE_DIAMETER = 156;    // Matches Chain Lightning Cannon AoE diameter (78 * 2 = 156px)
@@ -179,15 +188,25 @@ export const BIT_RENDER_LEN_MAX = 1.30;         // ...to 30% longer (1.30x) than
 // SECTOR 10 GHOST PROCESS (FATAL.ERR) & PURGE CAPSULE (FORCE QUIT) CONSTANTS
 export const GHOST_PROCESS_START_SECTOR = 10;   // Elite Tier: Ghost Process debuts Sector 10+ (and Hard Mode!)
 export const GHOST_PROCESS_HP = 4;              // 1st Form (Ghost Process): 4 HP floating glitch skull
-export const GHOST_FATAL_HP = 24;               // 2nd Form (Fatal.ERR): 24 HP distorted horror skull
+export const GHOST_FATAL_HP = 40;               // 2nd Form (Fatal.ERR): 40 HP distorted horror skull
 export const GHOST_TRANSFORM_DELAY = 6.0;       // Transforms into Fatal.ERR if alive 6.0s (max 1 on field at a time!)
 export const GHOST_TRANSFORM_ANIM = 0.65;       // Distorted morph sequence duration into Fatal.ERR
 export const GHOST_MOVE_SPEED = 112;            // Matches Pulsar electro ball travel speed (~112 px/s)
-export const GHOST_FATAL_CHASE_DELAY = 12.0;    // After 12.0s in 2nd Form, deliberately pursues closer to player
+export const GHOST_FATAL_FIRST_LOCK_MIN = 2.0;  // 100% initial lock-on 2.0–4.0s after turning into Fatal.ERR
+export const GHOST_FATAL_FIRST_LOCK_MAX = 4.0;
+export const GHOST_FATAL_CHASE_DELAY = 2.0;     // Base alias (min initial lock-on delay)
+export const GHOST_FATAL_LOCK_DUR = 16.0;       // Lock-on pursuit lasts 16.0s
+export const GHOST_FATAL_LOCK_SPEED_MULT = 0.5; // Movement speed halved (56 px/s) while locked on
+export const GHOST_FATAL_LOCK_COOLDOWN = 6.0;   // 6.0s cooldown between lock-on attempts
+export const GHOST_FATAL_RELOCK_CHANCE = 0.50;  // 50% chance to lock on again after cooldown
+export const GHOST_FATAL_REGEN_DUR = 3.0;       // Regenerates during first 3.0s of cooldown
+export const GHOST_FATAL_REGEN_INTERVAL = 0.25; // +0.25 HP every 0.25s (12 ticks = +3.0 HP total)
+export const GHOST_FATAL_REGEN_AMT = 0.25;
 export const GHOST_FIRE_MIN_INTERVAL = 2.4;     // 1st Form fireball cadence min (2nd Form has NO ranged attacks!)
 export const GHOST_FIRE_MAX_INTERVAL = 3.4;     // 1st Form fireball cadence max
 export const GHOST_FIREBALL_SPEED = 235;        // Floating glitch fireball speed
 export const GHOST_FIREBALL_RADIUS = 13;        // 3x bigger than regular enemy bullets (~4.2px -> 13px)
+export const GHOST_FIRE_AURA_DUR = 10.0;        // 1st fireball hit burns gauge + marks player with burning aura for 10.0s
 export const GHOST_WRAP_PAUSE = 0.34;           // Brief offscreen glitch phase before reappearing from another edge
 export const GHOST_BLAST_RADIUS = 78;           // Same AoE radius as Lightning Cannon (78px)
 export const GHOST_BLAST_PWR_DMG_MULT = 0.50;   // -50% power-up damage when caught in 1st Form glitch flame
@@ -197,7 +216,7 @@ export const GHOST_FATAL_BURN_DUR = 8.0;        // 8.0s burning glitch gauge dis
 export const GHOST_DROP_PURGE = 0.10;           // 10% Purge Capsule drop chance
 export const PURGE_POWERUP_START_SECTOR = 10;   // Purge Capsule (Force Quit) unlocks Sector 10+
 export const FORCE_QUIT_TOGGLE_INTERVAL = 1.0;  // 1.0s alternation between Enemy Zone & Player Dodge Zone
-export const FORCE_QUIT_DUR = 2.6;              // Random staggered purge across 2.0-3.0s window (zero lag!)
+export const FORCE_QUIT_DUR = 4.0;              // Random staggered purge across 4.0s window (player can fire while purging!)
 
 export const MIRAI_LASER_DMG_MULT = 0.67;       // 33% damage resistance vs Continuous Laser for Mirai Legion Poly/Botnets & Solo Polymorphs
 export const MIRAI_LEGION_POLY_HP = 20;         // Mirai Legion [Offense] Polymorph has 20 HP; killing it destroys its Botnets too!
@@ -563,6 +582,7 @@ export const ARCHIVE_ENTRIES = [
   {
     id: 'CAPSULE_CYAN',
     name: 'HOMING MISSILES',
+    capsuleName: 'CYAN CAPSULE',
     badge: `POWER-UP • ${_fmtSec(CYAN_POWERUP_START_SECTOR)} W${CYAN_POWERUP_START_WAVE}+`,
     badgeClass: 'elite-cyan',
     cardClass: 'tier-pwr-cyan',
@@ -588,6 +608,7 @@ export const ARCHIVE_ENTRIES = [
   {
     id: 'CAPSULE_RED',
     name: 'CONTINUOUS LASER',
+    capsuleName: 'RED CAPSULE',
     badge: `POWER-UP • ${_fmtSec(RED_POWERUP_START_SECTOR)}+`,
     badgeClass: 'elite-red',
     cardClass: 'tier-pwr-red',
@@ -613,6 +634,7 @@ export const ARCHIVE_ENTRIES = [
   {
     id: 'CAPSULE_PURPLE',
     name: 'ARC WAVE',
+    capsuleName: 'PURPLE CAPSULE',
     badge: `POWER-UP • ${_fmtSec(PURPLE_POWERUP_START_SECTOR)}+`,
     badgeClass: 'deploy',
     cardClass: 'tier-pwr-purple',
@@ -636,6 +658,7 @@ export const ARCHIVE_ENTRIES = [
   {
     id: 'CAPSULE_YELLOW',
     name: 'CHAIN LIGHTNING',
+    capsuleName: 'YELLOW CAPSULE',
     badge: `POWER-UP • ${_fmtSec(YELLOW_POWERUP_START_SECTOR)}+`,
     badgeClass: 'commander',
     cardClass: 'tier-pwr-yellow',
@@ -660,6 +683,7 @@ export const ARCHIVE_ENTRIES = [
   {
     id: 'CAPSULE_CLONE',
     name: 'FIGHTER CLONES',
+    capsuleName: 'CLONE CAPSULE',
     badge: `POWER-UP • ${_fmtSec(CLONE_POWERUP_START_SECTOR)}+`,
     badgeClass: 'deploy',
     cardClass: 'tier-pwr-clone',
@@ -683,6 +707,7 @@ export const ARCHIVE_ENTRIES = [
   {
     id: 'CAPSULE_PLASMA',
     name: 'PLASMA RINGS',
+    capsuleName: 'PLASMA CAPSULE',
     badge: `POWER-UP • ${_fmtSec(PLASMA_POWERUP_START_SECTOR)}+`,
     badgeClass: 'centophage',
     cardClass: 'tier-pwr-plasma',
@@ -706,6 +731,7 @@ export const ARCHIVE_ENTRIES = [
   {
     id: 'CAPSULE_PAYLOAD',
     name: 'ZERO-DAY PAYLOAD',
+    capsuleName: 'PAYLOAD CAPSULE',
     badge: `POWER-UP • ${_fmtSec(PAYLOAD_POWERUP_START_SECTOR)}+`,
     badgeClass: 'payload',
     cardClass: 'tier-pwr-payload',
@@ -730,6 +756,7 @@ export const ARCHIVE_ENTRIES = [
   {
     id: 'CAPSULE_BEACON',
     name: 'PULSE BEACON',
+    capsuleName: 'PULSE BEACON CAPSULE',
     badge: `POWER-UP • ${_fmtSec(BEACON_POWERUP_START_SECTOR)}+`,
     badgeClass: 'beacon',
     cardClass: 'tier-pwr-beacon',
@@ -754,6 +781,7 @@ export const ARCHIVE_ENTRIES = [
   {
     id: 'CAPSULE_FORCEFIELD',
     name: 'FORCEFIELD',
+    capsuleName: 'FORCEFIELD CAPSULE',
     badge: `POWER-UP • ${_fmtSec(FORCEFIELD_POWERUP_START_SECTOR)}+`,
     badgeClass: 'forcefield',
     cardClass: 'tier-pwr-forcefield',
@@ -777,6 +805,7 @@ export const ARCHIVE_ENTRIES = [
   {
     id: 'CAPSULE_CIPHER',
     name: 'BIT RENDER',
+    capsuleName: 'CIPHER CAPSULE',
     badge: `POWER-UP • ${_fmtSec(CIPHER_POWERUP_START_SECTOR)}+`,
     badgeClass: 'cipher',
     cardClass: 'tier-pwr-cipher',
@@ -800,6 +829,7 @@ export const ARCHIVE_ENTRIES = [
   {
     id: 'CAPSULE_PURGE',
     name: 'FORCE QUIT',
+    capsuleName: 'PURGE CAPSULE',
     badge: `POWER-UP • ${_fmtSec(PURGE_POWERUP_START_SECTOR)}+`,
     badgeClass: 'ghost',
     cardClass: 'tier-pwr-purge',
@@ -808,17 +838,17 @@ export const ARCHIVE_ENTRIES = [
       { text: 'BURN-IMMUNE', cls: 'emerald' }
     ],
     statBoxes: [
-      { label: 'ZONE SELECT', value: `${FORCE_QUIT_TOGGLE_INTERVAL.toFixed(0)}s FLIP`, sub: 'ENEMY / DODGE', tone: 'buff' },
-      { label: 'PURGE TIME', value: `${FORCE_QUIT_DUR.toFixed(1)}s`, sub: 'STAGGERED', tone: 'ammo' },
+      { label: 'ZONE SELECT', value: 'NO TIMER', sub: 'ENEMY / DODGE', tone: 'buff' },
+      { label: 'PURGE TIME', value: `${FORCE_QUIT_DUR.toFixed(1)}s`, sub: 'FREE TO FIRE', tone: 'ammo' },
       { label: 'EFFECT', value: 'INSTA-KILL', sub: 'ALL IN ZONE', tone: 'cannon' }
     ],
     specRows: [
-      { label: 'HOW TO USE', value: `Alternates every ${FORCE_QUIT_TOGGLE_INTERVAL.toFixed(1)}s between Enemy Zone & Player Dodge Zone — tap Fire to lock` },
-      { label: 'PURGE FIELD', value: 'Cannot shoot while purging; destroys enemies, ByteShields, threads & bullets' },
+      { label: 'HOW TO USE', value: 'Alternates between Enemy Zone & Player Dodge Zone (no timer) — tap Fire to lock' },
+      { label: 'PURGE FIELD', value: `Staggered ${FORCE_QUIT_DUR.toFixed(1)}s wipe; you can keep firing normally while purging!` },
       { label: 'SPECIAL', value: 'Works even while Fatal.ERR burns & disables your Power-Up Gauge!', tone: 'strong' },
       { label: 'HOW TO GET', value: `${_fmtSec(PURGE_POWERUP_START_SECTOR)}+ • ${_fmtPct(GHOST_DROP_PURGE)} Ghost Process / Fatal.ERR • Light Prism pool` }
     ],
-    fullDesc: `Obsidian Aurora Purge Capsule (${_fmtSec(PURGE_POWERUP_START_SECTOR)}+ • ${_fmtPct(GHOST_DROP_PURGE)} Ghost Process & Fatal.ERR drop, plus floating capsules, 1UP reserves & Light Prism pool) — once activated, an Obsidian Aurora glitch zone preview alternates every ${FORCE_QUIT_TOGGLE_INTERVAL.toFixed(1)}s between the upper Enemy Zone and lower Player Dodge Zone. Tap Fire to engulf the highlighted zone in a glitch containment field for ${FORCE_QUIT_DUR.toFixed(1)}s (weapons locked during execution), terminating every enemy, Sentry ByteShield, Enforcer Wing, Flux/Null Thread, bullet & Pulsar hazard inside in random staggered order with Zero-Day-style Obsidian Aurora glitch explosions. Immune to Fatal.ERR's 8-second burning-gauge power-up lockout!`,
+    fullDesc: `Obsidian Aurora Purge Capsule (${_fmtSec(PURGE_POWERUP_START_SECTOR)}+ • ${_fmtPct(GHOST_DROP_PURGE)} Ghost Process & Fatal.ERR drop, plus floating capsules, 1UP reserves & Light Prism pool) — once activated, an Obsidian Aurora glitch zone preview alternates between the upper Enemy Zone and lower Player Dodge Zone with no placement timer. Tap Fire to engulf the highlighted zone in a glitch containment field for ${FORCE_QUIT_DUR.toFixed(1)}s (you can continue firing while purging!), terminating every enemy, Sentry ByteShield, Enforcer Wing, Flux/Null Thread, bullet & Pulsar hazard inside in random staggered order with Zero-Day-style Obsidian Aurora glitch explosions. Immune to Fatal.ERR's 8-second burning-gauge power-up lockout!`,
     desc: ''
   },
   {
@@ -925,11 +955,11 @@ export const ARCHIVE_ENTRIES = [
     cardClass: 'tier-bitbug',
     stats: [
       { text: `HP: ${BIT_BUG_INIT_HP} -> ${BIT_BUG_CLONE_HP}`, cls: '' },
-      { text: `1->${BIT_BUG_SPLIT_COUNT} SPLIT (MAX ${BIT_BUG_MAX_DIVISIONS}x)`, cls: 'warn' },
+      { text: `1->${BIT_BUG_SPLIT_COUNT} (${BIT_BUG_SPLIT_MIN.toFixed(0)}–${BIT_BUG_SPLIT_MAX.toFixed(0)}s • ${_fmtPct(BIT_BUG_DOUBLE_SPLIT_CHANCE)} x2)`, cls: 'warn' },
       { text: '75% LASER & ARC RESIST', cls: 'warn' },
       { text: `DROP: ${_fmtPct(BIT_BUG_DROP_CIPHER)}C / ${_fmtPct(BIT_BUG_DROP_BEACON)}B`, cls: 'gold' }
     ],
-    desc: `Alien TRON-style digital grid crawler (${_fmtSec(BIT_BUG_START_SECTOR)}+, max ${BIT_BUG_MAX_INITIAL} per round start). Starts at ${BIT_BUG_INIT_HP} HP in Cipher crimson/purple/blue armor to prevent spawn-camping, never shoots, and divides immediately ${BIT_BUG_FIRST_SPLIT_DELAY.toFixed(0)}s after entering formation into ${BIT_BUG_SPLIT_COUNT} blue/purple/red ${BIT_BUG_CLONE_HP}-HP bugs that glide slowly across the grid. Only 1 daughter bug per split stays fertile (marked by a pulsing red core), dividing every ${BIT_BUG_SPLIT_INTERVAL.toFixed(0)}s up to ${BIT_BUG_MAX_DIVISIONS} total divisions (max 10 per lineage). Both initial and divided Bit Bugs resist Continuous Laser & all Arc Wave / Arc Cannon damage by 75%. Clearing a full lineage rolls ${_fmtPct(BIT_BUG_DROP_CIPHER)} Cipher Capsule (Bit Render) and ${_fmtPct(BIT_BUG_DROP_BEACON)} Pulse Beacon.`
+    desc: `Alien digital grid crawler (${_fmtSec(BIT_BUG_START_SECTOR)}+, max ${BIT_BUG_MAX_INITIAL} per round start). Materializes straight into formation from thin air (matching standard wave-entry timing) at ${BIT_BUG_INIT_HP} HP in Cipher crimson/purple/blue armor and never shoots. Each initial bug independently waits ${BIT_BUG_FIRST_SPLIT_MIN.toFixed(0)}–${BIT_BUG_FIRST_SPLIT_MAX.toFixed(0)}s in formation before dividing into ${BIT_BUG_SPLIT_COUNT} blue/purple/red ${BIT_BUG_CLONE_HP}-HP bugs that glide slowly across the grid. Every division rolls a ${_fmtPct(BIT_BUG_DOUBLE_SPLIT_CHANCE)} chance for 2 daughters to stay fertile instead of 1 (marked by a pulsing red core), and each fertile bug independently divides every ${BIT_BUG_SPLIT_MIN.toFixed(0)}–${BIT_BUG_SPLIT_MAX.toFixed(0)}s (unsynchronized, up to ${BIT_BUG_MAX_DIVISIONS} generations, capped at ${BIT_BUG_MAX_LINEAGE_ALIVE} living per lineage). Defeating any fertile Bit Bug before max divisions rolls a ${_fmtPct(BIT_BUG_DEATH_SPLIT_CHANCE)} chance to immediately split 1→${BIT_BUG_SPLIT_COUNT} with ${BIT_BUG_DEATH_SPLIT_IFRAMES.toFixed(1)}s spawn invincibility frames (suppressed by Force Quit). Both initial and divided Bit Bugs resist Continuous Laser & all Arc Wave / Arc Cannon damage by 75%. Clearing a full lineage rolls ${_fmtPct(BIT_BUG_DROP_CIPHER)} Cipher Capsule (Bit Render) and ${_fmtPct(BIT_BUG_DROP_BEACON)} Pulse Beacon.`
   },
   {
     id: 'GHOST_PROCESS',
@@ -939,11 +969,11 @@ export const ARCHIVE_ENTRIES = [
     cardClass: 'tier-ghost',
     stats: [
       { text: `HP: ${GHOST_PROCESS_HP} / ${GHOST_FATAL_HP} (FATAL.ERR)`, cls: 'warn' },
-      { text: `${GHOST_TRANSFORM_DELAY.toFixed(0)}s MORPH (1 MAX)`, cls: 'gold' },
-      { text: 'OFF-SCREEN WRAP', cls: 'emerald' },
+      { text: `${GHOST_TRANSFORM_DELAY.toFixed(0)}s MORPH • ${GHOST_FATAL_LOCK_DUR.toFixed(0)}s LOCK`, cls: 'gold' },
+      { text: '2-HIT FIREBALL MARK', cls: 'emerald' },
       { text: `DROP: ${_fmtPct(GHOST_DROP_PURGE)} PURGE`, cls: '' }
     ],
-    desc: `Obsidian Aurora floating glitch skull (${_fmtSec(GHOST_PROCESS_START_SECTOR)}+, ${GHOST_PROCESS_HP} HP) drifting at electro-ball speed and wrapping off-screen to emerge from another edge (never counts as re-entry). Fires oversized 3x glitch fireballs in 1st form; defeating it bursts a ${GHOST_BLAST_RADIUS}px glitch flame cutting player power-up DMG by 50% for ${GHOST_BLAST_DEBUFF_DUR.toFixed(0)}s. If alive for ${GHOST_TRANSFORM_DELAY.toFixed(0)}s (max 1 active at a time), mutates into distorted 2nd form FATAL.ERR (${GHOST_FATAL_HP} HP, no ranged shots; deliberately closes in after ${GHOST_FATAL_CHASE_DELAY.toFixed(0)}s). Touching FATAL.ERR wipes ALL shields at once (including Prism Shields), or deducts 2 lives if unshielded! Defeating FATAL.ERR bursts a ${GHOST_FATAL_BLAST_RADIUS}px (+20%) glitch flame that sets your Power-Up Gauge on fire for ${GHOST_FATAL_BURN_DUR.toFixed(0)}s, disabling all power-ups & buttons except Force Quit / Purge Capsule. ${_fmtPct(GHOST_DROP_PURGE)} Purge Capsule drop.`
+    desc: `Obsidian Aurora floating glitch skull (${_fmtSec(GHOST_PROCESS_START_SECTOR)}+, ${GHOST_PROCESS_HP} HP) drifting at electro-ball speed and wrapping off-screen to emerge from another edge (never counts as re-entry). Fires oversized 3x glitch fireballs (2 hits to kill!): the 1st unshielded hit burns your Power-Up Gauge (${GHOST_FATAL_BURN_DUR.toFixed(0)}s) and marks you with a subtle burning aura for ${GHOST_FIRE_AURA_DUR.toFixed(0)}s — hitting a 2nd fireball or ANY Ghost/Fatal.ERR death explosion while marked kills you! Defeating 1st form bursts a ${GHOST_BLAST_RADIUS}px glitch flame cutting power-up DMG by 50% for ${GHOST_BLAST_DEBUFF_DUR.toFixed(0)}s. If alive for ${GHOST_TRANSFORM_DELAY.toFixed(0)}s (max 1 active at a time), mutates into distorted 2nd form FATAL.ERR (${GHOST_FATAL_HP} HP, no ranged shots): locks on at 100% chance ${GHOST_FATAL_FIRST_LOCK_MIN.toFixed(0)}–${GHOST_FATAL_FIRST_LOCK_MAX.toFixed(0)}s after morphing for ${GHOST_FATAL_LOCK_DUR.toFixed(0)}s at half speed, then enters a ${GHOST_FATAL_LOCK_COOLDOWN.toFixed(0)}s cooldown (regenerating ${GHOST_FATAL_REGEN_AMT} HP every ${GHOST_FATAL_REGEN_INTERVAL}s for ${GHOST_FATAL_REGEN_DUR.toFixed(0)}s) before retrying lock-on at ${_fmtPct(GHOST_FATAL_RELOCK_CHANCE)}. Touching FATAL.ERR wipes ALL shields at once (including Prism Shields), or deducts 2 lives if unshielded! Defeating FATAL.ERR bursts a ${GHOST_FATAL_BLAST_RADIUS}px (+20%) flame burning your Power-Up Gauge for ${GHOST_FATAL_BURN_DUR.toFixed(0)}s (only Force Quit / Purge allowed). ${_fmtPct(GHOST_DROP_PURGE)} Purge Capsule drop.`
   },
   {
     id: 'SENTRY',

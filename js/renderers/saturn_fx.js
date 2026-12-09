@@ -2999,13 +2999,13 @@ export function drawForceQuitOverlay(ctx, game, time = 0) {
   ctx.fillStyle = auraAlt;
   ctx.fillRect(pillX + pillW - 3, pillY, 3, pillH);
 
-  const barRatio = isSelecting
-    ? clamp((fq.toggleTimer || 0) / Math.max(0.1, FORCE_QUIT_TOGGLE_INTERVAL), 0, 1)
-    : clamp((fq.timer || 0) / Math.max(0.1, fq.maxTimer || 2.6), 0, 1);
-  ctx.fillStyle = 'rgba(245, 248, 255, 0.14)';
-  ctx.fillRect(pillX + 4, pillY + pillH - 3, pillW - 8, 2);
-  ctx.fillStyle = isSelecting ? COLORS.ghostCyan : COLORS.ghostViolet;
-  ctx.fillRect(pillX + 4, pillY + pillH - 3, Math.round((pillW - 8) * barRatio), 2);
+  if (!isSelecting) {
+    const barRatio = clamp((fq.timer || 0) / Math.max(0.1, fq.maxTimer || 4.0), 0, 1);
+    ctx.fillStyle = 'rgba(245, 248, 255, 0.14)';
+    ctx.fillRect(pillX + 4, pillY + pillH - 3, pillW - 8, 2);
+    ctx.fillStyle = COLORS.ghostViolet;
+    ctx.fillRect(pillX + 4, pillY + pillH - 3, Math.round((pillW - 8) * barRatio), 2);
+  }
 
   ctx.font = '400 7.9px "Silkscreen", ui-monospace, monospace';
   ctx.textAlign = 'center';
@@ -3014,7 +3014,61 @@ export function drawForceQuitOverlay(ctx, game, time = 0) {
   const txt = isSelecting
     ? `FORCE QUIT: ${zName} • TAP FIRE`
     : `PURGING ${zName} // ${fq.timer.toFixed(1)}s`;
-  ctx.fillText(txt, LOGICAL_W * 0.5, pillY + 11.5);
+  ctx.fillText(txt, LOGICAL_W * 0.5, isSelecting ? (pillY + 12.2) : (pillY + 11.5));
+  ctx.restore();
+}
+
+/**
+ * Subtle 10s Obsidian Aurora burning aura drawn around Aurex after taking a 1st Ghost Fireball hit.
+ * Warns that a 2nd Ghost Fireball OR Ghost/Fatal.ERR death AoE will kill the player!
+ */
+export function drawGhostFirePlayerAura(ctx, p, time = 0, isPixel = true) {
+  if (!p || !p.alive || p.capturedById || (p.ghostFireAuraTimer || 0) <= 0) return;
+  const left = p.ghostFireAuraTimer;
+  const maxT = Math.max(0.1, p.ghostFireAuraMax || 10.0);
+  const fade = left < 1.5 ? clamp(left / 1.5, 0.25, 1) : 1;
+  const offsets = p.dual ? [-14, 14] : [0];
+  const pal = [COLORS.ghostCyan, COLORS.ghostBlue, COLORS.ghostIndigo, COLORS.ghostViolet];
+
+  ctx.save();
+  for (let fi = 0; fi < offsets.length; fi++) {
+    const cx = Math.round(p.x + offsets[fi]);
+    const cy = Math.round(p.y);
+    const pulse = 0.72 + Math.sin(time * 9 + fi * 1.4) * 0.28;
+
+    // Subtle soft glitch-ember ring hugging the hull (never overwhelms bullets!)
+    ctx.globalAlpha = 0.22 * fade * pulse;
+    ctx.strokeStyle = Math.floor(time * 8 + fi) % 2 === 0 ? COLORS.ghostViolet : COLORS.ghostCyan;
+    ctx.lineWidth = isPixel ? 1.2 : 1.4;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 17, 19, 0, time * 1.8, time * 1.8 + Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Rising tiny Obsidian Aurora pixel flame wisps (subtle flickering cinders)
+    const wispCount = 7;
+    for (let k = 0; k < wispCount; k++) {
+      const phase = ((time * (1.25 + (k % 3) * 0.28) + k * 0.37 + fi * 0.5) % 1);
+      const ang = (k / wispCount) * Math.PI * 2 + Math.sin(time * 3 + k) * 0.35;
+      const wx = Math.round(cx + Math.cos(ang) * (11 + (1 - phase) * 5));
+      const wy = Math.round(cy + Math.sin(ang) * 7 + 8 - phase * 30);
+      const wAlpha = Math.sin(phase * Math.PI) * 0.62 * fade;
+      const sz = phase < 0.45 ? 2 : 1;
+      ctx.globalAlpha = wAlpha;
+      ctx.fillStyle = (k === 0 && phase < 0.35) ? '#f5f8ff' : pal[(k + Math.floor(time * 6)) % 4];
+      ctx.fillRect(wx, wy, sz, sz + (phase < 0.5 ? 1 : 0));
+    }
+
+    // Tiny subtle glitch tick bars flashing near ship perimeter
+    const tick = Math.floor(time * 12 + fi * 3);
+    if (tick % 3 === 0) {
+      const side = tick % 2 === 0 ? -1 : 1;
+      ctx.globalAlpha = 0.42 * fade;
+      ctx.fillStyle = COLORS.ghostViolet;
+      ctx.fillRect(cx + side * 14, cy - 8 + ((tick * 5) % 14), 4, 1);
+    }
+  }
   ctx.restore();
 }
 

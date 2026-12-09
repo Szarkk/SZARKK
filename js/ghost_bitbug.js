@@ -10,13 +10,19 @@
 
 import {
   BIT_BUG_CLONE_HP,
-  BIT_BUG_FIRST_SPLIT_DELAY,
+  BIT_BUG_DEATH_SPLIT_CHANCE,
+  BIT_BUG_DEATH_SPLIT_IFRAMES,
+  BIT_BUG_DOUBLE_SPLIT_CHANCE,
+  BIT_BUG_FIRST_SPLIT_MAX,
+  BIT_BUG_FIRST_SPLIT_MIN,
   BIT_BUG_GRID_SPEED,
   BIT_BUG_INIT_HP,
   BIT_BUG_MAX_DIVISIONS,
+  BIT_BUG_MAX_LINEAGE_ALIVE,
   BIT_BUG_SPLIT_ANIM_DUR,
   BIT_BUG_SPLIT_COUNT,
-  BIT_BUG_SPLIT_INTERVAL,
+  BIT_BUG_SPLIT_MAX,
+  BIT_BUG_SPLIT_MIN,
   BIT_RENDER_BASE_DIAMETER,
   BIT_RENDER_DMG,
   BIT_RENDER_LEN_MAX,
@@ -30,8 +36,16 @@ import {
   GHOST_BLAST_RADIUS,
   GHOST_FATAL_BLAST_RADIUS,
   GHOST_FATAL_BURN_DUR,
-  GHOST_FATAL_CHASE_DELAY,
+  GHOST_FATAL_FIRST_LOCK_MAX,
+  GHOST_FATAL_FIRST_LOCK_MIN,
   GHOST_FATAL_HP,
+  GHOST_FATAL_LOCK_COOLDOWN,
+  GHOST_FATAL_LOCK_DUR,
+  GHOST_FATAL_LOCK_SPEED_MULT,
+  GHOST_FATAL_REGEN_AMT,
+  GHOST_FATAL_REGEN_DUR,
+  GHOST_FATAL_REGEN_INTERVAL,
+  GHOST_FATAL_RELOCK_CHANCE,
   GHOST_FIREBALL_RADIUS,
   GHOST_FIREBALL_SPEED,
   GHOST_FIRE_MAX_INTERVAL,
@@ -288,6 +302,11 @@ export function updateGhostProcess(game, e, dt, spdMult, infected) {
       e.ptsDive = 1600;
       e.ghostFatalAge = 0;
       e.ghostChasing = false;
+      e.ghostLockState = 'INITIAL_WAIT';
+      e.ghostLockTimer = GHOST_FATAL_FIRST_LOCK_MIN + Math.random() * (GHOST_FATAL_FIRST_LOCK_MAX - GHOST_FATAL_FIRST_LOCK_MIN);
+      e.ghostRegenTimer = 0;
+      e.ghostRegenTick = 0;
+      e.ghostRegenTicksLeft = 0;
       e.ghostFireTimer = 999; // 2nd Form has NO ranged attacks!
       if (game.spawnGlitchBlast) {
         game.spawnGlitchBlast(e.x, e.y, 58, 'FORCE_QUIT');
@@ -304,6 +323,10 @@ export function updateGhostProcess(game, e, dt, spdMult, infected) {
 
   // Off-screen wrap phase wait -> re-emerge from another direction (explicitly NOT a re-entry!)
   if (e.ghostOffscreen) {
+    if (e.ghostPhase === 2 && e.ghostLockState === 'COOLDOWN') {
+      tickFatalErrCooldownRegen(game, e, dt, false);
+      e.ghostLockTimer = Math.max(0, (e.ghostLockTimer || 0) - dt);
+    }
     e.ghostWrapTimer = (e.ghostWrapTimer || 0) - dt;
     if (e.ghostWrapTimer <= 0) {
       respawnGhostFromNewEdge(game, e);
@@ -324,18 +347,71 @@ export function updateGhostProcess(game, e, dt, spdMult, infected) {
       return;
     }
   } else if (e.ghostPhase === 2) {
-    // 2nd Form Fatal.ERR: if not dead in 12 seconds, deliberately gets closer to the player!
+    // 2nd Form Fatal.ERR lock-on & cooldown-regen state machine:
+    // - 100% initial lock-on 2–4s after turning into Fatal.ERR
+    // - Lock-on lasts 16s at HALF movement speed
+    // - Cooldown lasts 6s; during first 3s regenerates +0.25 HP every 0.25s (+3.0 HP max)
+    // - After cooldown, retries lock-on at 50% chance (miss starts another 6s cooldown)
     e.ghostFatalAge = (e.ghostFatalAge || 0) + dt;
-    if (!e.ghostChasing && e.ghostFatalAge >= GHOST_FATAL_CHASE_DELAY) {
+    if (!e.ghostLockState) {
+      e.ghostLockState = 'INITIAL_WAIT';
+      e.ghostLockTimer = GHOST_FATAL_FIRST_LOCK_MIN + Math.random() * (GHOST_FATAL_FIRST_LOCK_MAX - GHOST_FATAL_FIRST_LOCK_MIN);
+    }
+    const startLockOn = () => {
+      e.ghostLockState = 'LOCKED';
+      e.ghostLockTimer = GHOST_FATAL_LOCK_DUR;
       e.ghostChasing = true;
+      e.ghostRegenTimer = 0;
+      e.ghostRegenTicksLeft = 0;
       if (game.synth && game.synth.playGhostWarn) game.synth.playGhostWarn();
       game.spawnPopup(
         clamp(e.x, 84, LOGICAL_W - 84),
         clamp(e.y - 34, 48, LOGICAL_H - 48),
-        'FATAL.ERR // CLOSING IN!',
+        'FATAL.ERR // LOCK-ON!',
         COLORS.ghostCyan,
         1.45
       );
+    };
+    const startCooldown = (announce = false) => {
+      e.ghostLockState = 'COOLDOWN';
+      e.ghostLockTimer = GHOST_FATAL_LOCK_COOLDOWN;
+      e.ghostChasing = false;
+      e.ghostRegenTimer = GHOST_FATAL_REGEN_DUR;
+      e.ghostRegenTick = GHOST_FATAL_REGEN_INTERVAL;
+      e.ghostRegenTicksLeft = Math.round(GHOST_FATAL_REGEN_DUR / GHOST_FATAL_REGEN_INTERVAL); // exact 12 ticks = +3.0 HP
+      if (announce) {
+        game.spawnPopup(
+          clamp(e.x, 84, LOGICAL_W - 84),
+          clamp(e.y - 34, 48, LOGICAL_H - 48),
+          'FATAL.ERR // COOLDOWN',
+          COLORS.ghostViolet,
+          1.1
+        );
+      }
+    };
+
+    if (e.ghostLockState === 'INITIAL_WAIT') {
+      e.ghostLockTimer = Math.max(0, (e.ghostLockTimer || 0) - dt);
+      if (e.ghostLockTimer <= 0 && visible && !infected) {
+        startLockOn();
+      }
+    } else if (e.ghostLockState === 'LOCKED') {
+      e.ghostChasing = true;
+      e.ghostLockTimer = (e.ghostLockTimer || 0) - dt;
+      if (e.ghostLockTimer <= 0) {
+        startCooldown(true);
+      }
+    } else if (e.ghostLockState === 'COOLDOWN') {
+      e.ghostChasing = false;
+      tickFatalErrCooldownRegen(game, e, dt, visible);
+      e.ghostLockTimer = Math.max(0, (e.ghostLockTimer || 0) - dt);
+      if (e.ghostLockTimer <= 0 && visible && !infected) {
+        if (Math.random() < GHOST_FATAL_RELOCK_CHANCE) {
+          startLockOn();
+        } else {
+          startCooldown(false);
+        }
+      }
     }
   }
 
@@ -345,19 +421,20 @@ export function updateGhostProcess(game, e, dt, spdMult, infected) {
     e.ghostTurnTimer = 1.6 + Math.random() * 1.4;
   }
 
-  // Movement at electro-ball speed (GHOST_MOVE_SPEED = 112 px/s)
+  // Movement at electro-ball speed (112 px/s), halved (56 px/s) when Fatal.ERR is locked on!
   const infSlow = infected ? 0.55 : 1.0;
-  const spd = GHOST_MOVE_SPEED * spdMult * infSlow;
+  const isLockedOn = !!(e.ghostPhase === 2 && e.ghostChasing && !infected);
+  const spd = GHOST_MOVE_SPEED * spdMult * infSlow * (isLockedOn ? GHOST_FATAL_LOCK_SPEED_MULT : 1.0);
 
-  if (e.ghostPhase === 2 && e.ghostChasing && !infected && p && p.alive && !p.capturedById) {
-    // Deliberate creepy pursuit straight closer to the player
+  if (isLockedOn && p && p.alive && !p.capturedById) {
+    // Deliberate slow creepy pursuit closer to the player (half speed!)
     const desired = Math.atan2(p.y - e.y, p.x - e.x);
     let diff = desired - e.ghostMoveAngle;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
     const turnRate = 2.15;
     e.ghostMoveAngle += clamp(diff, -turnRate * dt, turnRate * dt);
-    const sway = Math.sin((game.clock || 0) * 3.4 + (e.animPhase || 0)) * 18;
+    const sway = Math.sin((game.clock || 0) * 3.4 + (e.animPhase || 0)) * 9;
     const perpX = -Math.sin(e.ghostMoveAngle);
     const perpY = Math.cos(e.ghostMoveAngle);
     e.x += (Math.cos(e.ghostMoveAngle) * spd + perpX * sway) * dt;
@@ -420,6 +497,69 @@ export function updateGhostProcess(game, e, dt, spdMult, infected) {
   }
 }
 
+function tickFatalErrCooldownRegen(game, e, dt, emitFx = true) {
+  if ((e.ghostRegenTicksLeft || 0) <= 0 || (e.ghostRegenTimer || 0) <= 0 || (e.hp || 0) <= 0) {
+    e.ghostRegenTimer = 0;
+    return;
+  }
+  e.ghostRegenTimer = Math.max(0, e.ghostRegenTimer - dt);
+  e.ghostRegenTick = (e.ghostRegenTick !== undefined ? e.ghostRegenTick : GHOST_FATAL_REGEN_INTERVAL) - dt;
+  while (e.ghostRegenTick <= 0 && (e.ghostRegenTicksLeft || 0) > 0) {
+    e.ghostRegenTick += GHOST_FATAL_REGEN_INTERVAL;
+    e.ghostRegenTicksLeft--;
+    if (e.hp < e.maxHp) {
+      e.hp = Math.min(e.maxHp, Number((e.hp + GHOST_FATAL_REGEN_AMT).toFixed(2)));
+      if (emitFx) {
+        game.spawnDeleteBurst(
+          e.x + (Math.random() - 0.5) * 26,
+          e.y + (Math.random() - 0.5) * 18,
+          COLORS.ghostCyan,
+          2,
+          48
+        );
+      }
+    }
+  }
+  if ((e.ghostRegenTicksLeft || 0) <= 0) e.ghostRegenTimer = 0;
+}
+
+export function triggerGaugeBurn(game, opts = null) {
+  const p = game && game.player;
+  if (!p) return;
+  const silentPopup = !!(opts && opts.silentPopup);
+  p.gaugeBurnTimer = GHOST_FATAL_BURN_DUR;
+  p.gaugeBurnMax = GHOST_FATAL_BURN_DUR;
+  game.redLaserActive = false;
+  game.redLaserPulseTimer = 0;
+  game.activeLaserBeams = [];
+  p.lightningBurstLeft = 0;
+  p.lightningBurstTimer = 0;
+  p.lightningBurstExclude = null;
+  p.lightningShieldTimer = 0;
+  if (game.zeroDayState && game.zeroDayState.phase === 'CHARGING') {
+    game.zeroDayState.phase = 'READY';
+    game.zeroDayState.chargeTimer = game.zeroDayState.chargeMax;
+  }
+  if (game.pulseBeaconState && game.pulseBeaconState.phase === 'AIMING') {
+    game.pulseBeaconState.phase = 'READY';
+  }
+  if (game.forcefieldState && game.forcefieldState.hp > 0) {
+    game.forcefieldState.prog = 0;
+    game.forcefieldState.phase = 'DOWN';
+    game.forcefieldState.pendingTapFire = false;
+    game.forcefieldState.pendingFreshPress = false;
+  }
+  if (game.synth && game.synth.playGaugeBurn) game.synth.playGaugeBurn();
+  else if (game.synth && game.synth.playDebuff) game.synth.playDebuff(true);
+  game.spawnDeleteBurst(p.x, p.y, COLORS.ghostViolet, 14, 145);
+  game.spawnDeleteBurst(p.x, p.y, COLORS.ghostCyan, 10, 120);
+  if (!silentPopup) {
+    game.spawnPopup(p.x, Math.max(48, p.y - 34), `GAUGE BURNING! PWR LOCKED ${GHOST_FATAL_BURN_DUR.toFixed(0)}s`, COLORS.ghostViolet, 1.55);
+  }
+  if (game.updateStatusPills) game.updateStatusPills();
+  if (game.sandboxMode && game.syncSandboxUI) game.syncSandboxUI();
+}
+
 export function spawnGhostDeathFlame(game, e, opts = null) {
   if (!e || e.type !== 'GHOST_PROCESS') return;
   if (opts && opts.fromForceQuit) return; // Force Quit cleanly terminates without self-burning!
@@ -464,38 +604,21 @@ export function updateGhostFlames(game, dt, isPlasmaShieldFn, isLightningShieldF
       const hit = shipOffsets.some(ox => Math.hypot((p.x + ox) - fl.x, p.y - fl.y) <= fl.radius + 10);
       if (hit) {
         fl.hitPlayer = true;
-        if (fl.isFatal) {
+        // If marked by Ghost Process Fireball's 10s burning aura, getting caught in ANY Ghost / Fatal.ERR death AoE kills the player!
+        if ((p.ghostFireAuraTimer || 0) > 0 && p.invulnTimer <= 0) {
+          p.ghostFireAuraTimer = 0;
+          if (game.spawnGlitchBlast) {
+            game.spawnGlitchBlast(p.x, p.y, 48, 'FORCE_QUIT');
+          }
+          game.spawnDeleteBurst(p.x, p.y, COLORS.ghostViolet, 18, 180);
+          game.spawnDeleteBurst(p.x, p.y, COLORS.ghostCyan, 14, 160);
+          game.spawnPopup(p.x, Math.max(48, p.y - 34), 'GHOST FIRE // DETONATED!', COLORS.ghostViolet, 1.55);
+          if (game.damagePlayer) game.damagePlayer(fl.x, fl.y);
+          if (game.updateStatusPills) game.updateStatusPills();
+        } else if (fl.isFatal) {
           // 2nd Form Fatal.ERR flame -> sets power-up gauge on fire with glitch effect for 8.0s!
           // Disables ALL power-ups & power-up buttons EXCEPT Force Quit & Purge Capsule!
-          p.gaugeBurnTimer = GHOST_FATAL_BURN_DUR;
-          p.gaugeBurnMax = GHOST_FATAL_BURN_DUR;
-          game.redLaserActive = false;
-          game.redLaserPulseTimer = 0;
-          game.activeLaserBeams = [];
-          p.lightningBurstLeft = 0;
-          p.lightningBurstTimer = 0;
-          p.lightningBurstExclude = null;
-          p.lightningShieldTimer = 0;
-          if (game.zeroDayState && game.zeroDayState.phase === 'CHARGING') {
-            game.zeroDayState.phase = 'READY';
-            game.zeroDayState.chargeTimer = game.zeroDayState.chargeMax;
-          }
-          if (game.pulseBeaconState && game.pulseBeaconState.phase === 'AIMING') {
-            game.pulseBeaconState.phase = 'READY';
-          }
-          if (game.forcefieldState && game.forcefieldState.hp > 0) {
-            game.forcefieldState.prog = 0;
-            game.forcefieldState.phase = 'DOWN';
-            game.forcefieldState.pendingTapFire = false;
-            game.forcefieldState.pendingFreshPress = false;
-          }
-          if (game.synth && game.synth.playGaugeBurn) game.synth.playGaugeBurn();
-          else game.synth.playDebuff(true);
-          game.spawnDeleteBurst(p.x, p.y, COLORS.ghostViolet, 14, 145);
-          game.spawnDeleteBurst(p.x, p.y, COLORS.ghostCyan, 10, 120);
-          game.spawnPopup(p.x, Math.max(48, p.y - 34), `GAUGE BURNING! PWR LOCKED ${GHOST_FATAL_BURN_DUR.toFixed(0)}s`, COLORS.ghostViolet, 1.55);
-          if (game.updateStatusPills) game.updateStatusPills();
-          if (game.sandboxMode && game.syncSandboxUI) game.syncSandboxUI();
+          triggerGaugeBurn(game);
         } else {
           // 1st Form Ghost Process flame -> -50% power-up damage for 8.0s!
           p.pwrDmgDebuffTimer = GHOST_BLAST_DEBUFF_DUR;
@@ -515,17 +638,30 @@ export function updateGhostFlames(game, dt, isPlasmaShieldFn, isLightningShieldF
 }
 
 /* =========================================================================
-   3) BIT BUGS (Sector 04 Elite — 6 HP -> 1 HP Cell Division + TRON Grid Crawl)
+   3) BIT BUGS (Sector 04 Elite — 12 HP -> 2 HP Cell Division + Grid Crawl)
    ========================================================================= */
-export function isBitBugLineageAlive(game, rootId, excludeId = null) {
-  if (!game || rootId === null || rootId === undefined) return false;
+export function rollBitBugFirstSplitDelay() {
+  return BIT_BUG_FIRST_SPLIT_MIN + Math.random() * (BIT_BUG_FIRST_SPLIT_MAX - BIT_BUG_FIRST_SPLIT_MIN);
+}
+
+export function rollBitBugCloneSplitDelay() {
+  return BIT_BUG_SPLIT_MIN + Math.random() * (BIT_BUG_SPLIT_MAX - BIT_BUG_SPLIT_MIN);
+}
+
+export function countBitBugLineageAlive(game, rootId, excludeId = null) {
+  if (!game || rootId === null || rootId === undefined) return 0;
+  let count = 0;
   for (const o of game.enemies) {
     if (!o) continue;
     if (excludeId !== null && o.id === excludeId) continue;
-    if (o.type === 'BIT_BUG' && o.bitBugRootId === rootId) return true;
-    if (o.corruptedFrom && o.corruptedFrom.type === 'BIT_BUG' && o.corruptedFrom.bitBugRootId === rootId) return true;
+    if (o.type === 'BIT_BUG' && o.bitBugRootId === rootId) count++;
+    else if (o.corruptedFrom && o.corruptedFrom.type === 'BIT_BUG' && o.corruptedFrom.bitBugRootId === rootId) count++;
   }
-  return false;
+  return count;
+}
+
+export function isBitBugLineageAlive(game, rootId, excludeId = null) {
+  return countBitBugLineageAlive(game, rootId, excludeId) > 0;
 }
 
 function pickGridBugDirection(e, biasDown = true) {
@@ -550,18 +686,22 @@ function pickGridBugDirection(e, biasDown = true) {
   e.angle = 0;
 }
 
-function executeBitBugDivision(game, parent) {
-  const pIdx = game.enemies.indexOf(parent);
-  if (pIdx < 0) return;
+function spawnBitBugDaughters(game, parent, opts = null) {
+  const fromDeath = !!(opts && opts.fromDeath);
   const nextDiv = (parent.bitBugDivCount || 0) + 1;
   const rootId = parent.bitBugRootId || (game.bitBugRootSeq = (game.bitBugRootSeq || 1) + 1);
   const px = clamp(parent.x, 38, LOGICAL_W - 38);
   const py = clamp(parent.y, 64, PLAYER_MAX_Y - 36);
-  const fertileIdx = Math.floor(Math.random() * BIT_BUG_SPLIT_COUNT);
+  // Every division has a 50% chance to produce 2 fertile daughters instead of 1 (each with its own independent 1-6s timer!)
+  const fertileSet = new Set();
+  if (nextDiv < BIT_BUG_MAX_DIVISIONS) {
+    const desiredFertile = Math.random() < BIT_BUG_DOUBLE_SPLIT_CHANCE ? 2 : 1;
+    const targetCount = Math.min(desiredFertile, BIT_BUG_SPLIT_COUNT);
+    while (fertileSet.size < targetCount) {
+      fertileSet.add(Math.floor(Math.random() * BIT_BUG_SPLIT_COUNT));
+    }
+  }
   const baseAng = Math.PI * 0.25 + (Math.random() - 0.5) * 0.35;
-
-  // Remove parent and replace directly with 4 blue/purple/red 1-HP daughter Bit Bugs!
-  game.enemies.splice(pIdx, 1);
 
   game.spawnDeleteBurst(px, py, parent.isBitBugClone ? COLORS.bitBugInvCyan : COLORS.cipherBrightRed, 10, 105);
   game.spawnDeleteBurst(px, py, COLORS.bitBugInvLime, 8, 85);
@@ -572,7 +712,7 @@ function executeBitBugDivision(game, parent) {
     const spread = 24;
     const tx = clamp(px + Math.cos(a) * spread, 26, LOGICAL_W - 26);
     const ty = clamp(py + Math.sin(a) * spread, 56, PLAYER_MAX_Y - 22);
-    const isFertile = k === fertileIdx && nextDiv < BIT_BUG_MAX_DIVISIONS;
+    const isFertile = fertileSet.has(k);
 
     const child = {
       id: game.enemyIdSeq++,
@@ -585,7 +725,7 @@ function executeBitBugDivision(game, parent) {
       isChallengeExtra: false,
       isChallengeGuard: false,
       hitRadius: 15,
-      maxHp: BIT_BUG_CLONE_HP, // 1 HP!
+      maxHp: BIT_BUG_CLONE_HP, // 2 HP!
       hp: BIT_BUG_CLONE_HP,
       ptsForm: 110,
       ptsDive: 140,
@@ -600,7 +740,7 @@ function executeBitBugDivision(game, parent) {
       entryPoints: null,
       pathT: 1,
       pathDur: 1,
-      hitFlash: 0.08,
+      hitFlash: fromDeath ? 0.14 : 0.08,
       animPhase: Math.random() * Math.PI * 2,
       diveT: 0,
       diveDur: 2.0,
@@ -622,14 +762,18 @@ function executeBitBugDivision(game, parent) {
       selfOwnerId: null,
       infectedTimer: 0,
       infectedFireCooldown: 0,
-      // Bit Bug lineage & inverted clone fields
+      // Bit Bug lineage & blue/purple/red clone fields
       isBitBugClone: true,
       bitBugRootId: rootId,
       bitBugDivCount: nextDiv,
       bitBugCanSplit: isFertile,
-      bitBugSplitTimer: isFertile ? BIT_BUG_SPLIT_INTERVAL : 0,
+      bitBugSplitTimer: isFertile ? rollBitBugCloneSplitDelay() : 0,
       bitBugSplitAnim: 0,
       bitBugSplitDur: BIT_BUG_SPLIT_ANIM_DUR,
+      bitBugMaterializing: false,
+      bitBugMatProg: 1,
+      bitBugHidden: false,
+      bitBugSpawnGrace: fromDeath ? BIT_BUG_DEATH_SPLIT_IFRAMES : 0,
       bitBugBudT: 0,
       bitBugBudDur: 0.28,
       bitBugBudStartX: px,
@@ -644,6 +788,31 @@ function executeBitBugDivision(game, parent) {
     pickGridBugDirection(child, true);
     game.enemies.push(child);
   }
+  return fertileSet.size;
+}
+
+function executeBitBugDivision(game, parent) {
+  const pIdx = game.enemies.indexOf(parent);
+  if (pIdx < 0) return;
+  game.enemies.splice(pIdx, 1);
+  spawnBitBugDaughters(game, parent, { fromDeath: false });
+}
+
+/**
+ * When a fertile Bit Bug (initial 12-HP parent OR a fertile 2-HP clone,
+ * up to max 5 split generations and per-lineage living cap) is defeated,
+ * rolls a 50% chance to split 1 -> 4 with 1.5s spawn i-frames!
+ * Suppressed on Force Quit clean termination or chain wipes.
+ */
+export function tryBitBugDeathSplit(game, e, opts = null) {
+  if (!e || e.type !== 'BIT_BUG') return false;
+  if (opts && (opts.fromForceQuit || opts.chainKilled || opts.skipDeathSplit)) return false;
+  if (!e.bitBugCanSplit || (e.bitBugDivCount || 0) >= BIT_BUG_MAX_DIVISIONS) return false;
+  if (countBitBugLineageAlive(game, e.bitBugRootId, e.id) >= BIT_BUG_MAX_LINEAGE_ALIVE) return false;
+  if (Math.random() >= BIT_BUG_DEATH_SPLIT_CHANCE) return false;
+  const fertileMade = spawnBitBugDaughters(game, e, { fromDeath: true });
+  game.spawnPopup(e.x, Math.max(46, e.y - 20), fertileMade >= 2 ? '2x SPLIT!' : 'SPLIT!', COLORS.bitBugInvLime, 0.92);
+  return true;
 }
 
 export function updateBitBug(game, e, dt, spdMult, infected) {
@@ -669,15 +838,19 @@ export function updateBitBug(game, e, dt, spdMult, infected) {
     return;
   }
 
-  // Initial 6-HP Bit Bug in formation: wait 1.0s then divide immediately!
+  // Initial 12-HP Bit Bug in formation: wait independent random 3.0–6.0s then divide!
   if (e.state === 'FORMATION') {
     if (e.bitBugCanSplit && (e.bitBugDivCount || 0) < BIT_BUG_MAX_DIVISIONS && !infected) {
-      e.bitBugSplitTimer = (e.bitBugSplitTimer !== undefined ? e.bitBugSplitTimer : BIT_BUG_FIRST_SPLIT_DELAY) - dt;
+      e.bitBugSplitTimer = (e.bitBugSplitTimer !== undefined ? e.bitBugSplitTimer : rollBitBugFirstSplitDelay()) - dt;
       if (e.bitBugSplitTimer <= 0) {
-        e.state = 'BIT_BUG_SPLITTING';
-        e.bitBugSplitAnim = 0;
-        e.bitBugSplitDur = BIT_BUG_SPLIT_ANIM_DUR;
-        if (game.synth && game.synth.playBitBugCharge) game.synth.playBitBugCharge();
+        if (countBitBugLineageAlive(game, e.bitBugRootId) >= BIT_BUG_MAX_LINEAGE_ALIVE) {
+          e.bitBugSplitTimer = 0.35;
+        } else {
+          e.state = 'BIT_BUG_SPLITTING';
+          e.bitBugSplitAnim = 0;
+          e.bitBugSplitDur = BIT_BUG_SPLIT_ANIM_DUR;
+          if (game.synth && game.synth.playBitBugCharge) game.synth.playBitBugCharge();
+        }
       }
     }
     return;
@@ -717,14 +890,18 @@ export function updateBitBug(game, e, dt, spdMult, infected) {
     e.homeY = e.y;
     e.angle = 0;
 
-    // Only the 1 fertile carrier bug continues dividing every 4.0s (up to 3 total divisions!)
+    // Fertile carrier bugs divide on independent random 1.0–6.0s timers (up to 5 split gens & safe lineage cap!)
     if (e.bitBugCanSplit && (e.bitBugDivCount || 0) < BIT_BUG_MAX_DIVISIONS && !infected) {
-      e.bitBugSplitTimer = (e.bitBugSplitTimer !== undefined ? e.bitBugSplitTimer : BIT_BUG_SPLIT_INTERVAL) - dt;
+      e.bitBugSplitTimer = (e.bitBugSplitTimer !== undefined ? e.bitBugSplitTimer : rollBitBugCloneSplitDelay()) - dt;
       if (e.bitBugSplitTimer <= 0) {
-        e.state = 'BIT_BUG_SPLITTING';
-        e.bitBugSplitAnim = 0;
-        e.bitBugSplitDur = BIT_BUG_SPLIT_ANIM_DUR;
-        if (game.synth && game.synth.playBitBugCharge) game.synth.playBitBugCharge();
+        if (countBitBugLineageAlive(game, e.bitBugRootId) >= BIT_BUG_MAX_LINEAGE_ALIVE) {
+          e.bitBugSplitTimer = 0.35;
+        } else {
+          e.state = 'BIT_BUG_SPLITTING';
+          e.bitBugSplitAnim = 0;
+          e.bitBugSplitDur = BIT_BUG_SPLIT_ANIM_DUR;
+          if (game.synth && game.synth.playBitBugCharge) game.synth.playBitBugCharge();
+        }
       }
     }
   }
@@ -749,7 +926,7 @@ function collectForceQuitTargets(game, fq, minAt, maxAt) {
   const fresh = [];
 
   for (const e of game.enemies) {
-    if (!e || e.ghostOffscreen) continue;
+    if (!e || e.ghostOffscreen || e.bitBugHidden) continue;
     if (isPointInForceQuitZone(zone, e.y)) {
       if (!fq.queuedEnemyIds.has(e.id)) {
         fq.queuedEnemyIds.add(e.id);
@@ -834,20 +1011,12 @@ export function beginForceQuitPurge(game) {
   fq.queuedShieldIds = new Set();
   fq.purgedCount = 0;
 
-  // Cancel any active shooting immediately (cannot shoot while executing Force Quit!)
-  game.redLaserActive = false;
-  game.redLaserPulseTimer = 0;
-  game.activeLaserBeams = [];
+  // Consume only the confirmation tap frame — user CAN continue firing normally during the 4.0s purge!
   game.tapFireBuffer = 0;
   game.freshFirePress = false;
-  if (game.player) {
-    game.player.lightningBurstLeft = 0;
-    game.player.lightningBurstTimer = 0;
-    game.player.lightningBurstExclude = null;
-  }
 
-  // Spread all currently captured targets randomly over 0.08s .. 2.36s (within the 2-3s window!)
-  collectForceQuitTargets(game, fq, 0.08, FORCE_QUIT_DUR - 0.24);
+  // Spread all currently captured targets randomly over 0.10s .. 3.76s (within the 4.0s purge window!)
+  collectForceQuitTargets(game, fq, 0.10, FORCE_QUIT_DUR - 0.24);
   if (game.synth && game.synth.playForceQuitStart) game.synth.playForceQuitStart();
   game.shake = Math.max(game.shake, 0.22);
   const label = fq.lockedZone === 'PLAYER'
@@ -1124,7 +1293,7 @@ export function detonateBitRenderSlash(game, ix, iy, dmg, hooks, directEnemy = n
   const hitEnemyIds = new Set();
   if (directShieldEnemy) hitEnemyIds.add(directShieldEnemy.id);
   for (const e of [...game.enemies]) {
-    if (!e || hitEnemyIds.has(e.id)) continue;
+    if (!e || e.ghostOffscreen || e.bitBugHidden || (e.bitBugSpawnGrace || 0) > 0 || hitEnemyIds.has(e.id)) continue;
     const ei = game.enemies.indexOf(e);
     if (ei < 0) continue;
     if (e === directEnemy || hitsAnyArm(e.x, e.y, e.hitRadius || 16)) {
@@ -1302,7 +1471,7 @@ export function updateBitRender(game, dt, hooks) {
     // E) Enemies (swept segment test because 1140 px/s travels ~19px per frame!)
     for (let ei = game.enemies.length - 1; ei >= 0; ei--) {
       const e = game.enemies[ei];
-      if (e.ghostOffscreen) continue;
+      if (e.ghostOffscreen || e.bitBugHidden || (e.bitBugSpawnGrace || 0) > 0) continue;
       if (distToSeg(e.x, e.y, b.x, prevY, b.x, b.y) <= (e.hitRadius || 16) + b.radius * 0.65) {
         game.shotsHit++;
         detonateBitRenderSlash(game, e.x, e.y, b.dmg, hooks, e);

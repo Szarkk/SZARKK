@@ -629,6 +629,7 @@ export function drawFighterClone(ctx, cl, time = 0, skinId = 'alpha_test') {
 
 export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySkinId = 'alpha_test') {
   if (!e || e.ghostOffscreen) return;
+  if (e.type === 'BIT_BUG' && e.bitBugMaterializing && (e.bitBugMatProg || 0) <= 0.001) return;
   const isMasterEnforcer = e.type === 'MASTER_FLUX_ENFORCER' || e.type === 'MASTER_NULL_ENFORCER';
   const isPolymorph = e.type === 'POLYMORPH';
   const isMetamorph = e.type === 'METAMORPH';
@@ -652,6 +653,7 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
 
   // Shared upright overlays (V1 buff indicators + mini HP bar) drawn cleanly over any enemy skin
   const drawEnemyOverlays = () => {
+    if (e.bitBugMaterializing) return;
     if (overrideScale === null && (e.speedBuffed || e.hpBuffed)) {
       const buffR = isMaster ? 32 : (isElite ? 27 : 20);
       ctx.save();
@@ -716,13 +718,16 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
 
       // Fatal.ERR compact label badge above HP bar!
       if (isGhostFatal) {
-        const txt = e.ghostChasing ? 'FATAL.ERR // LOCK' : 'FATAL.ERR';
+        const isRegen = (e.ghostRegenTimer || 0) > 0 && e.hp < e.maxHp;
+        const txt = e.ghostChasing
+          ? 'FATAL.ERR // LOCK'
+          : (isRegen ? 'FATAL.ERR // REGEN' : 'FATAL.ERR');
         ctx.font = '400 6.8px "Silkscreen", ui-monospace, monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = 'rgba(6, 8, 15, 0.88)';
         const tw = Math.ceil(ctx.measureText(txt).width) + 6;
         ctx.fillRect(Math.round(e.x - tw * 0.5), by - 11, tw, 9);
-        ctx.fillStyle = e.ghostChasing ? '#ffffff' : COLORS.ghostCyan;
+        ctx.fillStyle = e.ghostChasing ? '#ffffff' : (isRegen ? COLORS.ghostViolet : COLORS.ghostCyan);
         ctx.fillText(txt, Math.round(e.x), by - 4);
       }
 
@@ -1541,16 +1546,23 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
       ctx.strokeRect(-r * 0.52, r * 0.85 + jd, r * 1.04, 5);
     }
   } else if (e.type === 'BIT_BUG') {
-    // Alpha Vector TRON-1982 Grid Bug: compact core + 4 long skinny drafting-tool legs
-    // Initial 6-HP parent: Cipher crimson/purple/blue; 1-HP divided clones: Blue/Purple/Red!
+    // Alpha Vector Digital Grid Crawler: compact core + 4 long skinny drafting-tool legs
+    // Initial 12-HP parent: Cipher crimson/purple/blue; 2-HP divided clones: Blue/Purple/Red!
     const isClone = !!e.isBitBugClone;
-    const sc = isClone ? 0.94 : 1.0;
+    const matProg = e.bitBugMaterializing ? clamp(e.bitBugMatProg || 0, 0, 1) : 1;
+    const sc = (isClone ? 0.94 : 1.0) * (e.bitBugMaterializing ? (0.75 + 0.25 * matProg) : 1.0);
     const main = flash ? '#ffffff' : (isClone ? COLORS.bitBugInvCyan : COLORS.cipherBrightRed);
     const sec = isClone ? COLORS.bitBugInvLime : COLORS.cipherDarkPurple;
     const tipCol = isClone ? COLORS.bitBugInvGold : COLORS.cipherGlint;
     const fill = isClone ? '#0b1038' : '#2a040e';
     const w = Math.sin((e.legClock || time * 5.2) * Math.PI) * 2;
     ctx.save();
+    if (e.bitBugMaterializing) {
+      ctx.globalAlpha = clamp(matProg * (Math.floor(time * 24) % 2 === 0 ? 1 : 0.55), 0.1, 1);
+      ctx.translate(Math.round((Math.sin(time * 75 + (e.id || 0)) * (1 - matProg) * 8)), 0);
+    } else if ((e.bitBugSpawnGrace || 0) > 0) {
+      ctx.globalAlpha = Math.floor(time * 18) % 2 === 0 ? 0.42 : 0.92;
+    }
     ctx.scale(sc, sc);
     ctx.strokeStyle = main;
     ctx.fillStyle = fill;
@@ -1734,8 +1746,6 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
   const isForcefield = type === 'FORCEFIELD';
   const isCipher = type === 'CIPHER';
   const isPurge = type === 'PURGE';
-  const purgeShift = isPurge ? Math.floor(time * 6) % 4 : 0;
-  const purgeRamp = [COLORS.ghostCyan, COLORS.ghostBlue, COLORS.ghostIndigo, COLORS.ghostViolet];
   const mainCol = isCyan
     ? COLORS.cyan
     : (isPurple
@@ -1753,7 +1763,7 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
                 : (isCipher
                   ? COLORS.cipherRed
                   : (isPurge
-                    ? purgeRamp[purgeShift]
+                    ? COLORS.ghostIndigo
                     : (isClone ? COLORS.cloneBlue : COLORS.nullRed)))))))));
   const glowCol = isCyan
     ? '#9efcff'
@@ -1772,7 +1782,7 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
                 : (isCipher
                   ? COLORS.cipherDarkPurple
                   : (isPurge
-                    ? '#f5f8ff'
+                    ? COLORS.ghostCyan
                     : (isClone ? COLORS.clonePurple : '#ff8ca0')))))))));
   const fillCol = isCyan
     ? '#041d2e'
@@ -1795,7 +1805,8 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
                     : (isClone ? '#0b0c2e' : '#26040b')))))))));
   const px = crisp ? Math.max(1, Math.round(scale)) : (2.6 * scale);
   const half = 4.5 * px;
-  const pulse = 0.8 + Math.sin(time * 7) * 0.2;
+  // Purge (Force Quit) capsule stays un-animated in its static base color!
+  const pulse = isPurge ? 1.0 : (0.8 + Math.sin(time * 7) * 0.2);
 
   ctx.save();
   ctx.translate(crisp ? x : Math.round(x), crisp ? y : Math.round(y));

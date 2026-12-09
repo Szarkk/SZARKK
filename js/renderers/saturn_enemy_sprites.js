@@ -1840,6 +1840,81 @@ function drawBitBug32(ctx, cx, cy, e, time) {
  */
 export function drawSaturnEnemySprite(ctx, e, time = 0, overrideScale = null) {
   if (e && e.ghostOffscreen) return;
+  if (e && e.type === 'BIT_BUG' && e.bitBugMaterializing) {
+    const prog = clamp(e.bitBugMatProg || 0, 0, 1);
+    if (prog <= 0.001) return;
+    const rx = Math.round(e.x);
+    const ry = Math.round(e.y);
+    const drawScale = overrideScale !== null ? overrideScale : 1;
+    const seed = (e.id || 1) * 19.3;
+    const tick = Math.floor(time * 28 + seed);
+
+    ctx.save();
+    ctx.translate(rx, ry);
+    if (drawScale !== 1) ctx.scale(drawScale, drawScale);
+
+    // 1) Converging 32-bit pixel bracket corners & thin-air raster glitch bars
+    const spread = Math.round((1 - prog) * 12);
+    const bx = 18 + spread;
+    const by = 15 + Math.round(spread * 0.75);
+    const bAlpha = prog < 0.7 ? (0.35 + prog * 0.75) : ((1 - prog) / 0.3) * 0.85;
+    ctx.globalAlpha = clamp(bAlpha, 0, 1);
+    ctx.fillStyle = tick % 3 === 0 ? '#4a86ff' : (tick % 2 === 0 ? '#8d3dff' : '#ff284d');
+    ctx.fillRect(-bx, -by, 4, 1); ctx.fillRect(-bx, -by, 1, 4);
+    ctx.fillRect(bx - 4, -by, 4, 1); ctx.fillRect(bx - 1, -by, 1, 4);
+    ctx.fillRect(-bx, by - 1, 4, 1); ctx.fillRect(-bx, by - 4, 1, 4);
+    ctx.fillRect(bx - 4, by - 1, 4, 1); ctx.fillRect(bx - 1, by - 4, 1, 4);
+
+    // Flickering horizontal compilation scanlines across silhouette span
+    const barCount = Math.max(2, Math.round((1 - prog * 0.65) * 9));
+    for (let b = 0; b < barCount; b++) {
+      const h = Math.sin((seed + b * 31.7 + tick * 1.9) * 12.9898) * 43758.5453;
+      const f = h - Math.floor(h);
+      const ly = Math.round(-15 + f * 30);
+      const lw = 6 + Math.round(((f * 13) % 1) * (16 + spread * 1.4));
+      const lx = Math.round(-lw * 0.5 + (f - 0.5) * (14 + spread));
+      ctx.globalAlpha = (0.32 + 0.55 * (1 - prog * 0.45));
+      ctx.fillStyle = b % 3 === 0 ? '#1c3ba3' : (b % 2 === 0 ? '#6b24a3' : '#ff3b5c');
+      ctx.fillRect(lx, ly, lw, 1 + (b % 3 === 0 ? 1 : 0));
+    }
+
+    // 2) Stepped 2px horizontal row-by-row pixel sprite assembly straight from thin air!
+    if (prog > 0.14 && ensureEnemyScratch()) {
+      _enemyCtx.globalCompositeOperation = 'source-over';
+      _enemyCtx.globalAlpha = 1;
+      _enemyCtx.clearRect(0, 0, SCRATCH_SZ, SCRATCH_SZ);
+      _enemyCtx.imageSmoothingEnabled = false;
+      drawBitBug32(_enemyCtx, SCRATCH_HALF, SCRATCH_HALF, e, time);
+      if (prog > 0.86) {
+        _enemyCtx.globalCompositeOperation = 'source-atop';
+        _enemyCtx.fillStyle = `rgba(255, 194, 206, ${((prog - 0.86) / 0.14) * 0.52})`;
+        _enemyCtx.fillRect(0, 0, SCRATCH_SZ, SCRATCH_SZ);
+        _enemyCtx.globalCompositeOperation = 'source-over';
+      }
+
+      const norm = clamp((prog - 0.14) / 0.86, 0, 1);
+      const rowH = 2;
+      const yMin = SCRATCH_HALF - 20;
+      const yMax = SCRATCH_HALF + 20;
+      const maxJit = Math.pow(1 - norm, 1.55) * 20;
+      for (let sy = yMin; sy < yMax; sy += rowH) {
+        const rh = Math.sin((seed + sy * 17.3) * 78.233) * 43758.5453;
+        const rf = rh - Math.floor(rh);
+        if (rf > norm * 1.18) continue;
+        const rowVis = clamp((norm * 1.18 - rf) / 0.35, 0, 1);
+        const dir = ((sy / rowH) % 2 === 0) ? 1 : -1;
+        const shiftX = Math.round(dir * maxJit * (1 - rowVis * 0.6) * (0.4 + rf * 0.8));
+        ctx.globalAlpha = clamp(0.35 + norm * 0.65, 0, 1);
+        ctx.drawImage(
+          _enemyCanvas,
+          0, sy, SCRATCH_SZ, rowH,
+          -SCRATCH_HALF + shiftX, sy - SCRATCH_HALF, SCRATCH_SZ, rowH
+        );
+      }
+    }
+    ctx.restore();
+    return;
+  }
   const flash = (e.hitFlash || 0) > 0;
   const infected = !!e._drawInfected || (e.infectedTimer || 0) > 0;
   const rx = Math.round(e.x);
@@ -1942,6 +2017,21 @@ export function drawSaturnEnemySprite(ctx, e, time = 0, overrideScale = null) {
   ctx.translate(rx, ry);
   if (e.angle) ctx.rotate(e.angle);
   if (drawScale !== 1) ctx.scale(drawScale, drawScale);
+  const hasBugIframes = e.type === 'BIT_BUG' && (e.bitBugSpawnGrace || 0) > 0;
+  if (hasBugIframes) {
+    const blinkLow = Math.floor(time * 18 + (e.id || 0)) % 2 === 0;
+    ctx.globalAlpha = blinkLow ? 0.40 : 0.92;
+  }
   drawEnemyBodyDispatch(ctx, 0, 0, e, time);
+  if (hasBugIframes) {
+    // Crisp subtle white/periwinkle pixel shield corner pips indicating 1.5s death-split i-frames
+    const tick = Math.floor(time * 16 + (e.id || 0));
+    ctx.globalAlpha = tick % 2 === 0 ? 0.78 : 0.36;
+    ctx.fillStyle = tick % 3 === 0 ? '#ffffff' : '#d4dcff';
+    ctx.fillRect(-15, -13, 3, 1); ctx.fillRect(-15, -13, 1, 3);
+    ctx.fillRect(12, -13, 3, 1);  ctx.fillRect(14, -13, 1, 3);
+    ctx.fillRect(-15, 12, 3, 1);  ctx.fillRect(-15, 10, 1, 3);
+    ctx.fillRect(12, 12, 3, 1);   ctx.fillRect(14, 10, 1, 3);
+  }
   ctx.restore();
 }

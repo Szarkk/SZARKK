@@ -11,6 +11,7 @@ import {
   BEACON_SHIELD_POST_DUR,
   BIT_BUG_DROP_BEACON,
   BIT_BUG_DROP_CIPHER,
+  BIT_RENDER_MAX_SHOTS,
   CAPSULE_BOUNDS,
   CAPSULE_DROP_DELAY,
   CAPSULE_UNLOCK_SECTORS,
@@ -765,7 +766,7 @@ function capsuleColorForType(type) {
   if (type === 'BEACON') return COLORS.beaconEmerald;
   if (type === 'FORCEFIELD') return COLORS.forcefieldIce;
   if (type === 'CIPHER') return COLORS.cipherBrightRed;
-  if (type === 'PURGE') return COLORS.ghostCyan;
+  if (type === 'PURGE') return COLORS.ghostIndigo;
   return COLORS.nullRed;
 }
 
@@ -1085,8 +1086,8 @@ export function collectCapsule(game, cap) {
   } else if (cap.type === 'CIPHER') {
     if (game.player) game.player.bitRenderCooldown = 0;
     const label = alreadyHasSame
-      ? 'BIT RENDER RECHARGED (10)!'
-      : (isStacking ? 'STACKED // BIT RENDER!' : 'BIT RENDER! (10x X-SLASH)');
+      ? `BIT RENDER RECHARGED (${BIT_RENDER_MAX_SHOTS})!`
+      : (isStacking ? 'STACKED // BIT RENDER!' : `BIT RENDER! (${BIT_RENDER_MAX_SHOTS}x X-SLASH)`);
     game.spawnPopup(game.player.x, game.player.y - 36, label, COLORS.cipherBrightRed, 1.45);
   } else if (cap.type === 'PURGE') {
     if (!game.forceQuitState) game.forceQuitState = createForceQuitState();

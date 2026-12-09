@@ -523,6 +523,7 @@ export function clearSandboxArena(game, keepCapsules = false) {
     game.player.beaconShieldFlash = 0;
     game.player.pwrDmgDebuffTimer = 0;
     game.player.gaugeBurnTimer = 0;
+    game.player.ghostFireAuraTimer = 0;
     game.player.bitRenderCooldown = 0;
   }
   game.waveQueue = [];
@@ -2169,6 +2170,7 @@ export function bindSandboxEvents(game) {
     game.player.sparkSlowTimer = 0;
     game.player.pwrDmgDebuffTimer = 0;
     game.player.gaugeBurnTimer = 0;
+    game.player.ghostFireAuraTimer = 0;
     game.player.bitRenderCooldown = 0;
     game.ghostFlames = [];
     game.bitRenderShots = [];

@@ -15,14 +15,20 @@ import {
   BEACON_METAMORPH_DMG_MULT,
   BEACON_PULSE_DMG,
   BIT_BUG_CLONE_HP,
+  BIT_BUG_DEATH_SPLIT_CHANCE,
+  BIT_BUG_DEATH_SPLIT_IFRAMES,
+  BIT_BUG_DOUBLE_SPLIT_CHANCE,
   BIT_BUG_DROP_BEACON,
   BIT_BUG_DROP_CIPHER,
-  BIT_BUG_FIRST_SPLIT_DELAY,
+  BIT_BUG_FIRST_SPLIT_MAX,
+  BIT_BUG_FIRST_SPLIT_MIN,
   BIT_BUG_INIT_HP,
   BIT_BUG_MAX_DIVISIONS,
   BIT_BUG_MAX_INITIAL,
+  BIT_BUG_MAX_LINEAGE_ALIVE,
   BIT_BUG_SPLIT_COUNT,
-  BIT_BUG_SPLIT_INTERVAL,
+  BIT_BUG_SPLIT_MAX,
+  BIT_BUG_SPLIT_MIN,
   BIT_RENDER_DMG,
   BIT_RENDER_FIRE_INTERVAL,
   BIT_RENDER_MAX_SHOTS,
@@ -57,8 +63,16 @@ import {
   GHOST_BLAST_DEBUFF_DUR,
   GHOST_DROP_PURGE,
   GHOST_FATAL_BURN_DUR,
-  GHOST_FATAL_CHASE_DELAY,
+  GHOST_FATAL_FIRST_LOCK_MAX,
+  GHOST_FATAL_FIRST_LOCK_MIN,
   GHOST_FATAL_HP,
+  GHOST_FATAL_LOCK_COOLDOWN,
+  GHOST_FATAL_LOCK_DUR,
+  GHOST_FATAL_REGEN_AMT,
+  GHOST_FATAL_REGEN_DUR,
+  GHOST_FATAL_REGEN_INTERVAL,
+  GHOST_FATAL_RELOCK_CHANCE,
+  GHOST_FIRE_AURA_DUR,
   GHOST_PROCESS_HP,
   GHOST_TRANSFORM_DELAY,
   HARD_FIELD_DEBUFF_CHANCE,
@@ -153,7 +167,7 @@ export const SECTOR_ENTRIES = [
       { id: 'ENFORCER_WING', name: 'ENFORCER WING', sub: 'DEPLOY • 1 HP', badgeCls: 'deploy' }
     ],
     capsules: [
-      { id: 'CAPSULE_CYAN', name: 'HOMING MISSILES', sub: `W${CYAN_POWERUP_START_WAVE}+ • 1x2 DMG`, badgeCls: 'elite-cyan' }
+      { id: 'CAPSULE_CYAN', name: 'HOMING MISSILES', capsuleName: 'CYAN CAPSULE', sub: `W${CYAN_POWERUP_START_WAVE}+ • 1x2 DMG`, badgeCls: 'elite-cyan' }
     ],
     notes: [
       `Waves 1–2 run classic V1 Enforcers; Wave ${ELITE_FLUX_START_WAVE} introduces 1 Elite Enforcer [Flux] (${pct(ELITE_ABDUCTION_CHANCE)}/wave Elite abduction roll) + Cyan Capsules, escalating to 2 Elites on Wave 4.`,
@@ -178,7 +192,7 @@ export const SECTOR_ENTRIES = [
       { id: 'POLYMORPH', name: 'POLYMORPH', sub: `ELITE • ${POLYMORPH_HP} HP`, badgeCls: 'payload' }
     ],
     capsules: [
-      { id: 'CAPSULE_RED', name: 'CONT. LASER', sub: `~${LASER_DPS}/s • ${LASER_SECS}s`, badgeCls: 'elite-red' }
+      { id: 'CAPSULE_RED', name: 'CONT. LASER', capsuleName: 'RED CAPSULE', sub: `~${LASER_DPS}/s • ${LASER_SECS}s`, badgeCls: 'elite-red' }
     ],
     notes: [
       `Wave 1 debuts Elite Enforcer [Null]; Waves 2–4 combine Flux & Null Elites (up to 3 Elites on Wave 4). Null Threads block shots and cut outgoing DMG by 20% for ${NULL_THREAD_DMG_DEBUFF_DUR}s (no stasis slow).`,
@@ -203,12 +217,12 @@ export const SECTOR_ENTRIES = [
       { id: 'BIT_BUG', name: 'BIT BUG', sub: `ELITE • ${BIT_BUG_INIT_HP}→${BIT_BUG_CLONE_HP} HP`, badgeCls: 'cipher' }
     ],
     capsules: [
-      { id: 'CAPSULE_PURPLE', name: 'ARC WAVE', sub: `${ARC_WAVE_DMG}x${ARC_WAVE_MAX} + ${CANNON_SHOT_DMG} CANNON`, badgeCls: 'deploy' },
-      { id: 'CAPSULE_CIPHER', name: 'BIT RENDER', sub: `${BIT_RENDER_DMG} DMG X • ${BIT_RENDER_MAX_SHOTS} SHOTS`, badgeCls: 'cipher' }
+      { id: 'CAPSULE_PURPLE', name: 'ARC WAVE', capsuleName: 'PURPLE CAPSULE', sub: `${ARC_WAVE_DMG}x${ARC_WAVE_MAX} + ${CANNON_SHOT_DMG} CANNON`, badgeCls: 'deploy' },
+      { id: 'CAPSULE_CIPHER', name: 'BIT RENDER', capsuleName: 'CIPHER CAPSULE', sub: `${BIT_RENDER_DMG} DMG X • ${BIT_RENDER_MAX_SHOTS} SHOTS`, badgeCls: 'cipher' }
     ],
     notes: [
       'Unlocks 4 dedicated Centoid Formations (Serpent Nest, Coil Wall, Gauntlet, Swarm Nexus) plus 0–3 mid-wave Centoids in non-Centoid waves.',
-      `Bit Bugs (max ${BIT_BUG_MAX_INITIAL} at wave start, ${BIT_BUG_INIT_HP} HP initial) don't shoot — ${BIT_BUG_FIRST_SPLIT_DELAY}s after formation entry they divide 1→${BIT_BUG_SPLIT_COUNT} into blue/purple/red ${BIT_BUG_CLONE_HP}-HP TRON-style grid crawlers every ${BIT_BUG_SPLIT_INTERVAL}s (1 fertile carrier, max ${BIT_BUG_MAX_DIVISIONS} splits). Both forms resist Laser & Arc Wave/Cannon by 75%!`,
+      `Bit Bugs (max ${BIT_BUG_MAX_INITIAL} at wave start, ${BIT_BUG_INIT_HP} HP initial) materialize directly into formation instead of flying in and never shoot — each independently waits ${BIT_BUG_FIRST_SPLIT_MIN}–${BIT_BUG_FIRST_SPLIT_MAX}s before dividing 1→${BIT_BUG_SPLIT_COUNT} into blue/purple/red ${BIT_BUG_CLONE_HP}-HP digital grid crawlers. Every split has a ${pct(BIT_BUG_DOUBLE_SPLIT_CHANCE)} chance for 2 daughters to stay fertile instead of 1, each on an unsynchronized ${BIT_BUG_SPLIT_MIN}–${BIT_BUG_SPLIT_MAX}s timer (max ${BIT_BUG_MAX_DIVISIONS} gens, ${BIT_BUG_MAX_LINEAGE_ALIVE} living cap/lineage; ${pct(BIT_BUG_DEATH_SPLIT_CHANCE)} death-split with ${BIT_BUG_DEATH_SPLIT_IFRAMES}s spawn i-frames). Both forms resist Laser & Arc Wave/Cannon by 75%!`,
       `Clearing an entire Bit Bug lineage rolls ${pct(BIT_BUG_DROP_CIPHER)} Cipher Capsule (Bit Render: ${BIT_RENDER_FIRE_INTERVAL}s charge replacing regular bolts, ${BIT_RENDER_DMG}-dmg pixelated X-slash, 1.5x bolt speed) + rare ${pct(BIT_BUG_DROP_BEACON)} early Pulse Beacon!`,
       `Clearing Sector 04 triggers CH.0${CHALLENGE_ELITE_START}: adds 2x-HP Elite Raiders (${ELITE_ENFORCER_HP * 2} HP) and ${CHALLENGE_EXTRA_ROUND_START} Extra Tactical Rounds!`
     ]
@@ -229,7 +243,7 @@ export const SECTOR_ENTRIES = [
       { id: 'MIRAI_LEGION', name: 'MIRAI LEGION', sub: `${MIRAI_LEGION_POLY_HP}/${MIRAI_LEGION_DEFENSE_POLY_HP} HP MASTER`, badgeCls: 'mirai-legion' }
     ],
     capsules: [
-      { id: 'CAPSULE_PAYLOAD', name: 'ZERO-DAY', sub: `0 DMG • ${ZERO_DAY_BONUS_DMG_MULT}x (${ZERO_DAY_BONUS_DUR}s)`, badgeCls: 'payload' }
+      { id: 'CAPSULE_PAYLOAD', name: 'ZERO-DAY', capsuleName: 'PAYLOAD CAPSULE', sub: `0 DMG • ${ZERO_DAY_BONUS_DMG_MULT}x (${ZERO_DAY_BONUS_DUR}s)`, badgeCls: 'payload' }
     ],
     notes: [
       `First Master-tier entity! Unlocks 3 Mirai Legion Formations (Legion Spear, Legion Bastion, Twin Vector) plus mid-wave Legions in Offense (≤${MIRAI_OFFENSE_MAX_BOTNETS} Botnets) or Defense (≤${MIRAI_DEFENSE_MAX_BOTNETS} Botnets) swarms.`,
@@ -255,7 +269,7 @@ export const SECTOR_ENTRIES = [
       { id: 'MASTER_NULL_ENFORCER', name: 'MASTER NULL', sub: `MASTER • ${MASTER_ENFORCER_HP} HP`, badgeCls: 'elite-red' }
     ],
     capsules: [
-      { id: 'CAPSULE_FORCEFIELD', name: 'FORCEFIELD', sub: `0 DMG • ${FORCEFIELD_MAX_HP} HP SHIELD`, badgeCls: 'forcefield' }
+      { id: 'CAPSULE_FORCEFIELD', name: 'FORCEFIELD', capsuleName: 'FORCEFIELD CAPSULE', sub: `0 DMG • ${FORCEFIELD_MAX_HP} HP SHIELD`, badgeCls: 'forcefield' }
     ],
     notes: [
       `Master Flux & Null Enforcers (${MASTER_ENFORCER_HP} HP) enter Wave 2 (1 Master) through Wave 4 (2 Masters), with ${pct(MASTER_ABDUCTION_CHANCE)}/wave abductions & ${MASTER_STREAK_REWARD_COUNT}-kill streak reward capsules.`,
@@ -280,8 +294,8 @@ export const SECTOR_ENTRIES = [
       { id: 'ALPHA_CENTOID', name: 'SUPER CENTOID', sub: `${SUPER_CENTOID_SEGMENTS} SEG • ${SUPER_CENTOID_HEAD_HP} HP`, badgeCls: 'deploy' }
     ],
     capsules: [
-      { id: 'CAPSULE_YELLOW', name: 'CHAIN LIGHTNING', sub: `${CHAIN_LIGHTNING_DMG} DMG • ${CHAIN_LIGHTNING_CANNON_DMG} CANNON`, badgeCls: 'commander' },
-      { id: 'CAPSULE_CLONE', name: 'FIGHTER CLONES', sub: `3x (${CLONE_HP} HP • ${CLONE_DURATION}s)`, badgeCls: 'deploy' }
+      { id: 'CAPSULE_YELLOW', name: 'CHAIN LIGHTNING', capsuleName: 'YELLOW CAPSULE', sub: `${CHAIN_LIGHTNING_DMG} DMG • ${CHAIN_LIGHTNING_CANNON_DMG} CANNON`, badgeCls: 'commander' },
+      { id: 'CAPSULE_CLONE', name: 'FIGHTER CLONES', capsuleName: 'CLONE CAPSULE', sub: `3x (${CLONE_HP} HP • ${CLONE_DURATION}s)`, badgeCls: 'deploy' }
     ],
     notes: [
       `Unlocks 4 dedicated Pulsar Formations (Tesla Arc, Storm Battery, Diamond Coil, Twin Conduit) plus 0–5 mid-wave Pulsars & 0–4 Super Centoids.`,
@@ -305,7 +319,7 @@ export const SECTOR_ENTRIES = [
       { id: 'CENTOPHAGE', name: 'CENTOPHAGE', sub: `${CENTOPHAGE_SEGMENTS}+ SEG • ${CENTOPHAGE_HEAD_HP} HP`, badgeCls: 'centophage' }
     ],
     capsules: [
-      { id: 'CAPSULE_PLASMA', name: 'PLASMA RINGS', sub: `${PLASMA_RING_DMG} DMG/PASS (x${PLASMA_RING_COUNT})`, badgeCls: 'centophage' }
+      { id: 'CAPSULE_PLASMA', name: 'PLASMA RINGS', capsuleName: 'PLASMA CAPSULE', sub: `${PLASMA_RING_DMG} DMG/PASS (x${PLASMA_RING_COUNT})`, badgeCls: 'centophage' }
     ],
     notes: [
       `Unlocks 5 Centophage Formations (Feeding Grounds, Hive Ambush, Apex Gauntlet, Parasite Nexus, plus Phage Overflow on Wave 4 / Hard Mode) and mid-wave Centophages moving ${CENTOPHAGE_SPEED_MULT}x faster while devouring allies to grow.`,
@@ -329,7 +343,7 @@ export const SECTOR_ENTRIES = [
       { id: 'METAMORPH', name: 'METAMORPH', sub: `MASTER • ${METAMORPH_HP} HP`, badgeCls: 'metamorph' }
     ],
     capsules: [
-      { id: 'CAPSULE_BEACON', name: 'PULSE BEACON', sub: `${BEACON_PULSE_DMG}/s • ${BEACON_METAMORPH_DMG_MULT}x META`, badgeCls: 'beacon' }
+      { id: 'CAPSULE_BEACON', name: 'PULSE BEACON', capsuleName: 'PULSE BEACON CAPSULE', sub: `${BEACON_PULSE_DMG}/s • ${BEACON_METAMORPH_DMG_MULT}x META`, badgeCls: 'beacon' }
     ],
     notes: [
       `Unlocks 2 Metamorph Formations (Prism Crown, Sniper Citadel) plus adaptive ${METAMORPH_HP}-HP mid-wave Metamorphs (snipes every 1–6s with friendly-fire piercing).`,
@@ -354,12 +368,12 @@ export const SECTOR_ENTRIES = [
       { id: 'GHOST_PROCESS', name: 'GHOST PROCESS', sub: `ELITE • ${GHOST_PROCESS_HP} / ${GHOST_FATAL_HP} HP`, badgeCls: 'ghost' }
     ],
     capsules: [
-      { id: 'CAPSULE_PURGE', name: 'FORCE QUIT', sub: `${FORCE_QUIT_TOGGLE_INTERVAL}s FLIP • ${FORCE_QUIT_DUR}s WIPE`, badgeCls: 'ghost' }
+      { id: 'CAPSULE_PURGE', name: 'FORCE QUIT', capsuleName: 'PURGE CAPSULE', sub: `NO TIMER • ${FORCE_QUIT_DUR}s WIPE`, badgeCls: 'ghost' }
     ],
     notes: [
-      `Completes the full SZARKK roster! Ghost Process (${GHOST_PROCESS_HP} HP) drifts off-screen and wraps from new edges (never counts as re-entry), firing a 3x-sized glitch fireball. Survive ${GHOST_TRANSFORM_DELAY}s and it morphs into Fatal.ERR (${GHOST_FATAL_HP} HP, max 1 at a time, no ranged shots, hunts closer after ${GHOST_FATAL_CHASE_DELAY}s).`,
-      `Fatal.ERR contact wipes ALL shields at once (incl. Prism Shields) — or deducts 2 lives if unshielded! Ghost death flame inflicts -50% power-up DMG (${GHOST_BLAST_DEBUFF_DUR}s); Fatal.ERR's +20% larger flame sets your Power-Up Gauge on fire (${GHOST_FATAL_BURN_DUR}s lockout except Force Quit / Purge).`,
-      `Purge Capsule (${pct(GHOST_DROP_PURGE)} drop) toggles every ${FORCE_QUIT_TOGGLE_INTERVAL}s between Enemy Zone & Player Dodge Zone — tap Fire to lock and wipe every enemy, shield, thread & projectile inside in random staggered order over ${FORCE_QUIT_DUR}s (no firing while purging; works even while gauge is on fire!).`
+      `Completes the full SZARKK roster! Ghost Process (${GHOST_PROCESS_HP} HP) wraps off-screen from new edges (not re-entry) and fires 3x glitch fireballs (2 hits to kill: 1st hit burns gauge & marks you for ${GHOST_FIRE_AURA_DUR}s; a 2nd fireball or any Ghost/Fatal.ERR death explosion while marked kills you!). After ${GHOST_TRANSFORM_DELAY}s alive it morphs into Fatal.ERR (${GHOST_FATAL_HP} HP, max 1, no ranged shots).`,
+      `Fatal.ERR locks on (100%) ${GHOST_FATAL_FIRST_LOCK_MIN}–${GHOST_FATAL_FIRST_LOCK_MAX}s after morphing for ${GHOST_FATAL_LOCK_DUR}s at half speed, then enters a ${GHOST_FATAL_LOCK_COOLDOWN}s cooldown (+${GHOST_FATAL_REGEN_AMT} HP every ${GHOST_FATAL_REGEN_INTERVAL}s for ${GHOST_FATAL_REGEN_DUR}s) before retrying at ${pct(GHOST_FATAL_RELOCK_CHANCE)}. Contact wipes ALL shields (incl. Prism) or takes 2 lives if unshielded; death flame inflicts -50% pwr DMG (${GHOST_BLAST_DEBUFF_DUR}s, 1st form) or ${GHOST_FATAL_BURN_DUR}s burning gauge lockout (2nd form).`,
+      `Purge Capsule (${pct(GHOST_DROP_PURGE)} drop) toggles between Enemy Zone & Player Dodge Zone with no placement timer — tap Fire to lock and wipe every enemy, shield, thread & projectile inside in random staggered order over ${FORCE_QUIT_DUR}s (you can keep firing while purging; works even while gauge is on fire!).`
     ]
   },
   {

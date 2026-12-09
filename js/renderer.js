@@ -31,6 +31,7 @@ import {
   drawEnemyFireDisabledSparks,
   drawForceQuitOverlay,
   drawGhostDeathFlames,
+  drawGhostFirePlayerAura,
   drawGhostSmokeTrail,
   drawGlitchBlast,
   drawLightningShield,
@@ -634,7 +635,11 @@ export function renderFrame(game) {
                 ? COLORS.beaconEmerald
                 : (cap.type === 'FORCEFIELD'
                   ? COLORS.forcefieldIce
-                  : (cap.type === 'CLONE' ? COLORS.clonePurple : COLORS.nullRed)))))));
+                  : (cap.type === 'PURGE'
+                    ? '#ffffff'
+                    : (cap.type === 'CIPHER'
+                      ? COLORS.cipherBrightRed
+                      : (cap.type === 'CLONE' ? COLORS.clonePurple : COLORS.nullRed)))))))));
     const r = 17 + Math.sin(game.clock * 6) * 2;
     const arm = 5;
     ctx.save();
@@ -1221,6 +1226,11 @@ export function renderFrame(game) {
     // Forcefield 10-HP 3-Panel Hard-Light Aegis (auto-materializes when idle, dematerializes before firing!)
     if (game.forcefieldState && (game.forcefieldState.prog || 0) > 0.02 && (game.forcefieldState.hp || 0) > 0) {
       drawPlayerForcefield(ctx, game.player, game.forcefieldState, game.clock, isPixelPlayerFx);
+    }
+
+    // Subtle 10s Obsidian Aurora burning aura after a 1st Ghost Process Fireball hit
+    if ((game.player.ghostFireAuraTimer || 0) > 0) {
+      drawGhostFirePlayerAura(ctx, game.player, game.clock, isPixelPlayerFx);
     }
 
     // Pulse Beacon on-field prompts when READY or AIMING!

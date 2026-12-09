@@ -120,21 +120,21 @@ export const CAPSULE_PRISM_STYLES = {
     cls: 'pwr-cipher',
     main: '#e8173c',
     top: '#ff4263',
-    sides: '#5c081a',
+    sides: '#b81034',
     bot: '#4d1773',
     bg: '#1c0512',
-    pip: '#152e8a',
+    pip: '#9b3dff',
     halo: 'rgba(232, 23, 60, 0.62)'
   },
   PURGE: {
     cls: 'pwr-purge',
-    main: '#4dfff6',
-    top: '#f5f8ff',
-    sides: '#21a6ff',
-    bot: '#b46bff',
+    main: '#6c5cff',
+    top: '#4dfff6',
+    sides: '#6c5cff',
+    bot: '#21a6ff',
     bg: '#06080f',
-    pip: '#6c5cff',
-    halo: 'rgba(77, 255, 246, 0.62)'
+    pip: '#f5f8ff',
+    halo: 'rgba(108, 92, 255, 0.58)'
   }
 };
 

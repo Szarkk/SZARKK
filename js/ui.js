@@ -120,6 +120,10 @@ export function cacheDomElements(game) {
   game.pillGaugeBurnTime = document.getElementById('pill-gauge-burn-time');
   game.pillGaugeBurnFill = document.getElementById('pill-gauge-burn-fill');
 
+  game.pillGhostAura = document.getElementById('pill-ghost-aura');
+  game.pillGhostAuraTime = document.getElementById('pill-ghost-aura-time');
+  game.pillGhostAuraFill = document.getElementById('pill-ghost-aura-fill');
+
   game.btnAuto = document.getElementById('btn-auto');
   game.btnCrt = document.getElementById('btn-crt');
   game.btnSfx = document.getElementById('btn-sfx');
@@ -213,7 +217,10 @@ export function buildArchiveCards(game) {
     meta.className = 'archive-meta';
     meta.innerHTML = `
       <div class="archive-name-row">
-        <span class="archive-name">${entry.name}</span>
+        <div class="archive-title-group">
+          <span class="archive-name">${entry.name}</span>
+          ${entry.capsuleName ? `<span class="archive-capsule-label cap-${entry.badgeClass}">${entry.capsuleName}</span>` : ''}
+        </div>
         <span class="tier-badge ${entry.badgeClass}">${entry.badge}</span>
       </div>
       <div class="stat-chips">
@@ -420,11 +427,18 @@ export function buildSectorsGuide(game) {
     nameEl.className = 'sector-unit-name';
     nameEl.textContent = item.name;
 
+    const capEl = item.capsuleName ? document.createElement('div') : null;
+    if (capEl) {
+      capEl.className = `sector-unit-cap ${item.badgeCls ? `cap-${item.badgeCls}` : ''}`;
+      capEl.textContent = item.capsuleName;
+    }
+
     const subEl = document.createElement('div');
     subEl.className = `sector-unit-sub ${item.badgeCls ? `sub-${item.badgeCls}` : ''}`;
     subEl.textContent = item.sub;
 
-    tile.append(cvWrap, nameEl, subEl);
+    if (capEl) tile.append(cvWrap, nameEl, capEl, subEl);
+    else tile.append(cvWrap, nameEl, subEl);
     game.sectorPreviews.push({ id: item.id, ctx: cv.getContext('2d'), w: 80, h: 68, el: cv });
     return tile;
   };
@@ -788,7 +802,7 @@ function drawArchiveEntityCanvas(game, c, id, t, w = 68, h = 58) {
   } else if (id === 'CAPSULE_CIPHER') {
     drawPixelCapsule(c, 34, 29 + bob, 'CIPHER', t, 1.35);
   } else if (id === 'CAPSULE_PURGE') {
-    drawPixelCapsule(c, 34, 29 + bob, 'PURGE', t, 1.35);
+    drawPixelCapsule(c, 34, 29, 'PURGE', 0, 1.35);
   } else if (id === 'GHOST_PROCESS') {
     // Live preview alternates between 1st Form (Ghost Process) & 2nd Form (Fatal.ERR)!
     const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
@@ -800,8 +814,8 @@ function drawArchiveEntityCanvas(game, c, id, t, w = 68, h = 58) {
       ghostChasing: isFatal && ((t % 2.4) > 1.4),
       x: 34,
       y: isFatal ? 27 + bob * 0.7 : 29 + bob,
-      hp: isFatal ? 24 : 4,
-      maxHp: isFatal ? 24 : 4,
+      hp: isFatal ? 40 : 4,
+      maxHp: isFatal ? 40 : 4,
       hitFlash: 0,
       angle: 0,
       animPhase: 0
@@ -2283,11 +2297,10 @@ export function updateStatusPills(game) {
         } else {
           const zLbl = (fq && fq.zone === 'PLAYER') ? 'PLAYER ZONE' : 'ENEMY ZONE';
           const zShort = (fq && fq.zone === 'PLAYER') ? 'DODGE' : 'ENEMY';
-          const tFlip = fq ? Math.max(0, fq.toggleTimer || 0) : FORCE_QUIT_TOGGLE_INTERVAL;
           if (refs.elName) {
             refs.elName.textContent = compact ? `F-QUIT:${zShort}` : `FORCE QUIT // ${zLbl}`;
           }
-          refs.elVal.textContent = compact ? 'TAP' : `TAP (${tFlip.toFixed(1)}s)`;
+          refs.elVal.textContent = 'TAP';
           refs.fill.style.width = '100%';
         }
       }
@@ -2383,6 +2396,16 @@ export function updateStatusPills(game) {
       game.pillGaugeBurnFill.style.width = `${clamp((p.gaugeBurnTimer / Math.max(0.1, p.gaugeBurnMax || 8)) * 100, 0, 100)}%`;
     } else {
       game.pillGaugeBurn.classList.add('hidden');
+    }
+  }
+
+  if (game.pillGhostAura) {
+    if ((p.ghostFireAuraTimer || 0) > 0) {
+      game.pillGhostAura.classList.remove('hidden');
+      game.pillGhostAuraTime.textContent = `${p.ghostFireAuraTimer.toFixed(1)}s`;
+      game.pillGhostAuraFill.style.width = `${clamp((p.ghostFireAuraTimer / Math.max(0.1, p.ghostFireAuraMax || 10)) * 100, 0, 100)}%`;
+    } else {
+      game.pillGhostAura.classList.add('hidden');
     }
   }
 }

@@ -70,7 +70,7 @@ import {
   hasPowerup,
   removePowerupSlot
 } from './powerups.js';
-import { absorbForcefieldHit, getPlayerDamageMult, getPlayerFireCooldownMult, getPlayerMoveSpeedMult, isForcefieldShieldActive, isLightningShieldActive, isPlasmaShieldActive, isPlayerShootingLightning } from './player.js';
+import { absorbForcefieldHit, getPlayerDamageMult, getPlayerFireCooldownMult, getPlayerMoveSpeedMult, handleGhostFireballPlayerHit, isForcefieldShieldActive, isLightningShieldActive, isPlasmaShieldActive, isPlayerShootingLightning } from './player.js';
 import { damageEnforcerWing, shatterThreadTrail } from './enforcers.js';
 import { damageEnemy, damageSentryByteShield, getSentryByteShieldNormal, getSentryByteShieldY, hitTestSentryByteShield, isSentryByteShieldActive } from './enemies.js';
 import { tryInfectEnemy } from './mirai.js';
@@ -404,7 +404,7 @@ export function updateContinuousLaserBeams(game, dt = 0) {
     //    When blocked by a Mirai Legion Botnet or Sentry ByteShield, nothing behind stopY takes damage!
     for (const e of [...game.enemies]) {
       const ei = game.enemies.indexOf(e);
-      if (ei < 0) continue;
+      if (ei < 0 || e.ghostOffscreen || e.bitBugHidden || (e.bitBugSpawnGrace || 0) > 0) continue;
       const beamHalfW = e.hitRadius + 5;
       const withinSeg = byteShieldBlock
         ? (e.y <= beamBottomY && e.y > stopY + 0.001)
@@ -633,7 +633,7 @@ export function updateArcWavesAndCannon(game, dt) {
     // 4) Damage Enemies (snapshot-safe against Centoid multi-segment splices)
     for (const e of [...game.enemies]) {
       const ei = game.enemies.indexOf(e);
-      if (ei < 0 || w.hitEnemyIds.has(e.id)) continue;
+      if (ei < 0 || e.ghostOffscreen || e.bitBugHidden || (e.bitBugSpawnGrace || 0) > 0 || w.hitEnemyIds.has(e.id)) continue;
       if (Math.abs(e.x - w.x) <= w.radius + e.hitRadius * 0.7 && Math.abs(e.y - w.y) <= e.hitRadius + 16) {
         w.hitEnemyIds.add(e.id);
         damageEnemy(game, ei, w.dmg, e.x, e.y, COLORS.purpleBright, false, { source: 'PURPLE' });
@@ -671,6 +671,7 @@ export function updateArcWavesAndCannon(game, dt) {
     }
     if (!detonated) {
       for (const e of game.enemies) {
+        if (e.ghostOffscreen || e.bitBugHidden || (e.bitBugSpawnGrace || 0) > 0) continue;
         if (Math.hypot(c.x - e.x, c.y - e.y) <= c.radius + e.hitRadius) {
           detonated = true;
           break;
@@ -839,6 +840,7 @@ export function updatePlayerBullets(game, dt) {
     // 4) Check Enemies
     for (let ei = game.enemies.length - 1; ei >= 0; ei--) {
       const e = game.enemies[ei];
+      if (e.ghostOffscreen || e.bitBugHidden || (e.bitBugSpawnGrace || 0) > 0) continue;
       if (Math.hypot(b.x - e.x, b.y - e.y) < e.hitRadius) {
         if (!b.skipAccuracyHit) game.shotsHit++;
         const isFluxBoss = e.type === 'FLUX_ENFORCER' || e.type === 'MASTER_FLUX_ENFORCER';
@@ -878,7 +880,7 @@ export function updatePlayerBullets(game, dt) {
 
 export function updateHomingMissiles(game, dt) {
   const isTrackableAhead = (m, ref) => {
-    if (!ref) return false;
+    if (!ref || ref.ghostOffscreen || ref.bitBugHidden) return false;
     // Strict ±2 planes (76px each side) forward tracking corridor — never spins back or chases cross-screen!
     return ref.y <= m.y - 4 && Math.abs(ref.x - m.x) <= HOMING_TRACK_HALF_WIDTH;
   };
@@ -1018,6 +1020,7 @@ export function updateHomingMissiles(game, dt) {
     // 3) Check Enemies (+50% damage vs Elite/Master Null Enforcers; -50% damage vs Elite/Master Flux Enforcers)
     for (let ei = game.enemies.length - 1; ei >= 0; ei--) {
       const e = game.enemies[ei];
+      if (e.ghostOffscreen || e.bitBugHidden || (e.bitBugSpawnGrace || 0) > 0) continue;
       if (Math.hypot(m.x - e.x, m.y - e.y) < e.hitRadius + 3) {
         game.shotsHit++;
         const isNullBoss = e.type === 'NULL_ENFORCER' || e.type === 'MASTER_NULL_ENFORCER';
@@ -1109,6 +1112,7 @@ export function fireChainLightning(game, shipOffsets, baseDmg, _weakened, boltId
     };
 
     for (const e of game.enemies) {
+      if (e.ghostOffscreen || e.bitBugHidden || (e.bitBugSpawnGrace || 0) > 0) continue;
       if (isSentryByteShieldActive(e) && startY > e.y + 8) {
         const halfW = SENTRY_SHIELD_HALF_W * clamp(e.shieldProg || 0, 0, 1);
         const bx = clamp(startX, e.x - halfW, e.x + halfW);
@@ -1407,7 +1411,7 @@ function detonateElectroBallCannon(game, x, y, dmg, aoeRadius, directTarget = nu
   // Snapshot-safe AOE damage across enemies (3.0 base dmg across 56px radius = fits 2 Elites!)
   for (const e of [...game.enemies]) {
     const ei = game.enemies.indexOf(e);
-    if (ei < 0) continue;
+    if (ei < 0 || e.ghostOffscreen || e.bitBugHidden || (e.bitBugSpawnGrace || 0) > 0) continue;
     if (e === directTarget || Math.hypot(e.x - x, e.y - y) <= aoeRadius + (e.hitRadius || 16)) {
       aoeHitRefs.add(e);
       electroHitAny = true;
@@ -1450,7 +1454,7 @@ function detonateElectroBallCannon(game, x, y, dmg, aoeRadius, directTarget = nu
       };
 
       for (const e of game.enemies) {
-        if (isSentryByteShieldActive(e) || e.type === 'PULSAR') continue; // Cannot chain onto ByteShielded Sentry or Pulsar!
+        if (e.ghostOffscreen || e.bitBugHidden || isSentryByteShieldActive(e) || e.type === 'PULSAR') continue; // Cannot chain onto hidden, ByteShielded Sentry or Pulsar!
         consider('ENEMY', e, e.x, e.y, e.hitRadius || 16);
       }
       for (const ew of game.enforcerWings) consider('ENFORCER_WING', ew, ew.x, ew.y, 14);
@@ -1674,6 +1678,7 @@ export function updateFighterClonesAndBolts(game, dt) {
       }
       if (!detonated) {
         for (const e of game.enemies) {
+          if (e.ghostOffscreen || e.bitBugHidden || (e.bitBugSpawnGrace || 0) > 0) continue;
           if (Math.hypot(e.x - ec.x, e.y - ec.y) <= ec.radius + (e.hitRadius || 16)) {
             directEnemy = e;
             detonated = true;
@@ -2163,7 +2168,11 @@ export function updateEnemyBullets(game, dt) {
       // Remove the hitting bullet BEFORE damagePlayer() (which may fire Death Cross Lightning!)
       const rmIdx = game.enemyBullets.indexOf(eb);
       if (rmIdx >= 0) game.enemyBullets.splice(rmIdx, 1);
-      game.damagePlayer(eb.x, eb.y);
+      if (eb.ghostFireball) {
+        handleGhostFireballPlayerHit(game, eb.x, eb.y);
+      } else {
+        game.damagePlayer(eb.x, eb.y);
+      }
     }
   }
 }
@@ -2348,7 +2357,7 @@ export function updatePlasmaRings(game, dt) {
     // 2) Slice through enemies like lasers (snapshot-safe against Centoid/Centophage headshots!)
     for (const e of [...game.enemies]) {
       const ei = game.enemies.indexOf(e);
-      if (ei < 0) continue;
+      if (ei < 0 || e.ghostOffscreen || e.bitBugHidden || (e.bitBugSpawnGrace || 0) > 0) continue;
       if (Math.hypot(e.x - ring.x, e.y - ring.y) <= r + (e.hitRadius || 16)) {
         const key = `E_${e.id}`;
         if ((ring.hitCooldowns.get(key) || 0) <= 0) {
@@ -2439,7 +2448,7 @@ function triggerBeaconPulse(game, beacon, bs) {
   // 1) Damage all enemies inside the Beacon pulse radius (2x damage to Metamorphs! Snapshot-safe!)
   for (const e of [...game.enemies]) {
     const ei = game.enemies.indexOf(e);
-    if (ei < 0) continue;
+    if (ei < 0 || e.ghostOffscreen || e.bitBugHidden || (e.bitBugSpawnGrace || 0) > 0) continue;
     if (Math.hypot(e.x - bx, e.y - by) <= r + (e.hitRadius || 16)) {
       const dmg = e.type === 'METAMORPH' ? (baseDmg * BEACON_METAMORPH_DMG_MULT) : baseDmg;
       if (isSentryByteShieldActive(e) && by > e.y + 8) {
