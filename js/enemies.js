@@ -4537,6 +4537,7 @@ export function damageEnemy(game, idx, dmg, hitX, hitY, sparkCol = COLORS.white,
 export function destroyEnemy(game, idx, scored = true, opts = null) {
   const e = game.enemies[idx];
   if (!e) return;
+  if (e.type === 'GHOST_PROCESS' && e.ghostPhase === 2 && opts && opts.fromForceQuit) return;
 
   // Centoid / Alpha Centoid segments handle headshot insta-delete & max-2 body splits!
   if (e.isCentoid) {
@@ -4932,7 +4933,7 @@ function repelEnemyWithLightning(game, e) {
 
   game.spawnDeleteBurst(e.x, e.y, COLORS.yellow, 12, 145, 'PLAYER');
   game.synth.playChainLightning();
-  game.spawnPopup(e.x, e.y - 24, 'REPELLED! FIRE OFF 4s', COLORS.yellow, 1.15);
+  game.spawnPopup(e.x, e.y - 24, `REPELLED! FIRE OFF ${CHAIN_LIGHTNING_DISABLE_DUR}s`, COLORS.yellow, 1.15);
 }
 
 export function updateEnemies(game, dt) {
@@ -5277,9 +5278,9 @@ export function updateEnemies(game, dt) {
             game.spawnDeleteBurst(e.x, e.y, COLORS.cipherBrightRed, 6, 68);
             game.spawnDeleteBurst(e.x, e.y, COLORS.cipherDarkPurple, 4, 52);
           }
-          if (e.isBitBugClone) {
-            e.state = 'BIT_BUG_CRAWL';
-          } else {
+          e.state = 'BIT_BUG_CRAWL';
+          e.bitBugBudT = 1;
+          if (!e.isBitBugClone) {
             e.bitBugSplitTimer = rollBitBugFirstSplitDelay();
           }
         }
@@ -5708,7 +5709,8 @@ export function updateEnemies(game, dt) {
           const probe = getFormationTarget(game, { homeX: e.x, homeY: e.y, rowIdx: e.rowIdx || 0 }, swayClk);
           e.homeX = clamp(e.x - (probe.x - e.x), 36, LOGICAL_W - 36);
           e.homeY = clamp(e.y - (probe.y - e.y), 56, Math.round(LOGICAL_H * 0.60) - 28);
-          e.state = (e.type === 'BIT_BUG' && e.isBitBugClone) ? 'BIT_BUG_CRAWL' : 'FORMATION';
+          e.state = e.type === 'BIT_BUG' ? 'BIT_BUG_CRAWL' : 'FORMATION';
+          if (e.type === 'BIT_BUG') e.bitBugBudT = 1;
           const keepShield = !!e.bouncePreserveShield;
           e.bouncePreserveShield = false;
           if (e.type === 'SENTRY' && !keepShield) {
@@ -5723,8 +5725,9 @@ export function updateEnemies(game, dt) {
           }
         } else if (e.type === 'GHOST_PROCESS') {
           e.state = 'GHOST_ROAM';
-        } else if (e.type === 'BIT_BUG' && e.isBitBugClone) {
+        } else if (e.type === 'BIT_BUG') {
           e.state = 'BIT_BUG_CRAWL';
+          e.bitBugBudT = 1;
         } else if (e.type === 'METAMORPH' && (e.absorbedType === 'ALPHA_CENTOID' || e.absorbedType === 'CENTOPHAGE')) {
           e.state = 'METAMORPH_CENTOID';
         } else if (e.type === 'METAMORPH' && e.miraiLegionId && game.miraiLegions && game.miraiLegions.has(e.miraiLegionId)) {
@@ -5782,8 +5785,9 @@ export function updateEnemies(game, dt) {
           e.blitzCooldown = BOTNET_POST_ENTRY_MIN_DELAY +
             Math.random() * (BOTNET_POST_ENTRY_MAX_DELAY - BOTNET_POST_ENTRY_MIN_DELAY);
         }
-        if (e.type === 'BIT_BUG' && e.isBitBugClone) {
+        if (e.type === 'BIT_BUG') {
           e.state = 'BIT_BUG_CRAWL';
+          e.bitBugBudT = 1;
         }
         if (e.type === 'GHOST_PROCESS') {
           e.state = 'GHOST_ROAM';

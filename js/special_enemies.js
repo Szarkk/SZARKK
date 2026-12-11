@@ -270,8 +270,9 @@ export function handleCentoidSegmentDestroyed(game, e, idx, scored = true, opts 
     game.addScore(e.ptsForm, e.x, e.y, col);
   }
 
-  // HEADSHOT: Instantly deletes the entire chain at once without splitting!
-  if (e.isCentoidHead) {
+  // HEADSHOT: Instantly deletes the entire chain at once without splitting
+  // (capped Force Quit single-entity purge removes only this segment and promotes the next!).
+  if (e.isCentoidHead && !(opts && opts.singleEntityPurge)) {
     let bonusPts = 0;
     for (let i = game.enemies.length - 1; i >= 0; i--) {
       const seg = game.enemies[i];

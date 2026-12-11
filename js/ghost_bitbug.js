@@ -32,6 +32,7 @@ import {
   FLUX_THREAD_BULLET_SLOW,
   FORCE_QUIT_DUR,
   FORCE_QUIT_TOGGLE_INTERVAL,
+  getForceQuitEntityLimit,
   GHOST_BLAST_DEBUFF_DUR,
   GHOST_BLAST_RADIUS,
   GHOST_FATAL_BLAST_RADIUS,
@@ -101,6 +102,9 @@ export function createForceQuitState() {
     queuedElectroRefs: new Set(),
     queuedSparkRefs: new Set(),
     queuedShieldIds: new Set(),
+    immuneNotifiedIds: new Set(),
+    entityLimit: 14,
+    entitiesPurged: 0,
     purgedCount: 0
   };
 }
@@ -129,6 +133,9 @@ export function resetForceQuitState(game) {
   fq.queuedElectroRefs = new Set();
   fq.queuedSparkRefs = new Set();
   fq.queuedShieldIds = new Set();
+  fq.immuneNotifiedIds = new Set();
+  fq.entityLimit = getForceQuitEntityLimit(game.lives);
+  fq.entitiesPurged = 0;
   fq.purgedCount = 0;
 }
 
@@ -821,7 +828,21 @@ export function updateBitBug(game, e, dt, spdMult, infected) {
     e.legClock = (e.legClock || 0) + dt * (e.state === 'BIT_BUG_CRAWL' ? 6.5 : 3.2);
   }
 
-  if (game.sandboxIdle) {
+  // Sandbox IDLE or active Formation Designer lock: hold position without crawling or dividing
+  const lockToHome = !!(
+    game.sandboxMode &&
+    game.sandbox &&
+    game.sandbox.deployMode !== 'OFF' &&
+    (game.sandbox.designerActive ||
+      game.sandboxPauseAnim ||
+      (game.sandbox.snapStep || 0) > 0 ||
+      game.sandbox.mirrorX)
+  );
+  if (game.sandboxIdle || lockToHome) {
+    if (lockToHome) {
+      e.x = e.homeX;
+      e.y = e.homeY;
+    }
     if (e.state === 'BIT_BUG_SPLITTING') {
       e.bitBugSplitAnim = 0;
       e.state = e.isBitBugClone ? 'BIT_BUG_CRAWL' : 'FORMATION';
@@ -838,28 +859,13 @@ export function updateBitBug(game, e, dt, spdMult, infected) {
     return;
   }
 
-  // Initial Bit Bug in formation: wait independent random 3.0–6.0s then divide!
-  // (If a cell-divided clone lands in FORMATION after being freed from a Polymorph, resume grid crawling.)
+  // Both initial Bit Bugs and cell-divided clones immediately walk across the grid once active!
   if (e.state === 'FORMATION') {
-    if (e.isBitBugClone) {
-      e.state = 'BIT_BUG_CRAWL';
-      e.bitBugBudT = 1;
-      return;
+    e.state = 'BIT_BUG_CRAWL';
+    e.bitBugBudT = 1;
+    if (!e.isBitBugClone && e.bitBugSplitTimer === undefined) {
+      e.bitBugSplitTimer = rollBitBugFirstSplitDelay();
     }
-    if (e.bitBugCanSplit && (e.bitBugDivCount || 0) < BIT_BUG_MAX_DIVISIONS && !infected) {
-      e.bitBugSplitTimer = (e.bitBugSplitTimer !== undefined ? e.bitBugSplitTimer : rollBitBugFirstSplitDelay()) - dt;
-      if (e.bitBugSplitTimer <= 0) {
-        if (countBitBugLineageAlive(game, e.bitBugRootId) >= BIT_BUG_MAX_LINEAGE_ALIVE) {
-          e.bitBugSplitTimer = 0.35;
-        } else {
-          e.state = 'BIT_BUG_SPLITTING';
-          e.bitBugSplitAnim = 0;
-          e.bitBugSplitDur = BIT_BUG_SPLIT_ANIM_DUR;
-          if (game.synth && game.synth.playBitBugCharge) game.synth.playBitBugCharge();
-        }
-      }
-    }
-    return;
   }
 
   // Cell-divided 1-HP Bit Bug: slow TRON 1982 Grid Bug crawler!
@@ -896,9 +902,10 @@ export function updateBitBug(game, e, dt, spdMult, infected) {
     e.homeY = e.y;
     e.angle = 0;
 
-    // Fertile carrier bugs divide on independent random 1.0–6.0s timers (up to 5 split gens & safe lineage cap!)
+    // Fertile Bit Bugs (initial: 3–6s first split; clones: 1–10s unsynchronized) divide while crawling!
     if (e.bitBugCanSplit && (e.bitBugDivCount || 0) < BIT_BUG_MAX_DIVISIONS && !infected) {
-      e.bitBugSplitTimer = (e.bitBugSplitTimer !== undefined ? e.bitBugSplitTimer : rollBitBugCloneSplitDelay()) - dt;
+      const fallbackDelay = e.isBitBugClone ? rollBitBugCloneSplitDelay() : rollBitBugFirstSplitDelay();
+      e.bitBugSplitTimer = (e.bitBugSplitTimer !== undefined ? e.bitBugSplitTimer : fallbackDelay) - dt;
       if (e.bitBugSplitTimer <= 0) {
         if (countBitBugLineageAlive(game, e.bitBugRootId) >= BIT_BUG_MAX_LINEAGE_ALIVE) {
           e.bitBugSplitTimer = 0.35;
@@ -927,23 +934,107 @@ function threadTouchesZone(trail, zone) {
   return false;
 }
 
+function isFatalErrImmuneToForceQuit(e) {
+  return !!(e && e.type === 'GHOST_PROCESS' && e.ghostPhase === 2);
+}
+
+function isLivingMiraiLegionCore(game, e) {
+  return !!(
+    e &&
+    (e.type === 'POLYMORPH' || e.type === 'METAMORPH') &&
+    e.miraiLegionId &&
+    game.miraiLegions &&
+    game.miraiLegions.has(e.miraiLegionId)
+  );
+}
+
+function countLivingLegionBots(game, legionId) {
+  if (!legionId || !Array.isArray(game.enemies)) return 0;
+  let count = 0;
+  for (const o of game.enemies) {
+    if (o && o.type === 'BOTNET' && o.miraiLegionId === legionId) count++;
+  }
+  return count;
+}
+
+function notifyFatalErrImmune(game, fq, e) {
+  if (!e || !fq) return;
+  if (!fq.immuneNotifiedIds) fq.immuneNotifiedIds = new Set();
+  if (fq.immuneNotifiedIds.has(e.id)) return;
+  fq.immuneNotifiedIds.add(e.id);
+  e.hitFlash = Math.max(e.hitFlash || 0, 0.22);
+  game.spawnDeleteBurst(e.x, e.y, COLORS.ghostViolet, 8, 115);
+  game.spawnDeleteBurst(e.x, e.y, '#f5f8ff', 4, 85);
+  if (game.synth && game.synth.playArmorPing) game.synth.playArmorPing();
+  game.spawnPopup(
+    clamp(e.x, 82, LOGICAL_W - 82),
+    Math.max(46, e.y - 36),
+    'FATAL.ERR // IMMUNE!',
+    COLORS.ghostViolet,
+    1.45
+  );
+}
+
+function countPendingForceQuitEnemies(game, fq) {
+  if (!fq || !Array.isArray(fq.queue)) return 0;
+  let count = 0;
+  for (const task of fq.queue) {
+    if (task.kind === 'ENEMY' && task.ref && game.enemies.includes(task.ref) && !isFatalErrImmuneToForceQuit(task.ref)) {
+      count++;
+    }
+  }
+  return count;
+}
+
+function shuffleInPlace(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+}
+
 function collectForceQuitTargets(game, fq, minAt, maxAt) {
   const zone = fq.lockedZone;
+  const isCapped = Number.isFinite(fq.entityLimit);
+  const remainingSlots = isCapped
+    ? Math.max(0, fq.entityLimit - (fq.entitiesPurged || 0) - countPendingForceQuitEnemies(game, fq))
+    : Infinity;
+  const enemyCandidates = [];
   const fresh = [];
 
   for (const e of game.enemies) {
     if (!e || e.ghostOffscreen || e.bitBugHidden) continue;
     if (isPointInForceQuitZone(zone, e.y)) {
-      if (!fq.queuedEnemyIds.has(e.id)) {
-        fq.queuedEnemyIds.add(e.id);
-        fresh.push({ kind: 'ENEMY', id: e.id, ref: e });
+      if (isFatalErrImmuneToForceQuit(e)) {
+        notifyFatalErrImmune(game, fq, e);
+        continue;
       }
+      if (fq.queuedEnemyIds.has(e.id)) continue;
+      // Under a life-scaled cap (< 5 lives), pick individual Mirai Legion Botnets first so shattering
+      // a core cannot chain-delete extra Botnets beyond the player's entity cap; once all Botnets fall,
+      // the exposed core joins the pool automatically.
+      if (isCapped && isLivingMiraiLegionCore(game, e) && countLivingLegionBots(game, e.miraiLegionId) > 0) {
+        continue;
+      }
+      enemyCandidates.push(e);
     } else if (e.type === 'SENTRY' && (e.shieldHp || 0) > 0 && (e.shieldProg || 0) >= 0.35) {
       // ByteShield protruding across the boundary line into the purged zone
       if (isPointInForceQuitZone(zone, e.y + 30) && !fq.queuedShieldIds.has(e.id)) {
         fq.queuedShieldIds.add(e.id);
         fresh.push({ kind: 'SHIELD', id: e.id, ref: e });
       }
+    }
+  }
+
+  if (enemyCandidates.length > 0 && remainingSlots > 0) {
+    shuffleInPlace(enemyCandidates);
+    const takeCount = isCapped ? Math.min(remainingSlots, enemyCandidates.length) : enemyCandidates.length;
+    for (let i = 0; i < takeCount; i++) {
+      const e = enemyCandidates[i];
+      fq.queuedEnemyIds.add(e.id);
+      fresh.push({ kind: 'ENEMY', id: e.id, ref: e });
     }
   }
   for (const ew of game.enforcerWings) {
@@ -983,12 +1074,7 @@ function collectForceQuitTargets(game, fq, minAt, maxAt) {
   }
 
   // Shuffle into random destruction order and spread evenly + jittered across [minAt, maxAt]
-  for (let i = fresh.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    const tmp = fresh[i];
-    fresh[i] = fresh[j];
-    fresh[j] = tmp;
-  }
+  shuffleInPlace(fresh);
   const span = Math.max(0.05, maxAt - minAt);
   for (let i = 0; i < fresh.length; i++) {
     const frac = fresh.length <= 1 ? Math.random() * 0.25 : (i / (fresh.length - 1));
@@ -1015,19 +1101,23 @@ export function beginForceQuitPurge(game) {
   fq.queuedElectroRefs = new Set();
   fq.queuedSparkRefs = new Set();
   fq.queuedShieldIds = new Set();
+  fq.immuneNotifiedIds = new Set();
+  fq.entityLimit = getForceQuitEntityLimit(game.lives);
+  fq.entitiesPurged = 0;
   fq.purgedCount = 0;
 
   // Consume only the confirmation tap frame — user CAN continue firing normally during the 4.0s purge!
   game.tapFireBuffer = 0;
   game.freshFirePress = false;
 
-  // Spread all currently captured targets randomly over 0.10s .. 3.76s (within the 4.0s purge window!)
-  collectForceQuitTargets(game, fq, 0.10, FORCE_QUIT_DUR - 0.24);
+  // Spread captured targets randomly over 0.10s .. 3.65s (leaving a brief beat for any exposed Legion core)
+  collectForceQuitTargets(game, fq, 0.10, FORCE_QUIT_DUR - 0.35);
   if (game.synth && game.synth.playForceQuitStart) game.synth.playForceQuitStart();
   game.shake = Math.max(game.shake, 0.22);
+  const capTag = Number.isFinite(fq.entityLimit) ? `MAX ${fq.entityLimit}` : 'ALL';
   const label = fq.lockedZone === 'PLAYER'
-    ? 'FORCE QUIT // PLAYER ZONE!'
-    : 'FORCE QUIT // ENEMY ZONE!';
+    ? `FORCE QUIT // PLAYER ZONE (${capTag})!`
+    : `FORCE QUIT // ENEMY ZONE (${capTag})!`;
   game.spawnPopup(LOGICAL_W * 0.5, fq.lockedZone === 'PLAYER' ? PLAYER_MIN_Y + 42 : 168, label, COLORS.ghostCyan, 1.55);
 }
 
@@ -1052,6 +1142,7 @@ export function updateForceQuit(game, dt, hooks) {
   }
 
   if (fq.phase === 'PURGING') {
+    const isCapped = Number.isFinite(fq.entityLimit);
     fq.elapsed += dt;
     fq.timer = Math.max(0, fq.timer - dt);
     if (fq.sfxCooldown > 0) fq.sfxCooldown = Math.max(0, fq.sfxCooldown - dt);
@@ -1059,9 +1150,11 @@ export function updateForceQuit(game, dt, hooks) {
       game.powerup.slots.PURGE = clamp((fq.timer / Math.max(0.1, fq.maxTimer)) * POWERUP_MAX_ENERGY, 0, POWERUP_MAX_ENERGY);
     }
 
-    // Dynamically pick up threats drifting into the locked zone during the active purge window
-    if (fq.timer > 0.14) {
-      collectForceQuitTargets(game, fq, fq.elapsed + 0.05, Math.min(fq.maxTimer - 0.04, fq.elapsed + 0.34));
+    // Dynamically pick up threats drifting into the locked zone (and newly exposed Legion cores / freed cap slots)
+    if (fq.timer > 0.04) {
+      const winStart = fq.elapsed + 0.04;
+      const winEnd = Math.max(winStart, Math.min(fq.maxTimer - 0.02, fq.elapsed + 0.30));
+      collectForceQuitTargets(game, fq, winStart, winEnd);
     }
 
     const playPop = (isBig) => {
@@ -1079,28 +1172,42 @@ export function updateForceQuit(game, dt, hooks) {
       game.spawnDeleteBurst(x, y, COLORS.ghostViolet, big ? 8 : 3, big ? 130 : 75, 'PLAYER');
     };
 
+    const tryPurgeEnemyRef = (targetRef, playAudio = true) => {
+      const ei = game.enemies.indexOf(targetRef);
+      if (ei < 0) return false;
+      const e = game.enemies[ei];
+      if (isFatalErrImmuneToForceQuit(e)) {
+        notifyFatalErrImmune(game, fq, e);
+        return false;
+      }
+      if (isCapped && (fq.entitiesPurged || 0) >= fq.entityLimit) return false;
+      if (isCapped && isLivingMiraiLegionCore(game, e) && countLivingLegionBots(game, e.miraiLegionId) > 0) {
+        fq.queuedEnemyIds.delete(e.id);
+        return false;
+      }
+      const ex = e.x;
+      const ey = e.y;
+      const isBig = !!(e.isElite || e.isMaster || e.type === 'GHOST_PROCESS');
+      if (e.type === 'SENTRY' && (e.shieldHp || 0) > 0) {
+        e.shieldHp = 0;
+        e.shieldProg = 0;
+        e.shieldState = 'BROKEN';
+      }
+      spawnPurgeBlast(ex, ey, isBig ? 44 : 28, isBig);
+      if (playAudio) playPop(isBig);
+      hooks.destroyEnemy(game, ei, true, { source: 'PURGE', fromForceQuit: true, singleEntityPurge: isCapped });
+      fq.entitiesPurged = (fq.entitiesPurged || 0) + 1;
+      fq.purgedCount++;
+      return true;
+    };
+
     for (let qi = fq.queue.length - 1; qi >= 0; qi--) {
       const task = fq.queue[qi];
       if (task.at > fq.elapsed) continue;
       fq.queue.splice(qi, 1);
 
       if (task.kind === 'ENEMY') {
-        const ei = game.enemies.indexOf(task.ref);
-        if (ei >= 0) {
-          const e = game.enemies[ei];
-          const ex = e.x;
-          const ey = e.y;
-          const isBig = !!(e.isElite || e.isMaster || e.type === 'GHOST_PROCESS');
-          if (e.type === 'SENTRY' && (e.shieldHp || 0) > 0) {
-            e.shieldHp = 0;
-            e.shieldProg = 0;
-            e.shieldState = 'BROKEN';
-          }
-          spawnPurgeBlast(ex, ey, isBig ? 44 : 28, isBig);
-          playPop(isBig);
-          hooks.destroyEnemy(game, ei, true, { source: 'PURGE', fromForceQuit: true });
-          fq.purgedCount++;
-        }
+        tryPurgeEnemyRef(task.ref, true);
       } else if (task.kind === 'SHIELD') {
         const e = task.ref;
         if (e && game.enemies.includes(e) && (e.shieldHp || 0) > 0) {
@@ -1163,13 +1270,18 @@ export function updateForceQuit(game, dt, hooks) {
     }
 
     if (fq.timer <= 0.001) {
-      // Final sweep of anything left in queue at the exact end timestamp
+      // Final sweep of anything left in queue at the exact end timestamp (respecting cap & Fatal.ERR immunity)
       for (const rem of fq.queue) {
         if (rem.kind === 'ENEMY') {
-          const ei = game.enemies.indexOf(rem.ref);
-          if (ei >= 0) {
-            spawnPurgeBlast(rem.ref.x, rem.ref.y, 32, false);
-            hooks.destroyEnemy(game, ei, true, { source: 'PURGE', fromForceQuit: true });
+          tryPurgeEnemyRef(rem.ref, false);
+        } else if (rem.kind === 'SHIELD') {
+          const e = rem.ref;
+          if (e && game.enemies.includes(e) && (e.shieldHp || 0) > 0) {
+            e.shieldHp = 0;
+            e.shieldProg = 0;
+            e.shieldState = 'BROKEN';
+            spawnPurgeBlast(e.x, e.y + 26, 36, false);
+            fq.purgedCount++;
           }
         } else if (rem.kind === 'BULLET') {
           const bi = game.enemyBullets.indexOf(rem.ref);
@@ -1186,6 +1298,22 @@ export function updateForceQuit(game, dt, hooks) {
         } else if (rem.kind === 'SPARK') {
           const spi = game.pulsarSparks.indexOf(rem.ref);
           if (spi >= 0) game.pulsarSparks.splice(spi, 1);
+        }
+      }
+      // Spend any remaining entity cap slots on valid targets (e.g., a Mirai Legion core whose final Botnet just popped)
+      if (!isCapped || (fq.entitiesPurged || 0) < fq.entityLimit) {
+        const leftovers = game.enemies.filter(e =>
+          e &&
+          !e.ghostOffscreen &&
+          !e.bitBugHidden &&
+          !isFatalErrImmuneToForceQuit(e) &&
+          isPointInForceQuitZone(fq.lockedZone, e.y) &&
+          (!isCapped || !(isLivingMiraiLegionCore(game, e) && countLivingLegionBots(game, e.miraiLegionId) > 0))
+        );
+        shuffleInPlace(leftovers);
+        for (const e of leftovers) {
+          if (isCapped && (fq.entitiesPurged || 0) >= fq.entityLimit) break;
+          tryPurgeEnemyRef(e, false);
         }
       }
       fq.queue = [];

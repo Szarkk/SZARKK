@@ -219,6 +219,18 @@ export const GHOST_DROP_PURGE = 0.10;           // 10% Purge Capsule drop chance
 export const PURGE_POWERUP_START_SECTOR = 10;   // Purge Capsule (Force Quit) unlocks Sector 10+
 export const FORCE_QUIT_TOGGLE_INTERVAL = 1.0;  // 1.0s alternation between Enemy Zone & Player Dodge Zone
 export const FORCE_QUIT_DUR = 4.0;              // Random staggered purge across 4.0s window (player can fire while purging!)
+export const FORCE_QUIT_LIMIT_BY_LIVES = {      // Random purgeable entity cap by current lives (5+ lives = ALL)
+  1: 6,
+  2: 10,
+  3: 14,
+  4: 18
+};
+export function getForceQuitEntityLimit(lives) {
+  const n = Math.floor(Number.isFinite(lives) ? lives : 3);
+  if (n >= 5) return Infinity;
+  if (n <= 1) return FORCE_QUIT_LIMIT_BY_LIVES[1];
+  return FORCE_QUIT_LIMIT_BY_LIVES[n] ?? FORCE_QUIT_LIMIT_BY_LIVES[3];
+}
 
 export const MIRAI_LASER_DMG_MULT = 0.67;       // 33% damage resistance vs Continuous Laser for Mirai Legion Poly/Botnets & Solo Polymorphs
 export const MIRAI_LEGION_POLY_HP = 20;         // Mirai Legion [Offense] Polymorph has 20 HP; killing it destroys its Botnets too!
@@ -326,14 +338,15 @@ export const CHAIN_LIGHTNING_JUMP_RANGE = 200;  // Extended 200px edge-to-edge c
 export const CHAIN_LIGHTNING_MAX_JUMPS = 8;     // Jumps to up to 8 additional targets
 export const CHAIN_LIGHTNING_DMG = 1.0;         // 1.0 base damage per hit & jump
 export const CHAIN_LIGHTNING_REPEL_DIST = 114;  // Enemy plane bounce-off distance (~3 planes = 3 * 38px)
-export const CHAIN_LIGHTNING_DISABLE_DUR = 4.0; // Disables repelled enemy firing for 4.0 seconds
-export const CHAIN_LIGHTNING_SHIELD_DUR = 2.0;  // 2.0s defensive electric shock invincibility & repel aura on fire
-export const CHAIN_LIGHTNING_CANNON_CHARGE_DUR = 4.0; // 4.0s no-shoot overlay charge bar for Electro Ball Cannon
+export const CHAIN_LIGHTNING_DISABLE_DUR = 3.0; // Disables repelled enemy firing for 3.0 seconds
+export const CHAIN_LIGHTNING_SHIELD_DUR = 1.0;  // 1.0s defensive electric shock invincibility & repel aura on fire
+export const CHAIN_LIGHTNING_CANNON_CHARGE_DUR = 4.0;      // 4.0s no-shoot overlay charge bar for Electro Ball Cannon (solo)
+export const CHAIN_LIGHTNING_CANNON_DUAL_CHARGE_DUR = 3.0; // 3.0s faster Electro Ball Cannon charge bar while Dual Fighter is active!
 export const CHAIN_LIGHTNING_CANNON_SPEED = 500;      // Upward Electro Ball Cannon velocity
 export const CHAIN_LIGHTNING_CANNON_AOE_RADIUS = 78;  // +40% AoE radius (56 -> 78px, ~156px diameter!)
 export const CHAIN_LIGHTNING_CANNON_DMG = 6.0;        // 6.0 damage across AoE & up to 6 chain jumps
 export const CHAIN_LIGHTNING_CANNON_MAX_JUMPS = 6;    // Lightning chain jumps to up to 6 other targets
-export const CHAIN_LIGHTNING_CANNON_DISABLE_DUR = 5.0;// Disables direct-hit target's ranged/summon/botnet attacks for 5.0s
+export const CHAIN_LIGHTNING_CANNON_DISABLE_DUR = 3.0;// Disables hit target's ranged/summon/botnet attacks for 3.0s
 export const CHAIN_LIGHTNING_ATOMIC_DELAY = 0.20;     // Dual Fighter: 0.2s pause after 1st Cannon AoE animation finishes
 export const CHAIN_LIGHTNING_ATOMIC_MAT_DUR = 0.50;   // Dual Fighter: 0.5s atomic electro ball materialization before 2nd blast
 export const CHAIN_LIGHTNING_ATOMIC_AOE_RADIUS = Math.round(CHAIN_LIGHTNING_CANNON_AOE_RADIUS * 1.20); // 94px (+20% bigger 2nd AoE!)
@@ -680,7 +693,7 @@ export const ARCHIVE_ENTRIES = [
     ],
     specRows: [
       { label: 'ELECTRO CANNON', value: `Don't shoot ${CHAIN_LIGHTNING_CANNON_CHARGE_DUR}s -> ${CHAIN_LIGHTNING_CANNON_DMG}.0 DMG AOE + ${CHAIN_LIGHTNING_CANNON_DISABLE_DUR}s attack disable` },
-      { label: 'DUAL FIGHTER', value: `${CHAIN_LIGHTNING_ATOMIC_DELAY}s after 1st Cannon AoE: ${CHAIN_LIGHTNING_ATOMIC_MAT_DUR}s atomic orb -> ${CHAIN_LIGHTNING_ATOMIC_AOE_RADIUS}px (+20%) AoE w/ pushback & ${CHAIN_LIGHTNING_CANNON_DISABLE_DUR}s disable`, tone: 'strong' },
+      { label: 'DUAL FIGHTER', value: `${CHAIN_LIGHTNING_CANNON_DUAL_CHARGE_DUR}s Cannon charge • ${CHAIN_LIGHTNING_ATOMIC_DELAY}s after 1st AoE: ${CHAIN_LIGHTNING_ATOMIC_MAT_DUR}s atomic orb -> ${CHAIN_LIGHTNING_ATOMIC_AOE_RADIUS}px (+20%) AoE w/ pushback & ${CHAIN_LIGHTNING_CANNON_DISABLE_DUR}s disable`, tone: 'strong' },
       { label: 'SHOCK SHIELD', value: `${CHAIN_LIGHTNING_SHIELD_DUR}s invuln aura • Repels ships (${CHAIN_LIGHTNING_DISABLE_DUR}s off) • 1.5 DMG ricochet` },
       { label: 'ON DEATH', value: `Cross Lightning 1-SHOTS everything in cross + ${CHAIN_LIGHTNING_DMG}.0 chains` },
       { label: 'WEAK VS', value: 'Pulsars (-50% DMG, no chain) • Cannot chain ByteShields', tone: 'warn' }
@@ -850,15 +863,17 @@ export const ARCHIVE_ENTRIES = [
     statBoxes: [
       { label: 'ZONE SELECT', value: 'NO TIMER', sub: 'ENEMY / DODGE', tone: 'buff' },
       { label: 'PURGE TIME', value: `${FORCE_QUIT_DUR.toFixed(1)}s`, sub: 'FREE TO FIRE', tone: 'ammo' },
-      { label: 'EFFECT', value: 'INSTA-KILL', sub: 'ALL IN ZONE', tone: 'cannon' }
+      { label: 'EFFECT', value: `${FORCE_QUIT_LIMIT_BY_LIVES[1]}–${FORCE_QUIT_LIMIT_BY_LIVES[4]} / ALL`, sub: 'BY LIVES', tone: 'cannon' }
     ],
     specRows: [
       { label: 'HOW TO USE', value: 'Alternates between Enemy Zone & Player Dodge Zone (no timer) — tap Fire to lock' },
-      { label: 'PURGE FIELD', value: `Staggered ${FORCE_QUIT_DUR.toFixed(1)}s wipe; you can keep firing normally while purging!` },
+      { label: 'ENTITY CAP', value: `1♥:${FORCE_QUIT_LIMIT_BY_LIVES[1]} • 2♥:${FORCE_QUIT_LIMIT_BY_LIVES[2]} • 3♥:${FORCE_QUIT_LIMIT_BY_LIVES[3]} • 4♥:${FORCE_QUIT_LIMIT_BY_LIVES[4]} • 5♥:ALL random entities (incl. split bugs, segments & Legion Botnets)` },
+      { label: 'IMMUNITY', value: 'Ghost Process 2nd form (FATAL.ERR) is immune to Force Quit', tone: 'warn' },
+      { label: 'PURGE FIELD', value: `Staggered ${FORCE_QUIT_DUR.toFixed(1)}s wipe (also clears zone hazards); free to fire while purging!` },
       { label: 'SPECIAL', value: 'Works even while Fatal.ERR burns & disables your Power-Up Gauge!', tone: 'strong' },
       { label: 'HOW TO GET', value: `${_fmtSec(PURGE_POWERUP_START_SECTOR)}+ • ${_fmtPct(GHOST_DROP_PURGE)} Ghost Process / Fatal.ERR • Light Prism pool` }
     ],
-    fullDesc: `Obsidian Aurora Purge Capsule (${_fmtSec(PURGE_POWERUP_START_SECTOR)}+ • ${_fmtPct(GHOST_DROP_PURGE)} Ghost Process & Fatal.ERR drop, plus floating capsules, 1UP reserves & Light Prism pool) — once activated, an Obsidian Aurora glitch zone preview alternates between the upper Enemy Zone and lower Player Dodge Zone with no placement timer. Tap Fire to engulf the highlighted zone in a glitch containment field for ${FORCE_QUIT_DUR.toFixed(1)}s (you can continue firing while purging!), terminating every enemy, Sentry ByteShield, Enforcer Wing, Flux/Null Thread, bullet & Pulsar hazard inside in random staggered order with Zero-Day-style Obsidian Aurora glitch explosions. Immune to Fatal.ERR's 8-second burning-gauge power-up lockout!`,
+    fullDesc: `Obsidian Aurora Purge Capsule (${_fmtSec(PURGE_POWERUP_START_SECTOR)}+ • ${_fmtPct(GHOST_DROP_PURGE)} Ghost Process & Fatal.ERR drop, plus floating capsules, 1UP reserves & Light Prism pool) — once activated, an Obsidian Aurora glitch zone preview alternates between the upper Enemy Zone and lower Player Dodge Zone with no placement timer. Tap Fire to engulf the highlighted zone in a glitch containment field for ${FORCE_QUIT_DUR.toFixed(1)}s (you can continue firing while purging!), clearing projectiles, threads, Enforcer Wings & protruding shields while randomly terminating enemy entities scaled to your remaining lives: ${FORCE_QUIT_LIMIT_BY_LIVES[1]} at 1 life, ${FORCE_QUIT_LIMIT_BY_LIVES[2]} at 2 lives, ${FORCE_QUIT_LIMIT_BY_LIVES[3]} at 3 lives (default), ${FORCE_QUIT_LIMIT_BY_LIVES[4]} at 4 lives, and ALL purgeable entities at 5 lives — counting individual cell-divided Bit Bugs, individual serpent segments, and Mirai Legion Botnets. Ghost Process 2nd form (FATAL.ERR) is immune to Force Quit! Still usable during Fatal.ERR's 8-second burning-gauge power-up lockout.`,
     desc: ''
   },
   {
@@ -969,7 +984,7 @@ export const ARCHIVE_ENTRIES = [
       { text: '75% LASER & ARC RESIST', cls: 'warn' },
       { text: `DROP: ${_fmtPct(BIT_BUG_DROP_CIPHER)}C / ${_fmtPct(BIT_BUG_DROP_BEACON)}B`, cls: 'gold' }
     ],
-    desc: `Alien digital grid crawler (${_fmtSec(BIT_BUG_START_SECTOR)}+, max ${BIT_BUG_MAX_INITIAL} per round start). Materializes straight into formation from thin air (matching standard wave-entry timing) at ${BIT_BUG_INIT_HP} HP in Cipher crimson/purple/blue armor and never shoots. Each initial bug independently waits ${BIT_BUG_FIRST_SPLIT_MIN.toFixed(0)}–${BIT_BUG_FIRST_SPLIT_MAX.toFixed(0)}s in formation before dividing into ${BIT_BUG_SPLIT_COUNT} blue/purple/red ${BIT_BUG_CLONE_HP}-HP bugs that glide slowly across the grid. Every division rolls a ${_fmtPct(BIT_BUG_DOUBLE_SPLIT_CHANCE)} chance for 2 daughters to stay fertile instead of 1 (marked by a pulsing red core), and each fertile bug independently divides every ${BIT_BUG_SPLIT_MIN.toFixed(0)}–${BIT_BUG_SPLIT_MAX.toFixed(0)}s (unsynchronized, up to ${BIT_BUG_MAX_DIVISIONS} generations, capped at ${BIT_BUG_MAX_LINEAGE_ALIVE} living per lineage). Defeating any fertile Bit Bug before max divisions rolls a ${_fmtPct(BIT_BUG_DEATH_SPLIT_CHANCE)} chance to immediately split 1→${BIT_BUG_SPLIT_COUNT} with ${BIT_BUG_DEATH_SPLIT_IFRAMES.toFixed(1)}s spawn invincibility frames (suppressed by Force Quit). Both initial and divided Bit Bugs resist Continuous Laser & all Arc Wave / Arc Cannon damage by 75%. Initial Bit Bugs cannot be infected by Polymorphs or Mirai Legions (cell-divided clones can still be infected). Clearing a full lineage rolls ${_fmtPct(BIT_BUG_DROP_CIPHER)} Cipher Capsule (Bit Render) and ${_fmtPct(BIT_BUG_DROP_BEACON)} Pulse Beacon.`
+    desc: `Alien digital grid crawler (${_fmtSec(BIT_BUG_START_SECTOR)}+, max ${BIT_BUG_MAX_INITIAL} per round start). Materializes straight into position from thin air (matching standard wave-entry timing) at ${BIT_BUG_INIT_HP} HP in Cipher crimson/purple/blue armor and never shoots. Immediately begins walking across the grid once materialized while each initial bug independently counts down ${BIT_BUG_FIRST_SPLIT_MIN.toFixed(0)}–${BIT_BUG_FIRST_SPLIT_MAX.toFixed(0)}s before dividing into ${BIT_BUG_SPLIT_COUNT} blue/purple/red ${BIT_BUG_CLONE_HP}-HP crawlers. Every division rolls a ${_fmtPct(BIT_BUG_DOUBLE_SPLIT_CHANCE)} chance for 2 daughters to stay fertile instead of 1 (marked by a pulsing red core), and each fertile bug independently divides every ${BIT_BUG_SPLIT_MIN.toFixed(0)}–${BIT_BUG_SPLIT_MAX.toFixed(0)}s (unsynchronized, up to ${BIT_BUG_MAX_DIVISIONS} generations, capped at ${BIT_BUG_MAX_LINEAGE_ALIVE} living per lineage). Defeating any fertile Bit Bug before max divisions rolls a ${_fmtPct(BIT_BUG_DEATH_SPLIT_CHANCE)} chance to immediately split 1→${BIT_BUG_SPLIT_COUNT} with ${BIT_BUG_DEATH_SPLIT_IFRAMES.toFixed(1)}s spawn invincibility frames (suppressed by Force Quit). Both initial and divided Bit Bugs resist Continuous Laser & all Arc Wave / Arc Cannon damage by 75%. Initial Bit Bugs cannot be infected by Polymorphs or Mirai Legions (cell-divided clones can still be infected). Clearing a full lineage rolls ${_fmtPct(BIT_BUG_DROP_CIPHER)} Cipher Capsule (Bit Render) and ${_fmtPct(BIT_BUG_DROP_BEACON)} Pulse Beacon.`
   },
   {
     id: 'GHOST_PROCESS',
@@ -983,7 +998,7 @@ export const ARCHIVE_ENTRIES = [
       { text: '2-HIT FIREBALL MARK', cls: 'emerald' },
       { text: `DROP: ${_fmtPct(GHOST_DROP_PURGE)} PURGE`, cls: '' }
     ],
-    desc: `Obsidian Aurora floating glitch skull (${_fmtSec(GHOST_PROCESS_START_SECTOR)}+, ${GHOST_PROCESS_HP} HP) drifting at electro-ball speed and wrapping off-screen to emerge from another edge (never counts as re-entry). Fires oversized 3x glitch fireballs (2 hits to kill!): the 1st unshielded hit burns your Power-Up Gauge (${GHOST_FATAL_BURN_DUR.toFixed(0)}s) and marks you with a subtle burning aura for ${GHOST_FIRE_AURA_DUR.toFixed(0)}s — hitting a 2nd fireball or ANY Ghost/Fatal.ERR death explosion while marked kills you! Defeating 1st form bursts a ${GHOST_BLAST_RADIUS}px glitch flame cutting power-up DMG by 50% for ${GHOST_BLAST_DEBUFF_DUR.toFixed(0)}s. If alive for ${GHOST_TRANSFORM_DELAY.toFixed(0)}s (max 1 active at a time), mutates into distorted 2nd form FATAL.ERR (${GHOST_FATAL_HP} HP, no ranged shots): locks on at 100% chance ${GHOST_FATAL_FIRST_LOCK_MIN.toFixed(0)}–${GHOST_FATAL_FIRST_LOCK_MAX.toFixed(0)}s after morphing for ${GHOST_FATAL_LOCK_DUR.toFixed(0)}s at half speed, then enters a ${GHOST_FATAL_LOCK_COOLDOWN.toFixed(0)}s cooldown (regenerating ${GHOST_FATAL_REGEN_AMT} HP every ${GHOST_FATAL_REGEN_INTERVAL}s for ${GHOST_FATAL_REGEN_DUR.toFixed(0)}s) before retrying lock-on at ${_fmtPct(GHOST_FATAL_RELOCK_CHANCE)}. Touching FATAL.ERR wipes ALL shields at once (including Prism Shields), or deducts 2 lives if unshielded! Defeating FATAL.ERR bursts a ${GHOST_FATAL_BLAST_RADIUS}px (+20%) flame burning your Power-Up Gauge for ${GHOST_FATAL_BURN_DUR.toFixed(0)}s (only Force Quit / Purge allowed). ${_fmtPct(GHOST_DROP_PURGE)} Purge Capsule drop.`
+    desc: `Obsidian Aurora floating glitch skull (${_fmtSec(GHOST_PROCESS_START_SECTOR)}+, ${GHOST_PROCESS_HP} HP) drifting at electro-ball speed and wrapping off-screen to emerge from another edge (never counts as re-entry). Fires oversized 3x glitch fireballs (2 hits to kill!): the 1st unshielded hit burns your Power-Up Gauge (${GHOST_FATAL_BURN_DUR.toFixed(0)}s) and marks you with a subtle burning aura for ${GHOST_FIRE_AURA_DUR.toFixed(0)}s — hitting a 2nd fireball or ANY Ghost/Fatal.ERR death explosion while marked kills you! Defeating 1st form bursts a ${GHOST_BLAST_RADIUS}px glitch flame cutting power-up DMG by 50% for ${GHOST_BLAST_DEBUFF_DUR.toFixed(0)}s. If alive for ${GHOST_TRANSFORM_DELAY.toFixed(0)}s (max 1 active at a time), mutates into distorted 2nd form FATAL.ERR (${GHOST_FATAL_HP} HP, no ranged shots): locks on at 100% chance ${GHOST_FATAL_FIRST_LOCK_MIN.toFixed(0)}–${GHOST_FATAL_FIRST_LOCK_MAX.toFixed(0)}s after morphing for ${GHOST_FATAL_LOCK_DUR.toFixed(0)}s at half speed, then enters a ${GHOST_FATAL_LOCK_COOLDOWN.toFixed(0)}s cooldown (regenerating ${GHOST_FATAL_REGEN_AMT} HP every ${GHOST_FATAL_REGEN_INTERVAL}s for ${GHOST_FATAL_REGEN_DUR.toFixed(0)}s) before retrying lock-on at ${_fmtPct(GHOST_FATAL_RELOCK_CHANCE)}. Touching FATAL.ERR wipes ALL shields at once (including Prism Shields), or deducts 2 lives if unshielded! FATAL.ERR is immune to Force Quit. Defeating FATAL.ERR bursts a ${GHOST_FATAL_BLAST_RADIUS}px (+20%) flame burning your Power-Up Gauge for ${GHOST_FATAL_BURN_DUR.toFixed(0)}s (only Force Quit / Purge allowed). ${_fmtPct(GHOST_DROP_PURGE)} Purge Capsule drop.`
   },
   {
     id: 'SENTRY',

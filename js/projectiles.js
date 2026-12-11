@@ -1373,7 +1373,7 @@ function disableEnemyFromLightningCannon(game, target, showPopup = false) {
     if (head) head.fireDisabledTimer = Math.max(head.fireDisabledTimer || 0, CHAIN_LIGHTNING_CANNON_DISABLE_DUR);
   }
   if (showPopup) {
-    game.spawnPopup(target.x, target.y - 26, 'ATTACKS DISABLED 5s!', COLORS.yellow, 1.25);
+    game.spawnPopup(target.x, target.y - 26, `ATTACKS DISABLED ${CHAIN_LIGHTNING_CANNON_DISABLE_DUR}s!`, COLORS.yellow, 1.25);
   }
   return true;
 }
@@ -1413,7 +1413,7 @@ function applyAtomicLightningPushback(game, e, cx, cy, aoeRadius) {
     e.origHomeX = e.homeX;
     e.origHomeY = e.homeY;
   }
-  const maxY = (e.type === 'GHOST_PROCESS' || (e.type === 'BIT_BUG' && e.isBitBugClone))
+  const maxY = (e.type === 'GHOST_PROCESS' || e.type === 'BIT_BUG')
     ? (LOGICAL_H - 96)
     : (PLAYER_MIN_Y - 28);
   e.bounceStartX = e.x;
@@ -1424,7 +1424,7 @@ function applyAtomicLightningPushback(game, e, cx, cy, aoeRadius) {
   e.bounceDur = 0.26;
   e.bounceToFormation = fromFormation;
   e.bouncePreserveShield = e.type === 'SENTRY' && e.shieldState === 'ACTIVE' && (e.shieldHp || 0) > 0;
-  if (e.type === 'BIT_BUG' && e.isBitBugClone) {
+  if (e.type === 'BIT_BUG') {
     e.bitBugBudT = 1;
   }
   e.state = 'BOUNCING';
@@ -1513,7 +1513,7 @@ function detonateElectroBallCannon(game, x, y, dmg, aoeRadius, directTarget = nu
     }
   }
   if (isAtomic && atomicDisabledCount > 0) {
-    game.spawnPopup(x, Math.max(46, y - 28), 'ATOMIC PULSE • DISABLED 5s!', COLORS.cyan, 1.25);
+    game.spawnPopup(x, Math.max(46, y - 28), `ATOMIC PULSE • DISABLED ${CHAIN_LIGHTNING_CANNON_DISABLE_DUR}s!`, COLORS.cyan, 1.25);
   }
 
   // Pop floating capsules caught in the AOE

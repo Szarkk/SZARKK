@@ -10,7 +10,7 @@
      multi-stage 32-bit Sega Saturn fireball explosions + hot pixel shrapnel.
    ========================================================================= */
 
-import { BEACON_DURATION, BEACON_PULSE_INTERVAL, BEACON_PULSE_RADIUS, BEACON_SHIELD_MAX_HP, COLORS, FORCE_QUIT_TOGGLE_INTERVAL, LOGICAL_H, LOGICAL_W, PLASMA_RING_RADIUS, PLAYER_MIN_Y, SENTRY_SHIELD_HALF_W } from '../config.js';
+import { BEACON_DURATION, BEACON_PULSE_INTERVAL, BEACON_PULSE_RADIUS, BEACON_SHIELD_MAX_HP, COLORS, FORCE_QUIT_TOGGLE_INTERVAL, LOGICAL_H, LOGICAL_W, PLASMA_RING_RADIUS, PLAYER_MIN_Y, SENTRY_SHIELD_HALF_W, getForceQuitEntityLimit } from '../config.js';
 import { clamp } from '../utils.js';
 
 // Saved Palette A ("Obsidian Aurora") stops reserved for upcoming enemy
@@ -2984,8 +2984,16 @@ export function drawForceQuitOverlay(ctx, game, time = 0) {
   ctx.fillRect(2, y1 - 5, brLen, 3); ctx.fillRect(2, y1 - 2 - brLen, 3, brLen);
   ctx.fillRect(LOGICAL_W - 2 - brLen, y1 - 5, brLen, 3); ctx.fillRect(LOGICAL_W - 5, y1 - 2 - brLen, 3, brLen);
 
-  // 5) Crisp floating status pill right next to the dividing line
-  const pillW = isSelecting ? 262 : 254;
+  // 5) Crisp floating status pill right next to the dividing line (auto-sized so cap tags never clip)
+  ctx.font = '400 7.9px "Silkscreen", ui-monospace, monospace';
+  const zName = activeZone === 'PLAYER' ? 'PLAYER ZONE' : 'ENEMY ZONE';
+  const activeLimit = isSelecting ? getForceQuitEntityLimit(game.lives) : fq.entityLimit;
+  const capTag = Number.isFinite(activeLimit) ? `MAX ${activeLimit}` : 'ALL';
+  const progTag = Number.isFinite(activeLimit) ? `${fq.entitiesPurged || 0}/${activeLimit}` : 'ALL';
+  const txt = isSelecting
+    ? `FORCE QUIT: ${zName} (${capTag}) • TAP FIRE`
+    : `PURGING ${zName} [${progTag}] // ${fq.timer.toFixed(1)}s`;
+  const pillW = clamp(Math.max(254, Math.ceil(ctx.measureText(txt).width) + 22), 254, LOGICAL_W - 16);
   const pillH = 19;
   const pillX = Math.round(LOGICAL_W * 0.5 - pillW * 0.5);
   const pillY = activeZone === 'PLAYER' ? (PLAYER_MIN_Y + 8) : (PLAYER_MIN_Y - pillH - 8);
@@ -3007,13 +3015,8 @@ export function drawForceQuitOverlay(ctx, game, time = 0) {
     ctx.fillRect(pillX + 4, pillY + pillH - 3, Math.round((pillW - 8) * barRatio), 2);
   }
 
-  ctx.font = '400 7.9px "Silkscreen", ui-monospace, monospace';
   ctx.textAlign = 'center';
   ctx.fillStyle = '#f5f8ff';
-  const zName = activeZone === 'PLAYER' ? 'PLAYER ZONE' : 'ENEMY ZONE';
-  const txt = isSelecting
-    ? `FORCE QUIT: ${zName} • TAP FIRE`
-    : `PURGING ${zName} // ${fq.timer.toFixed(1)}s`;
   ctx.fillText(txt, LOGICAL_W * 0.5, isSelecting ? (pillY + 12.2) : (pillY + 11.5));
   ctx.restore();
 }

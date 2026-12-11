@@ -14,6 +14,7 @@ import {
   BIT_RENDER_SHOT_COST,
   CANNON_AUTO_FIRE_DELAY,
   CHAIN_LIGHTNING_CANNON_CHARGE_DUR,
+  CHAIN_LIGHTNING_CANNON_DUAL_CHARGE_DUR,
   CHAIN_LIGHTNING_MAX_SHOTS,
   COLORS,
   CYAN_SHOT_ENERGY_COST,
@@ -36,7 +37,8 @@ import {
   YELLOW_SHOT_ENERGY_COST,
   ZERO_DAY_BONUS_DMG_MULT,
   ZERO_DAY_BONUS_DUR,
-  ZERO_DAY_CHARGE_DUR
+  ZERO_DAY_CHARGE_DUR,
+  getForceQuitEntityLimit
 } from './config.js';
 import { clamp, writeLS } from './utils.js';
 import { activateReadyPowerup, getActivePowerups, getPausedPowerups, getPowerupDisplayName } from './powerups.js';
@@ -2136,7 +2138,8 @@ export function updateStatusPills(game) {
         refs.fill.style.width = `${pct}%`;
       } else if (type === 'YELLOW') {
         const shotsLeft = Math.max(0, Math.min(CHAIN_LIGHTNING_MAX_SHOTS, Math.ceil((energy - 0.01) / YELLOW_SHOT_ENERGY_COST)));
-        const ch = clamp((p.lightningCannonCharge || 0) / Math.max(0.1, CHAIN_LIGHTNING_CANNON_CHARGE_DUR), 0, 1);
+        const cannonChargeDur = p.dual ? CHAIN_LIGHTNING_CANNON_DUAL_CHARGE_DUR : CHAIN_LIGHTNING_CANNON_CHARGE_DUR;
+        const ch = clamp((p.lightningCannonCharge || 0) / Math.max(0.1, cannonChargeDur), 0, 1);
         const isCharged = ch >= 0.999;
         if (refs.elName) {
           refs.elName.textContent = isCharged
@@ -2296,18 +2299,24 @@ export function updateStatusPills(game) {
         const fq = game.forceQuitState;
         if (fq && fq.phase === 'PURGING') {
           const zLbl = fq.lockedZone === 'PLAYER' ? 'DODGE' : 'ENEMY';
+          const isCapped = Number.isFinite(fq.entityLimit);
+          const cntLbl = isCapped ? `${fq.entitiesPurged || 0}/${fq.entityLimit}` : 'ALL';
           if (refs.elName) {
             refs.elName.textContent = compact ? `PURGE ${zLbl}` : `FORCE QUIT // PURGING ${zLbl}`;
           }
-          refs.elVal.textContent = `${Math.max(0, fq.timer || 0).toFixed(1)}s`;
+          refs.elVal.textContent = compact
+            ? cntLbl
+            : `${cntLbl} • ${Math.max(0, fq.timer || 0).toFixed(1)}s`;
           refs.fill.style.width = `${clamp(((fq.timer || 0) / Math.max(0.1, fq.maxTimer || FORCE_QUIT_DUR)) * 100, 0, 100)}%`;
         } else {
+          const limit = getForceQuitEntityLimit(game.lives);
+          const capLbl = Number.isFinite(limit) ? `${limit} MAX` : 'ALL';
           const zLbl = (fq && fq.zone === 'PLAYER') ? 'PLAYER ZONE' : 'ENEMY ZONE';
           const zShort = (fq && fq.zone === 'PLAYER') ? 'DODGE' : 'ENEMY';
           if (refs.elName) {
             refs.elName.textContent = compact ? `F-QUIT:${zShort}` : `FORCE QUIT // ${zLbl}`;
           }
-          refs.elVal.textContent = 'TAP';
+          refs.elVal.textContent = capLbl;
           refs.fill.style.width = '100%';
         }
       }

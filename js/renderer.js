@@ -6,6 +6,7 @@ import {
   BOTNET_LOCK_DUR,
   CANNON_AUTO_FIRE_DELAY,
   CHAIN_LIGHTNING_CANNON_CHARGE_DUR,
+  CHAIN_LIGHTNING_CANNON_DUAL_CHARGE_DUR,
   CHAIN_LIGHTNING_JUMP_RANGE,
   CHAIN_LIGHTNING_RANGE,
   CHAIN_LIGHTNING_SHIELD_DUR,
@@ -1088,8 +1089,9 @@ export function renderFrame(game) {
       drawLightningShield(ctx, px, py, game.player.dual, game.clock, shieldFade, isPixelPlayerFx, 'front');
     }
 
-    // Electro Thunder-Nova nose charge ready glint when Electro Ball Cannon 4s overlay charge is full!
-    if ((game.player.lightningCannonCharge || 0) >= CHAIN_LIGHTNING_CANNON_CHARGE_DUR) {
+    // Electro Thunder-Nova nose charge ready glint when Electro Ball Cannon overlay charge is full (4s solo / 3s Dual)!
+    const cannonChargeDur = game.player.dual ? CHAIN_LIGHTNING_CANNON_DUAL_CHARGE_DUR : CHAIN_LIGHTNING_CANNON_CHARGE_DUR;
+    if ((game.player.lightningCannonCharge || 0) >= cannonChargeDur) {
       if (isPixelPlayerFx) {
         drawPixelElectroNoseReady(ctx, px, py, game.player.dual, game.clock);
       } else {

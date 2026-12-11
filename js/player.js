@@ -19,6 +19,7 @@ import {
   CHAIN_LIGHTNING_BURST_COUNT,
   CHAIN_LIGHTNING_BURST_INTERVAL,
   CHAIN_LIGHTNING_CANNON_CHARGE_DUR,
+  CHAIN_LIGHTNING_CANNON_DUAL_CHARGE_DUR,
   CHAIN_LIGHTNING_SHIELD_DUR,
   COLORS,
   CYAN_SHOT_ENERGY_COST,
@@ -102,6 +103,7 @@ export function createPlayerState() {
     lightningActiveTimer: 0,
     lightningShieldTimer: 0,
     lightningCannonCharge: 0,
+    _lightningCannonReady: false,
     bitRenderCooldown: 0,
     bitRenderNextSide: 0,
     _wasDual: false,
@@ -1266,26 +1268,36 @@ export function updatePlayer(game, dt) {
   }
 
   // 4) Yellow Chain Lightning layer:
-  //    - Overlay 4.0s Electro Ball Cannon charge bar fills while user is NOT shooting!
-  //    - Firing when charged unleashes the 3-dmg Electro Ball Cannon (moderate 2-Elite AOE, max 2 chain jumps, 5s disable!).
-  //    - Any Chain Lightning fire grants a 2.0s defensive electric shock invincibility + repel aura!
+  //    - Overlay Electro Ball Cannon charge bar fills while user is NOT shooting (4.0s solo / 3.0s Dual Fighter)!
+  //    - Firing when charged unleashes the Electro Ball Cannon (AOE + chains + 3.0s attack disable; Dual adds atomic 2nd AoE!).
+  //    - Any Chain Lightning fire grants a 1.0s defensive electric shock invincibility + repel aura!
   if (fireJammed || fireSuppressed || !hasYellow) {
     p.lightningBurstLeft = 0;
     p.lightningBurstTimer = 0;
     p.lightningBurstExclude = null;
-    if (!hasYellow) p.lightningCannonCharge = 0;
+    if (!hasYellow) {
+      p.lightningCannonCharge = 0;
+      p._lightningCannonReady = false;
+    }
   } else {
+    const cannonChargeDur = p.dual ? CHAIN_LIGHTNING_CANNON_DUAL_CHARGE_DUR : CHAIN_LIGHTNING_CANNON_CHARGE_DUR;
+    if ((p.lightningCannonCharge || 0) < cannonChargeDur) {
+      p._lightningCannonReady = false;
+    }
     const isActivelyShooting = wantsFire || game.redLaserActive || p.lightningBurstLeft > 0 || aw.phase === 'CANNON_CHARGING';
     if (!isActivelyShooting && !inBannerOrCleared) {
       const prevCharge = p.lightningCannonCharge || 0;
-      p.lightningCannonCharge = Math.min(CHAIN_LIGHTNING_CANNON_CHARGE_DUR, prevCharge + dt);
-      if (prevCharge < CHAIN_LIGHTNING_CANNON_CHARGE_DUR && p.lightningCannonCharge >= CHAIN_LIGHTNING_CANNON_CHARGE_DUR) {
+      const wasReady = !!p._lightningCannonReady;
+      p.lightningCannonCharge = Math.min(cannonChargeDur, prevCharge + dt);
+      if (!wasReady && p.lightningCannonCharge >= cannonChargeDur) {
+        p._lightningCannonReady = true;
         game.synth.playArmorPing();
         game.spawnPopup(p.x, p.y - 34, 'ELECTRO CANNON READY!', COLORS.yellow, 1.15);
       }
-    } else if (isActivelyShooting && (p.lightningCannonCharge || 0) < CHAIN_LIGHTNING_CANNON_CHARGE_DUR) {
-      // Attacking before the 4s Electro Ball charge finishes resets the charge back to 0!
+    } else if (isActivelyShooting && (p.lightningCannonCharge || 0) < cannonChargeDur) {
+      // Attacking before the Electro Ball charge finishes resets the charge back to 0!
       p.lightningCannonCharge = 0;
+      p._lightningCannonReady = false;
     }
 
     if (p.lightningBurstLeft > 0) {
@@ -1305,9 +1317,10 @@ export function updatePlayer(game, dt) {
           p.lightningCooldown = CHAIN_LIGHTNING_BURST_COOLDOWN * fireMult;
         }
       }
-    } else if (wantsFire && (p.lightningCannonCharge || 0) >= CHAIN_LIGHTNING_CANNON_CHARGE_DUR) {
+    } else if (wantsFire && (p.lightningCannonCharge || 0) >= cannonChargeDur) {
       const fireMult = getPlayerFireCooldownMult(game);
       p.lightningCannonCharge = 0;
+      p._lightningCannonReady = false;
       p.lightningShieldTimer = CHAIN_LIGHTNING_SHIELD_DUR;
       fireElectroBallCannon(game, baseDmg);
       consumePowerupEnergy(game, 'YELLOW', YELLOW_SHOT_ENERGY_COST);
