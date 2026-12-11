@@ -450,6 +450,46 @@ export class SynthEngine {
     this.tone(480, 1120, 0.14, 'triangle', 0.05, 0.05);
   }
 
+  playWraithDart() {
+    this.tone(920, 320, 0.10, 'sawtooth', 0.055, 0);
+    this.tone(1360, 620, 0.08, 'triangle', 0.045, 0.02);
+  }
+
+  playWraithBladeThrow() {
+    this.tone(1480, 420, 0.12, 'sawtooth', 0.08, 0);
+    this.tone(2100, 960, 0.09, 'square', 0.045, 0.015);
+  }
+
+  playWraithBladeRegrow() {
+    this.tone(540, 1380, 0.14, 'triangle', 0.065, 0);
+    this.tone(1080, 1860, 0.11, 'sine', 0.05, 0.045);
+  }
+
+  playWraithSpin() {
+    this.tone(260, 620, 0.16, 'sawtooth', 0.075, 0);
+    this.tone(520, 980, 0.14, 'square', 0.04, 0.03);
+  }
+
+  playSpoofFakeout() {
+    this.tone(680, 1180, 0.07, 'square', 0.048, 0);
+    this.tone(1040, 520, 0.09, 'triangle', 0.042, 0.045);
+  }
+
+  playRazorDeflect() {
+    this.tone(1620, 2380, 0.07, 'triangle', 0.075, 0);
+    this.tone(960, 1440, 0.055, 'square', 0.035, 0.015);
+  }
+
+  playRazorSlice() {
+    this.tone(1120, 380, 0.085, 'sawtooth', 0.065, 0);
+    this.tone(1740, 820, 0.06, 'triangle', 0.04, 0.012);
+  }
+
+  playRazorBreak() {
+    this.tone(1280, 240, 0.18, 'sawtooth', 0.11, 0);
+    this.tone(860, 170, 0.22, 'square', 0.08, 0.03);
+  }
+
   startTractorBeam() {
     if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.tractorOsc) return;
     try {

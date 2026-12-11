@@ -52,6 +52,9 @@ import {
   SENTRY_DROP_PLASMA,
   SENTRY_DROP_PURPLE,
   SOLO_POLY_PAYLOAD_DROP,
+  WING_BLADES_DURATION,
+  WRAITH_DROP_CIPHER,
+  WRAITH_DROP_RAZOR,
   YELLOW_POWERUP_START_SECTOR,
   ZERO_DAY_BONUS_DUR,
   ZERO_DAY_CHARGE_DUR
@@ -63,6 +66,12 @@ import {
   isGaugeBurnActive,
   resetForceQuitState
 } from './ghost_bitbug.js';
+import {
+  activateWingBlades,
+  createWingBladesState,
+  resetWingBladesState,
+  syncWingBladesDualTransition
+} from './wraith_razor.js';
 
 export function createPowerupState() {
   return {
@@ -77,6 +86,7 @@ export function createPowerupState() {
       BEACON: 0,
       FORCEFIELD: 0,
       CIPHER: 0,
+      RAZOR: 0,
       PURGE: 0
     },
     order: [],  // Active distinct power-up types (max 6) in collection order
@@ -362,6 +372,18 @@ function pausePowerupSlot(game, type) {
       cipherDualBonusGranted: !!(game.powerup && game.powerup.cipherDualBonusGranted)
     };
     game.player.bitRenderCooldown = 0;
+  } else if (type === 'RAZOR' && game.wingBladesState) {
+    const ws = game.wingBladesState;
+    snapshot = {
+      timer: ws.timer || 0,
+      maxTimer: ws.maxTimer || WING_BLADES_DURATION,
+      uses: ws.uses || 0,
+      maxUses: ws.maxUses || 20,
+      blades: [...(ws.blades || [0, 0, 0, 0])],
+      spinAngle: ws.spinAngle || 0,
+      lastDual: !!ws.lastDual
+    };
+    resetWingBladesState(game);
   } else if (type === 'PURGE' && game.forceQuitState) {
     snapshot = { zone: game.forceQuitState.zone || 'ENEMY', phase: 'SELECTING' };
     resetForceQuitState(game);
@@ -442,7 +464,14 @@ function resumeNextPausedPowerup(game) {
           }
         }
       }
-    } else if (type === 'PURGE' && game.forceQuitState) {
+    } else if (type === 'RAZOR' && snapshot) {
+    const ws = createWingBladesState();
+    Object.assign(ws, snapshot, {
+      blades: [...(snapshot.blades || [0, 0, 0, 0])]
+    });
+    game.wingBladesState = ws;
+    syncWingBladesDualTransition(game);
+  } else if (type === 'PURGE' && game.forceQuitState) {
       resetForceQuitState(game);
       game.forceQuitState.phase = 'SELECTING';
       game.forceQuitState.zone = (snapshot && snapshot.zone) || 'ENEMY';
@@ -473,6 +502,7 @@ export function clearActivePowerup(game) {
   game.powerup.slots.BEACON = 0;
   game.powerup.slots.FORCEFIELD = 0;
   game.powerup.slots.CIPHER = 0;
+  game.powerup.slots.RAZOR = 0;
   game.powerup.slots.PURGE = 0;
   game.powerup.order = [];
   game.powerup.paused = [];
@@ -485,6 +515,7 @@ export function clearActivePowerup(game) {
   resetZeroDayState(game);
   resetPulseBeaconState(game);
   resetForcefieldState(game);
+  resetWingBladesState(game);
   resetForceQuitState(game);
   game.plasmaRings = [];
   game.zeroDayBolts = [];
@@ -541,6 +572,8 @@ export function removePowerupSlot(game, type, silent = false) {
     resetPulseBeaconState(game);
   } else if (type === 'FORCEFIELD') {
     resetForcefieldState(game);
+  } else if (type === 'RAZOR') {
+    resetWingBladesState(game);
   } else if (type === 'PURGE') {
     resetForceQuitState(game);
   } else if (type === 'CIPHER' && game.player) {
@@ -583,9 +616,11 @@ export function removePowerupSlot(game, type, silent = false) {
                     ? 'FORCEFIELD DOWN'
                     : (type === 'CIPHER'
                       ? 'BIT RENDER EMPTY'
-                      : (type === 'PURGE'
-                        ? 'FORCE QUIT COMPLETE'
-                        : (type === 'CLONE' ? 'CLONES EXPIRED' : 'ARC WAVE EMPTY')))))))));
+                      : (type === 'RAZOR'
+                        ? 'WING BLADES ENDED'
+                        : (type === 'PURGE'
+                          ? 'FORCE QUIT COMPLETE'
+                          : (type === 'CLONE' ? 'CLONES EXPIRED' : 'ARC WAVE EMPTY'))))))))));
       const col = type === 'CYAN'
         ? COLORS.cyan
         : (type === 'RED'
@@ -602,9 +637,11 @@ export function removePowerupSlot(game, type, silent = false) {
                     ? COLORS.forcefieldIce
                     : (type === 'CIPHER'
                       ? COLORS.cipherBrightRed
-                      : (type === 'PURGE'
-                        ? COLORS.ghostCyan
-                        : (type === 'CLONE' ? COLORS.clonePurple : COLORS.purpleBright)))))))));
+                      : (type === 'RAZOR'
+                        ? COLORS.wraithBright
+                        : (type === 'PURGE'
+                          ? COLORS.ghostCyan
+                          : (type === 'CLONE' ? COLORS.clonePurple : COLORS.purpleBright))))))))));
       game.spawnPopup(game.player.x, game.player.y - 28, label, col, 0.95);
     }
   }
@@ -743,6 +780,10 @@ export function rollEnemyCapsuleDrop(game, enemy, opts = null) {
   } else if (isMiraiLegionPoly) {
     // Mirai Legion Polymorph ONLY: drops Payload Capsule at typical Master rate (25%)!
     if (Math.random() < MIRAI_POLY_PAYLOAD_DROP) drops.push('PAYLOAD');
+  } else if (enemy.type === 'WRAITH') {
+    // Sector 5 Elite Wraith: Independent rolls — 10% Razor Capsule (Wing Blades), 1% Cipher Capsule (Bit Render)
+    if (Math.random() < WRAITH_DROP_RAZOR) drops.push('RAZOR');
+    if (Math.random() < WRAITH_DROP_CIPHER) drops.push('CIPHER');
   } else if (enemy.type === 'SENTRY') {
     // Sector 6 Elite Sentry: Independent rolls — 10% Forcefield, 1% Arc Wave, 1% Plasma Rings!
     if (Math.random() < SENTRY_DROP_FORCEFIELD) drops.push('FORCEFIELD');
@@ -789,7 +830,7 @@ export function rollEnemyCapsuleDrop(game, enemy, opts = null) {
       const picked = pickRandomCapsuleType(effSec, game.sectorWave || 1, game.hardMode, game.isChallengeStage, ['PAYLOAD']);
       if (picked && Math.random() < 0.04) drops.push(picked);
     }
-  } else if (enemy.type === 'V1_ENFORCER' || enemy.type === 'CENTOID') {
+  } else if (enemy.type === 'V1_ENFORCER' || enemy.type === 'LANCER' || enemy.type === 'CENTOID') {
     // Advanced Tier (V1 Enforcer / Centoid): 1% total drop chance
     if (Math.random() < 0.01) {
       const picked = pickRandomCapsuleType(effSec, game.sectorWave || 1, game.hardMode, game.isChallengeStage, ['PAYLOAD']);
@@ -825,6 +866,7 @@ function capsuleColorForType(type) {
   if (type === 'BEACON') return COLORS.beaconEmerald;
   if (type === 'FORCEFIELD') return COLORS.forcefieldIce;
   if (type === 'CIPHER') return COLORS.cipherBrightRed;
+  if (type === 'RAZOR') return COLORS.wraithBright;
   if (type === 'PURGE') return COLORS.ghostIndigo;
   return COLORS.nullRed;
 }
@@ -1176,6 +1218,14 @@ export function collectCapsule(game, cap) {
       ? `BIT RENDER RECHARGED (${grantedShots})!`
       : (isStacking ? `STACKED // BIT RENDER (${grantedShots})!` : `BIT RENDER! (${grantedShots}x X-SLASH)`);
     game.spawnPopup(game.player.x, game.player.y - 36, label, COLORS.cipherBrightRed, 1.45);
+  } else if (cap.type === 'RAZOR') {
+    activateWingBlades(game);
+    const isDual = !!(game.player && game.player.dual);
+    const title = isDual ? 'SPINNING SWORDS!' : 'WING BLADES!';
+    const label = alreadyHasSame
+      ? (isDual ? 'SPINNING SWORDS RECHARGED!' : 'WING BLADES RECHARGED!')
+      : (isStacking ? `STACKED // ${title}` : `${title} (${Math.round(WING_BLADES_DURATION)}s)`);
+    game.spawnPopup(game.player.x, game.player.y - 36, label, COLORS.wraithBright, 1.45);
   } else if (cap.type === 'PURGE') {
     if (!game.forceQuitState) game.forceQuitState = createForceQuitState();
     const fq = game.forceQuitState;
@@ -1214,6 +1264,7 @@ export function getPowerupDisplayName(type, compact = false) {
   if (type === 'BEACON') return compact ? 'BEACON' : 'PULSE BEACON';
   if (type === 'FORCEFIELD') return compact ? 'FORCEFIELD' : 'FORCEFIELD';
   if (type === 'CIPHER') return compact ? 'BIT RNDR' : 'BIT RENDER';
+  if (type === 'RAZOR') return compact ? 'BLADES' : 'WING BLADES';
   if (type === 'PURGE') return compact ? 'F-QUIT' : 'FORCE QUIT';
   return 'POWER-UP';
 }

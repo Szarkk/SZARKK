@@ -33,6 +33,8 @@ import {
   PULSAR_FORMATIONS,
   SENTRY_FORMATIONS,
   SWAY_MODES,
+  VANGUARD_FORMATIONS,
+  WRAITH_FORMATIONS,
   beginChallengeStage,
   beginSector,
   buildStandardWaveQueue,
@@ -63,19 +65,23 @@ import {
 } from './formation_designer.js';
 import { getLegionSlotPosition } from './mirai.js';
 import { isGaugeBurnActive, resetForceQuitState } from './ghost_bitbug.js';
+import { resetWingBladesState, syncWingBladesDualTransition } from './wraith_razor.js';
 import { hideAllOverlays, openModal, resetInputs, updateHUD, updateStatusPills } from './ui.js';
 import { getAurexSkinMeta, getEnemySkinMeta } from './skins.js';
 
 export const SANDBOX_ENEMIES = [
   { id: 'DRONE', label: 'DRONE', cls: 'sbx-c-cyan' },
   { id: 'INTERCEPTOR', label: 'INTERCEPTOR', cls: 'sbx-c-gold' },
+  { id: 'SPOOF', label: 'SPOOF', cls: 'sbx-c-spoof' },
   { id: 'BOTNET', label: 'BOTNET', cls: 'sbx-c-payload' },
   { id: 'V1_ENFORCER', label: 'V1 ENFORCER', cls: 'sbx-c-amber' },
+  { id: 'LANCER', label: 'LANCER', cls: 'sbx-c-lancer' },
   { id: 'CENTOID', label: 'CENTOID', cls: 'sbx-c-green' },
   { id: 'FLUX_ENFORCER', label: 'ELITE FLUX', cls: 'sbx-c-cyan' },
   { id: 'NULL_ENFORCER', label: 'ELITE NULL', cls: 'sbx-c-red' },
   { id: 'POLYMORPH', label: 'POLYMORPH', cls: 'sbx-c-payload' },
   { id: 'BIT_BUG', label: 'BIT BUG', cls: 'sbx-c-cipher' },
+  { id: 'WRAITH', label: 'WRAITH', cls: 'sbx-c-razor' },
   { id: 'SENTRY', label: 'SENTRY', cls: 'sbx-c-sentry' },
   { id: 'ALPHA_CENTOID', label: 'SUPER CENTOID', cls: 'sbx-c-pink' },
   { id: 'PULSAR', label: 'PULSAR', cls: 'sbx-c-yellow' },
@@ -93,6 +99,7 @@ export const SANDBOX_CAPSULES = [
   { id: 'RED', label: 'LASER', cls: 'sbx-c-red' },
   { id: 'PURPLE', label: 'ARC WAVE', cls: 'sbx-c-purple' },
   { id: 'CIPHER', label: 'BIT RENDER', cls: 'sbx-c-cipher' },
+  { id: 'RAZOR', label: 'WING BLADES', cls: 'sbx-c-razor' },
   { id: 'YELLOW', label: 'LIGHTNING', cls: 'sbx-c-yellow' },
   { id: 'CLONE', label: 'CLONES', cls: 'sbx-c-clone' },
   { id: 'PLASMA', label: 'PLASMA', cls: 'sbx-c-plasma' },
@@ -134,8 +141,14 @@ function getFormationTierPreset(style) {
   if (SENTRY_FORMATIONS.includes(s)) {
     return { fixedRoster: false, defaultSec: 6, defaultHard: false, hint: 'DEFAULT: SEC 06 • SETS TOP ENFORCERS & DIFFICULTY' };
   }
+  if (WRAITH_FORMATIONS.includes(s)) {
+    return { fixedRoster: false, defaultSec: 5, defaultHard: false, hint: 'DEFAULT: SEC 05+ / HARD • SWAPS ENABLED IN LIVE WAVES' };
+  }
   if (MIRAI_FORMATIONS.includes(s)) {
     return { fixedRoster: false, defaultSec: 5, defaultHard: false, hint: 'DEFAULT: SEC 05 • SETS TOP ENFORCERS & DIFFICULTY' };
+  }
+  if (VANGUARD_FORMATIONS.includes(s)) {
+    return { fixedRoster: false, defaultSec: 1, defaultHard: false, hint: s === 'MIRAGE_SWEEP' ? 'DEFAULT: SEC 01 W2+ • SPOOF DECOY FORMATION' : 'DEFAULT: SEC 01 W3+ • LANCER SIEGE FORMATION' };
   }
   if (CENTOID_FORMATIONS.includes(s)) {
     return { fixedRoster: false, defaultSec: 4, defaultHard: false, hint: 'DEFAULT: SEC 04 • SEC 07+ UPGRADES SUPER CENTOID' };
@@ -504,6 +517,7 @@ export function startSandboxMode(game) {
 export function clearSandboxArena(game, keepCapsules = false) {
   game.enemies = [];
   game.enemyBullets = [];
+  game.wraithBlades = [];
   game.enforcerWings = [];
   game.threadTrails = [];
   game.electroBalls = [];
@@ -1686,10 +1700,12 @@ function populateSandboxDom(game) {
       selFmt.appendChild(og);
     };
     addGroup('BASE FORMATIONS (5)', BASE_FORMATION_STYLES);
+    addGroup('VANGUARD FORMATIONS [SEC 01 W2+] (2)', VANGUARD_FORMATIONS);
     addGroup('BREACH FORMATIONS [SEC 03+] (3)', BREACH_FORMATIONS);
     addGroup('CENTOID FORMATIONS [SEC 04+] (4)', CENTOID_FORMATIONS);
     addGroup('BIT BUG FORMATIONS [SEC 04+ / 10+] (2)', BIT_BUG_FORMATIONS);
     addGroup('MIRAI LEGION FORMATIONS [SEC 05+] (3)', MIRAI_FORMATIONS);
+    addGroup('WRAITH FORMATIONS [SEC 05+ / HARD] (3)', WRAITH_FORMATIONS);
     addGroup('SENTRY FORMATIONS [SEC 06+] (3)', SENTRY_FORMATIONS);
     addGroup('PULSAR FORMATIONS [SEC 07+] (4)', PULSAR_FORMATIONS);
     addGroup('CENTOPHAGE FORMATIONS [SEC 08+] (5)', CENTOPHAGE_FORMATIONS);
@@ -1988,6 +2004,7 @@ export function bindSandboxEvents(game) {
     if (e && e.currentTarget) e.currentTarget.blur();
     game.player.dual = !game.player.dual;
     syncBitRenderDualTransition(game);
+    syncWingBladesDualTransition(game);
     game.clampPlayerPosition();
     game.synth.playRescue();
     game.spawnPopup(

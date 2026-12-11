@@ -76,6 +76,11 @@ import {
   drawPixelCapsule,
   drawTractorBeam
 } from './sprites.js';
+import {
+  drawPlayerWingBlades,
+  drawWraithBlades,
+  drawWraithTelegraphs
+} from './wraith_razor.js';
 
 const FONT_ARCADE_DISPLAY = '"Silkscreen", ui-monospace, monospace';
 const FONT_ARCADE_UI = '"Silkscreen", ui-monospace, monospace';
@@ -716,6 +721,9 @@ export function renderFrame(game) {
   }
 
   // 5) Enemies + Tractor Capacitor Shield ring & fixed drop-lane telegraph during BEAM_APPROACH
+  // Wraith speed-burst afterimages, ranged lock sightlines & melee blitz stop-point reticles
+  drawWraithTelegraphs(ctx, game, game.clock);
+
   // First draw subtle predatory hunt lock-lines for any Master Centophage chasing an entity!
   if (game.centoidChains && game.centoidChains.size > 0) {
     for (const chain of game.centoidChains.values()) {
@@ -1233,6 +1241,9 @@ export function renderFrame(game) {
       drawPlayerForcefield(ctx, game.player, game.forcefieldState, game.clock, isPixelPlayerFx);
     }
 
+    // Wing Blades (Solo: 2 bladed wings per side) / Spinning Swords (Dual: 4 clockwise giant blades)
+    drawPlayerWingBlades(ctx, game, game.clock, isPixelPlayerFx);
+
     // Subtle 10s Obsidian Aurora burning aura after a 1st Ghost Process Fireball hit
     if ((game.player.ghostFireAuraTimer || 0) > 0) {
       drawGhostFirePlayerAura(ctx, game.player, game.clock, isPixelPlayerFx);
@@ -1499,6 +1510,9 @@ export function renderFrame(game) {
       drawElectroAtomicOrb(ctx, orb, game.clock, isPixelPlayerFx);
     }
   }
+
+  // Detached Wraith ranged razor wing-blades (block Homing Missiles!)
+  drawWraithBlades(ctx, game, game.clock, isPixelEnemyFx);
 
   // 10c) Full-Screen Death Cross Lightning (copied across BOTH 32-Bit AND Alpha Test skins!)
   if (game.deathCrossLightnings && game.deathCrossLightnings.length > 0) {

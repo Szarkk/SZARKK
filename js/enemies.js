@@ -47,6 +47,12 @@ import {
   HARD_FIELD_ELITES_TRIGGER,
   HARD_FIELD_MIN_POWERUPS,
   HARD_MODE_MAX_UNLOCK_SECTOR,
+  LANCER_DIVE_FIRE_INTERVAL,
+  LANCER_HP,
+  LANCER_LANE_SWAY_AMP,
+  LANCER_MARCH_BRACE_SPEED,
+  LANCER_MARCH_FAST_SPEED,
+  LANCER_START_WAVE,
   LOGICAL_H,
   LOGICAL_W,
   MASTER_ABDUCTION_CHANCE,
@@ -92,6 +98,11 @@ import {
   SENTRY_SHIELD_HP,
   SENTRY_SHIELD_MAT_DUR,
   SENTRY_START_SECTOR,
+  SPOOF_DIVE_RATE_MULT,
+  SPOOF_EARLY_BREAK_CHANCE,
+  SPOOF_FAKEOUT_CHANCE,
+  SPOOF_HP,
+  SPOOF_START_WAVE,
   STANDARD_WAVES_PER_SECTOR,
   TRACTOR_INITIAL_DELAY,
   TRACTOR_INTERVAL,
@@ -101,6 +112,9 @@ import {
   V1_BUFF_AOE_RADIUS,
   V1_ENFORCER_HP,
   V1_SYNERGY_RADIUS,
+  WRAITH_HP,
+  WRAITH_MELEE_COOLDOWN,
+  WRAITH_START_SECTOR,
   ZERO_DAY_BONUS_DMG_MULT
 } from './config.js';
 import { clamp, evalCubic, lerp } from './utils.js';
@@ -113,7 +127,7 @@ import {
   spawnCapsule,
   syncBitRenderDualTransition
 } from './powerups.js';
-import { handleFatalErrPlayerContact, isLightningShieldActive, isPlasmaShieldActive } from './player.js';
+import { handleFatalErrPlayerContact, handleWraithMeleeSpinContact, isLightningShieldActive, isPlasmaShieldActive } from './player.js';
 import {
   handleEnforcerDestroyed,
   spawnEnforcerWing,
@@ -149,8 +163,19 @@ import {
   updateBitBug,
   updateGhostProcess
 } from './ghost_bitbug.js';
+import {
+  getWraithMoveSpeed,
+  initWraithFields,
+  isWraithSpinningMelee,
+  syncWingBladesDualTransition,
+  updateWraith
+} from './wraith_razor.js';
 
 export const BASE_FORMATION_STYLES = ['PHALANX', 'CHEVRON', 'TWIN_FLANKS', 'DIAMOND', 'ARCH'];
+export const VANGUARD_FORMATIONS = [
+  'MIRAGE_SWEEP',
+  'LANCER_SPEARHEAD'
+];
 export const BREACH_FORMATIONS = [
   'BREACH_POLYMORPH_NEST',
   'BREACH_BOTNET_PINCER',
@@ -171,6 +196,11 @@ export const MIRAI_FORMATIONS = [
   'MIRAI_LEGION_SPEAR',
   'MIRAI_LEGION_BASTION',
   'MIRAI_TWIN_VECTOR'
+];
+export const WRAITH_FORMATIONS = [
+  'BLADE_SWARM',
+  'RAZOR_CITADEL',
+  'DRAGONFLY_NEST'
 ];
 export const SENTRY_FORMATIONS = [
   'SENTRY_BYTESHIELD_LINE',
@@ -210,10 +240,12 @@ export const GHOST_FORMATIONS = [
 ];
 export const FORMATION_STYLES = [
   ...BASE_FORMATION_STYLES,
+  ...VANGUARD_FORMATIONS,
   ...BREACH_FORMATIONS,
   ...CENTOID_FORMATIONS,
   ...BIT_BUG_FORMATIONS,
   ...MIRAI_FORMATIONS,
+  ...WRAITH_FORMATIONS,
   ...SENTRY_FORMATIONS,
   ...PULSAR_FORMATIONS,
   ...CENTOPHAGE_FORMATIONS,
@@ -427,7 +459,7 @@ function scheduleMidWaveSpawns(game, effSec, style, fullFormation = false) {
 function getSectorDebutFormations(effSec, isFullWave = false) {
   if (effSec === POLYMORPH_START_SECTOR) return BREACH_FORMATIONS;        // Sec 03: Botnets & Solo Polymorph
   if (effSec === CENTOID_START_SECTOR) return [...CENTOID_FORMATIONS, ...BIT_BUG_EARLY_FORMATIONS]; // Sec 04: Centoids & Cipher Matrix (Bit Bug)
-  if (effSec === MIRAI_LEGION_START_SECTOR) return MIRAI_FORMATIONS;      // Sec 05: Mirai Legion
+  if (effSec === MIRAI_LEGION_START_SECTOR) return [...MIRAI_FORMATIONS, ...WRAITH_FORMATIONS]; // Sec 05: Mirai Legion & Wraith
   if (effSec === SENTRY_START_SECTOR) return SENTRY_FORMATIONS;           // Sec 06: Sentries + Master Enforcers
   if (effSec === PULSAR_START_SECTOR) return PULSAR_FORMATIONS;           // Sec 07: Pulsars (+ Super Centoid on W4)
   if (effSec === CENTOPHAGE_START_SECTOR) {
@@ -453,10 +485,13 @@ export function prepareStandardWave(game, waveNum) {
   // Build eligible formation pool by sector unlocks (Hard Mode unlocks all up to HARD_MODE_MAX_UNLOCK_SECTOR!)
   const fullFormation = !!game.hardMode || waveNum >= STANDARD_WAVES_PER_SECTOR;
   const pool = [...BASE_FORMATION_STYLES];
+  if (game.hardMode || secForUnlocks >= 2 || waveNum >= SPOOF_START_WAVE) pool.push('MIRAGE_SWEEP');
+  if (game.hardMode || secForUnlocks >= 2 || waveNum >= LANCER_START_WAVE) pool.push('LANCER_SPEARHEAD');
   if (secForUnlocks >= POLYMORPH_START_SECTOR) pool.push(...BREACH_FORMATIONS);
   if (secForUnlocks >= CENTOID_START_SECTOR) pool.push(...CENTOID_FORMATIONS);
   if (secForUnlocks >= BIT_BUG_START_SECTOR) pool.push(...BIT_BUG_EARLY_FORMATIONS);
   if (secForUnlocks >= MIRAI_LEGION_START_SECTOR) pool.push(...MIRAI_FORMATIONS);
+  if (secForUnlocks >= WRAITH_START_SECTOR) pool.push(...WRAITH_FORMATIONS);
   if (secForUnlocks >= SENTRY_START_SECTOR) pool.push(...SENTRY_FORMATIONS);
   if (secForUnlocks >= PULSAR_START_SECTOR) pool.push(...PULSAR_FORMATIONS);
   if (secForUnlocks >= CENTOPHAGE_START_SECTOR) {
@@ -486,6 +521,12 @@ export function prepareStandardWave(game, waveNum) {
         if (nonDebut.length > 0) activePool = nonDebut;
       }
     }
+  }
+
+  // Normal Mode Sector 01 milestone waves showcase Spoof (Wave 2) and Lancer (Wave 3) clearly
+  if (!game.hardMode && effSec === 1) {
+    if (waveNum === SPOOF_START_WAVE) activePool = ['MIRAGE_SWEEP'];
+    else if (waveNum === LANCER_START_WAVE) activePool = ['LANCER_SPEARHEAD'];
   }
 
   // Fresh formation geometry and sway mode every wave!
@@ -528,6 +569,7 @@ export function beginSector(game, num) {
   const effSec = game.getEffectiveSector ? game.getEffectiveSector() : num;
   game.enemies = [];
   game.enemyBullets = [];
+  game.wraithBlades = [];
   game.enforcerWings = [];
   game.threadTrails = [];
   if (game.centoidChains) game.centoidChains.clear();
@@ -618,6 +660,7 @@ export function beginChallengeStage(game, challengeNum) {
 
   game.enemies = [];
   game.enemyBullets = [];
+  game.wraithBlades = [];
   game.enforcerWings = [];
   game.threadTrails = [];
   if (game.centoidChains) game.centoidChains.clear();
@@ -2091,8 +2134,94 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
         { type: 'DRONE', homeX: 272, homeY: 338, rowIdx: 3, squad: 5 }
       );
     }
+  } else if (style === 'MIRAGE_SWEEP') {
+    // Sector 01 Wave 2+ Vanguard: Spoof decoy screen flanking twin V1 Enforcers (Cost 20)
+    [[176, 94], [304, 94]].forEach(([x, y], i) => {
+      slots.push({ type: 'V1_ENFORCER', homeX: x, homeY: y, rowIdx: 0, squad: i });
+    });
+    [[72, 118], [408, 118], [118, 174], [362, 174], [64, 234], [416, 234]].forEach(([x, y], i) => {
+      slots.push({ type: 'SPOOF', homeX: x, homeY: y, rowIdx: 1 + Math.floor(i / 2), squad: i % 2 });
+    });
+    [[188, 162], [240, 148], [292, 162], [178, 214], [240, 200], [302, 214]].forEach(([x, y], i) => {
+      slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: i < 3 ? 1 : 2, squad: i < 3 ? 2 : 3 });
+    });
+    [[146, 268], [208, 260], [272, 260], [334, 268]].forEach(([x, y], i) => {
+      slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 3, squad: 4 + (i % 2) });
+    });
+  } else if (style === 'LANCER_SPEARHEAD') {
+    // Sector 01 Wave 3+ Vanguard: 4 Lancers forming twin stepped-march siege lanes with Spoof flanks (Cost 26)
+    [[188, 88], [292, 88]].forEach(([x, y], i) => {
+      slots.push({ type: 'V1_ENFORCER', homeX: x, homeY: y, rowIdx: 0, squad: i });
+    });
+    [[108, 134], [372, 134], [176, 176], [304, 176]].forEach(([x, y], i) => {
+      slots.push({ type: 'LANCER', homeX: x, homeY: y, rowIdx: i < 2 ? 1 : 2, squad: i % 2 });
+    });
+    [[58, 186], [422, 186], [96, 244], [384, 244]].forEach(([x, y], i) => {
+      slots.push({ type: 'SPOOF', homeX: x, homeY: y, rowIdx: 2 + Math.floor(i / 2), squad: 2 + (i % 2) });
+    });
+    [[240, 142], [240, 198], [164, 236], [316, 236]].forEach(([x, y], i) => {
+      slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 2, squad: 3 });
+    });
+    [[118, 294], [166, 290], [216, 286], [264, 286], [314, 290], [362, 294]].forEach(([x, y], i) => {
+      slots.push({ type: 'DRONE', homeX: x, homeY: y, rowIdx: 3, squad: 4 + (i % 2) });
+    });
+  } else if (style === 'BLADE_SWARM') {
+    // Sector 05+ / HARD Wraith formation: 3-Wraith razor crown over Lancer lanes & Spoof decoys (Cost 31)
+    [[116, 98], [240, 82], [364, 98]].forEach(([x, y], i) => {
+      slots.push({ type: 'WRAITH', homeX: x, homeY: y, rowIdx: 0, squad: i % 2 });
+    });
+    [[90, 164], [186, 152], [294, 152], [390, 164]].forEach(([x, y], i) => {
+      slots.push({ type: 'LANCER', homeX: x, homeY: y, rowIdx: 1, squad: i < 2 ? 0 : 1 });
+    });
+    [[56, 226], [140, 214], [240, 206], [340, 214], [424, 226], [240, 260]].forEach(([x, y], i) => {
+      slots.push({ type: 'SPOOF', homeX: x, homeY: y, rowIdx: 2, squad: 2 + (i % 2) });
+    });
+    [[102, 276], [182, 274], [298, 274], [378, 276]].forEach(([x, y], i) => {
+      slots.push({ type: 'INTERCEPTOR', homeX: x, homeY: y, rowIdx: 3, squad: 4 });
+    });
+    [[64, 118], [416, 118], [148, 318], [332, 318]].forEach(([x, y], i) => {
+      slots.push({ type: 'BOTNET', homeX: x, homeY: y, rowIdx: 3, squad: 5 });
+    });
+  } else if (style === 'RAZOR_CITADEL') {
+    // Sector 05+ / HARD Wraith formation: 4 Wraith diamond surrounding Solo Polymorph + Lancer bastion (Cost 35)
+    [[240, 78], [98, 128], [382, 128], [240, 186]].forEach(([x, y], i) => {
+      slots.push({ type: 'WRAITH', homeX: x, homeY: y, rowIdx: i === 3 ? 2 : 0, squad: i % 2 });
+    });
+    slots.push({ type: 'POLYMORPH', homeX: 240, homeY: 132, rowIdx: 1, squad: 0 });
+    [[168, 108], [312, 108]].forEach(([x, y], i) => {
+      slots.push({ type: 'V1_ENFORCER', homeX: x, homeY: y, rowIdx: 0, squad: i });
+    });
+    [[74, 212], [164, 226], [316, 226], [406, 212]].forEach(([x, y], i) => {
+      slots.push({ type: 'LANCER', homeX: x, homeY: y, rowIdx: 2, squad: i < 2 ? 2 : 3 });
+    });
+    [[114, 278], [198, 274], [282, 274], [366, 278]].forEach(([x, y], i) => {
+      slots.push({ type: 'SPOOF', homeX: x, homeY: y, rowIdx: 3, squad: 4 });
+    });
+    [[60, 290], [156, 318], [324, 318], [420, 290]].forEach(([x, y], i) => {
+      slots.push({ type: 'BOTNET', homeX: x, homeY: y, rowIdx: 3, squad: 5 });
+    });
+  } else if (style === 'DRAGONFLY_NEST') {
+    // Sector 05+ / HARD Zero-Enforcer formation: Center Offense Mirai Legion flanked by 3 Wraiths & Spoofs (Cost 29)
+    miraiSpawns.push(
+      { type: 'MIRAI_LEGION_OFFENSE', arch: 'OFFENSE', homeX: 240, homeY: 158, delay: 0.4, tightSway: true }
+    );
+    [[240, 78], [86, 144], [394, 144]].forEach(([x, y], i) => {
+      slots.push({ type: 'WRAITH', homeX: x, homeY: y, rowIdx: 0, squad: i % 2 });
+    });
+    [[122, 232], [358, 232]].forEach(([x, y], i) => {
+      slots.push({ type: 'LANCER', homeX: x, homeY: y, rowIdx: 2, squad: i });
+    });
+    [[64, 212], [416, 212], [86, 286], [186, 282], [294, 282], [394, 286]].forEach(([x, y], i) => {
+      slots.push({ type: 'SPOOF', homeX: x, homeY: y, rowIdx: 3, squad: 2 + (i % 2) });
+    });
+    [[138, 92], [342, 92], [194, 326], [286, 326]].forEach(([x, y], i) => {
+      slots.push({ type: 'BOTNET', homeX: x, homeY: y, rowIdx: 3, squad: 4 + (i % 2) });
+    });
   } else {
     // 5 Base Formations: PHALANX, CHEVRON, TWIN_FLANKS, DIAMOND, ARCH
+    // Keep Sector 01 Wave 1 classic; weave Spoof flanks starting Wave 2 and Lancer wing slots starting Wave 3!
+    const allowSpoofInBase = !!game.hardMode || secForUnlocks >= 2 || waveNum >= SPOOF_START_WAVE;
+    const allowLancerInBase = !!game.hardMode || secForUnlocks >= 2 || waveNum >= LANCER_START_WAVE;
     top.types.forEach((type, idx) => {
       const pos = shapeSlotPosition(style, top.xs[idx], 92, 0, idx, top.types.length);
       slots.push({ type, homeX: pos.x, homeY: pos.y, rowIdx: 0, squad: idx % 2 });
@@ -2103,8 +2232,9 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
     for (let r = 0; r < interceptorRows; r++) {
       for (let c = 0; c < 6; c++) {
         const pos = shapeSlotPosition(style, 80 + c * 64, 152 + r * 42, 1 + r, c, 6);
+        const unitType = (allowLancerInBase && r === 0 && (c === 0 || c === 5)) ? 'LANCER' : 'INTERCEPTOR';
         slots.push({
-          type: 'INTERCEPTOR',
+          type: unitType,
           homeX: pos.x,
           homeY: pos.y,
           rowIdx: 1 + r,
@@ -2121,8 +2251,9 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
       const cols = partialSecondRow ? [2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6, 7];
       for (const c of cols) {
         const pos = shapeSlotPosition(style, 54 + c * 53, droneRowStartY + r * 38, 3 + r, c, 8);
+        const unitType = (allowSpoofInBase && r === 0 && (c === 0 || c === 7)) ? 'SPOOF' : 'DRONE';
         slots.push({
-          type: 'DRONE',
+          type: unitType,
           homeX: pos.x,
           homeY: pos.y,
           rowIdx: 3 + r,
@@ -2995,6 +3126,9 @@ export function spawnEnemyFromItem(game, item) {
   }
 
   const isEnforcer = item.type.endsWith('_ENFORCER');
+  const isSpoof = item.type === 'SPOOF';
+  const isLancer = item.type === 'LANCER';
+  const isWraith = item.type === 'WRAITH';
   const isPulsar = item.type === 'PULSAR';
   const isSentry = item.type === 'SENTRY';
   const isBitBug = item.type === 'BIT_BUG';
@@ -3003,37 +3137,43 @@ export function spawnEnemyFromItem(game, item) {
   const isPolymorph = item.type === 'POLYMORPH';
   const isMetamorph = item.type === 'METAMORPH';
   const isMaster = item.type === 'MASTER_FLUX_ENFORCER' || item.type === 'MASTER_NULL_ENFORCER' || isMetamorph;
-  const isElite = isMaster || item.type === 'FLUX_ENFORCER' || item.type === 'NULL_ENFORCER' || isPulsar || isPolymorph || isSentry || isBitBug || isGhost;
+  const isElite = isMaster || item.type === 'FLUX_ENFORCER' || item.type === 'NULL_ENFORCER' || isPulsar || isPolymorph || isSentry || isBitBug || isGhost || isWraith;
   const isChallengeElite = !!item.challengeElite;
   const isChallengeExtra = !!item.challengeExtra;
   const isChallengeGuard = !!item.challengeGuard;
 
-  // Metamorph = 36 HP; Master Enforcer = 18 HP; Elite / Pulsar / Solo Polymorph / Bit Bug (init) = 6 HP; Sentry / Ghost Process (1st form) = 4 HP; Botnet / V1 = 3 HP
+  // Metamorph = 36 HP; Master Enforcer = 18 HP; Elite / Pulsar / Solo Polymorph = 6 HP; Lancer = 5 HP; Wraith / Sentry / Ghost = 4 HP; Botnet / V1 = 3 HP; Spoof = 2 HP
   const maxHp = isMetamorph
     ? METAMORPH_HP
     : (isMaster
       ? MASTER_ENFORCER_HP
       : (isGhost
         ? GHOST_PROCESS_HP
-        : (isBitBug
-          ? BIT_BUG_INIT_HP
-          : (isSentry
-            ? SENTRY_HP
-            : (isBotnet
-              ? BOTNET_HP
-              : (isPolymorph
-                ? POLYMORPH_HP
-                : (isPulsar
-                  ? PULSAR_HP
-                  : (isChallengeElite
-                    ? ELITE_ENFORCER_HP * 2
-                    : (isChallengeGuard
-                      ? (item.type === 'INTERCEPTOR' ? 2 : 1)
-                      : (isChallengeExtra
-                        ? (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1))
-                        : (item.challenge
-                          ? 1
-                          : (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1)))))))))))));
+        : (isWraith
+          ? WRAITH_HP
+          : (isBitBug
+            ? BIT_BUG_INIT_HP
+            : (isSentry
+              ? SENTRY_HP
+              : (isLancer
+                ? LANCER_HP
+                : (isSpoof
+                  ? SPOOF_HP
+                  : (isBotnet
+                    ? BOTNET_HP
+                    : (isPolymorph
+                      ? POLYMORPH_HP
+                      : (isPulsar
+                        ? PULSAR_HP
+                        : (isChallengeElite
+                          ? ELITE_ENFORCER_HP * 2
+                          : (isChallengeGuard
+                            ? (item.type === 'INTERCEPTOR' ? 2 : 1)
+                            : (isChallengeExtra
+                              ? (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1))
+                              : (item.challenge
+                                ? 1
+                                : (isElite ? ELITE_ENFORCER_HP : (item.type === 'V1_ENFORCER' ? V1_ENFORCER_HP : 1))))))))))))))));
 
   const ptsForm = isMetamorph
     ? 1600
@@ -3041,48 +3181,60 @@ export function spawnEnemyFromItem(game, item) {
       ? (isChallengeElite ? 2500 : (item.type === 'MASTER_NULL_ENFORCER' ? 850 : 750))
       : (isGhost
         ? 480
-        : (isBitBug
-          ? 400
-          : (isSentry
-            ? 420
-            : (isPolymorph
+        : (isWraith
+          ? 440
+          : (isBitBug
+            ? 400
+            : (isSentry
               ? 420
-              : (isBotnet
-                ? 90
-                : (isPulsar
-                  ? 380
-                  : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
-                    ? (isElite ? 900 : (isEnforcer ? 350 : 200))
-                    : (item.challenge ? 100 : (
-                      item.type === 'NULL_ENFORCER' ? 400 :
-                      item.type === 'FLUX_ENFORCER' ? 350 :
-                      item.type === 'V1_ENFORCER' ? 150 :
-                      item.type === 'INTERCEPTOR' ? 80 : 50
-                    ))))))))))));
+              : (isPolymorph
+                ? 420
+                : (isLancer
+                  ? 210
+                  : (isSpoof
+                    ? 95
+                    : (isBotnet
+                      ? 90
+                      : (isPulsar
+                        ? 380
+                        : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
+                          ? (isElite ? 900 : (isEnforcer ? 350 : 200))
+                          : (item.challenge ? 100 : (
+                            item.type === 'NULL_ENFORCER' ? 400 :
+                            item.type === 'FLUX_ENFORCER' ? 350 :
+                            item.type === 'V1_ENFORCER' ? 150 :
+                            item.type === 'INTERCEPTOR' ? 80 : 50
+                          )))))))))))))));
   const ptsDive = isMetamorph
     ? 2600
     : (isMaster
       ? (isChallengeElite ? 2500 : (item.type === 'MASTER_NULL_ENFORCER' ? 2000 : 1800))
       : (isGhost
         ? 640
-        : (isBitBug
-          ? 450
-          : (isSentry
-            ? 900
-            : (isPolymorph
+        : (isWraith
+          ? 920
+          : (isBitBug
+            ? 450
+            : (isSentry
               ? 900
-              : (isBotnet
-                ? 180
-                : (isPulsar
-                  ? 950
-                  : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
-                    ? ptsForm
-                    : (item.challenge ? 100 : (
-                      item.type === 'NULL_ENFORCER' ? 1000 :
-                      item.type === 'FLUX_ENFORCER' ? 900 :
-                      item.type === 'V1_ENFORCER' ? 400 :
-                      item.type === 'INTERCEPTOR' ? 160 : 100
-                    ))))))))))));
+              : (isPolymorph
+                ? 900
+                : (isLancer
+                  ? 460
+                  : (isSpoof
+                    ? 190
+                    : (isBotnet
+                      ? 180
+                      : (isPulsar
+                        ? 950
+                        : (isChallengeElite ? 1500 : (isChallengeGuard ? 250 : (isChallengeExtra
+                          ? ptsForm
+                          : (item.challenge ? 100 : (
+                            item.type === 'NULL_ENFORCER' ? 1000 :
+                            item.type === 'FLUX_ENFORCER' ? 900 :
+                            item.type === 'V1_ENFORCER' ? 400 :
+                            item.type === 'INTERCEPTOR' ? 160 : 100
+                          )))))))))))))));
 
   // Bit Bugs NEVER fly into formation — they materialize directly from thin air at their
   // formation slot using the exact same delay & pathDur timing as a flying entry!
@@ -3108,7 +3260,7 @@ export function spawnEnemyFromItem(game, item) {
         ? 'CHALLENGE_GUARD'
         : (isChallengeExtra ? 'CHALLENGE_EXTRA' : (item.challenge ? 'CHALLENGE' : 'ENTERING'))));
 
-  game.enemies.push({
+  const spawned = {
     id: game.enemyIdSeq++,
     type: item.type,
     isEnforcer,
@@ -3118,7 +3270,7 @@ export function spawnEnemyFromItem(game, item) {
     isChallengeElite,
     isChallengeExtra,
     isChallengeGuard,
-    hitRadius: isMetamorph ? 27 : (isMaster ? 30 : (isGhost ? 23 : (isBitBug ? 21 : (isPulsar ? 25 : (isPolymorph ? 27 : (isElite ? 26 : (isEnforcer ? 20 : 16))))))),
+    hitRadius: isMetamorph ? 27 : (isMaster ? 30 : (isGhost ? 23 : (isWraith ? 23 : (isBitBug ? 21 : (isPulsar ? 25 : (isPolymorph ? 27 : (isElite ? 26 : ((isEnforcer || isLancer) ? 20 : 16)))))))),
     maxHp,
     hp: maxHp,
     ptsForm,
@@ -3263,9 +3415,20 @@ export function spawnEnemyFromItem(game, item) {
     ghostTurnTimer: 0,
     ghostSmokeTrail: isGhost ? [] : null,
     ghostSmokeTimer: 0,
+    spoofEarlyBreak: isSpoof && !item.instant && !item.challenge && Math.random() < SPOOF_EARLY_BREAK_CHANCE,
+    spoofBreakT: 0.38 + Math.random() * 0.24,
+    spoofBrokeEarly: false,
+    spoofFakeout: false,
+    spoofFakeoutT: 0.40,
+    spoofFakeoutDone: false,
+    spoofGlitchFlash: 0,
+    lancerClock: 0,
+    lancerLaneX: item.homeX,
     extraPattern: item.extraPattern || null,
     extraData: item.extraData ? { ...item.extraData } : null
-  });
+  };
+  if (isWraith) initWraithFields(spawned);
+  game.enemies.push(spawned);
 
   if (isChallengeElite) {
     if (isPolymorph) {
@@ -3324,13 +3487,19 @@ export function spawnDirectEnemy(game, type, x, y) {
     ? COLORS.metamorphGold
     : (type === 'GHOST_PROCESS'
       ? COLORS.ghostCyan
-      : (type === 'BIT_BUG'
-        ? COLORS.cipherBrightRed
-        : (type === 'SENTRY'
-          ? COLORS.forcefieldIce
-          : (type === 'POLYMORPH'
-            ? MIRAI_PALETTES.SOLO.hexPoly
-            : (type === 'BOTNET' ? MIRAI_PALETTES.SOLO.hexBot : COLORS.cyan)))));
+      : (type === 'WRAITH'
+        ? COLORS.wraithBright
+        : (type === 'SPOOF'
+          ? COLORS.spoofSky
+          : (type === 'LANCER'
+            ? COLORS.lancerBronze
+            : (type === 'BIT_BUG'
+              ? COLORS.cipherBrightRed
+              : (type === 'SENTRY'
+                ? COLORS.forcefieldIce
+                : (type === 'POLYMORPH'
+                  ? MIRAI_PALETTES.SOLO.hexPoly
+                  : (type === 'BOTNET' ? MIRAI_PALETTES.SOLO.hexBot : COLORS.cyan))))))));
   game.spawnDeleteBurst(cx, cy, col, 10, 95);
 }
 
@@ -3457,6 +3626,7 @@ export function finishChallengeStage(game) {
   ) {
     game.player.dual = true;
     syncBitRenderDualTransition(game);
+    syncWingBladesDualTransition(game);
     game.clampPlayerPosition();
     hardDualAwarded = true;
     if (game.player.alive) {
@@ -3565,10 +3735,24 @@ function assignDivePattern(game, diver, forcedPattern = null, flankOffset = 0) {
     // Match real Master Enforcer initial volley spacing so a downloaded Metamorph never fires frame-0
     diver.shotCooldown = Math.max(diver.shotCooldown || 0, 0.42);
   }
+  // Lancer special attack run: stepped stop-and-surge vertical lane march with twin downward plasma salvos
+  if (diver.type === 'LANCER') {
+    diver.state = 'LANCER_MARCH';
+    diver.lancerClock = 0;
+    diver.lancerLaneX = clamp(diver.x, 48, LOGICAL_W - 48);
+    diver.angle = 0;
+    diver.diveNoShoot = false;
+    diver.shotCooldown = 0.42 + Math.random() * 0.34;
+    return;
+  }
+
   diver.state = 'DIVING';
   diver.diveT = 0;
   diver.v1DiveShotFired = false;
-  diver.diveNoShoot = false;
+  diver.diveNoShoot = diver.type === 'SPOOF';
+  diver.spoofFakeout = diver.type === 'SPOOF' && Math.random() < SPOOF_FAKEOUT_CHANCE;
+  diver.spoofFakeoutT = 0.34 + Math.random() * 0.16;
+  diver.spoofFakeoutDone = false;
   diver.feintSnapped = false;
   diver.feintSnapT = 0.44;
   diver.feintSubCurve = null;
@@ -3666,6 +3850,7 @@ export function launchFormationDiver(game) {
       e.type !== 'POLYMORPH' &&
       e.type !== 'BIT_BUG' &&
       e.type !== 'GHOST_PROCESS' &&
+      e.type !== 'WRAITH' &&
       !(e.type === 'SENTRY' && (e.shieldHp || 0) > 0) &&
       !(e.type === 'METAMORPH' && (
         !e.absorbedType ||
@@ -3678,7 +3863,7 @@ export function launchFormationDiver(game) {
   );
   if (ready.length === 0) return { launched: 0, reenteredLightActed: false, skippedReentry: false };
 
-  const activeDivers = game.enemies.filter(e => e.state === 'DIVING').length;
+  const activeDivers = game.enemies.filter(e => e.state === 'DIVING' || e.state === 'LANCER_MARCH').length;
   // Tighter fair cap so large waves never dump 6-7 divers into the dodge zone at once!
   const maxDivers = Math.min(4, 2 + Math.floor(effSec / 3));
   if (activeDivers >= maxDivers) return { launched: 0, reenteredLightActed: false, skippedReentry: false };
@@ -3705,10 +3890,10 @@ export function launchFormationDiver(game) {
     }
   }
 
-  const isLightUnit = (e) => e.type === 'DRONE' || e.type === 'INTERCEPTOR';
+  const isLightUnit = (e) => e.type === 'DRONE' || e.type === 'INTERCEPTOR' || e.type === 'SPOOF';
   const activeLightDivers = game.enemies.filter(e => e.state === 'DIVING' && isLightUnit(e)).length;
   const hasFreshLight = ready.some(e => isLightUnit(e) && (e.attackCycles || 0) === 0);
-  // Strict concurrent Drone + Interceptor cap: max 2 (or 3 during fresh wave Sec 4+; max 2 once re-entered!)
+  // Strict concurrent light diver cap: max 2 (or 3 during fresh wave Sec 4+; max 2 once re-entered!)
   const maxLightDivers = hasFreshLight ? (effSec >= 4 ? 3 : 2) : 2;
 
   const eligible = ready.filter((e) => {
@@ -3717,14 +3902,27 @@ export function launchFormationDiver(game) {
   });
   if (eligible.length === 0) return { launched: 0, reenteredLightActed: false, skippedReentry: false };
 
-  // Pick a lead attacker first so re-entry 50% rate cut applies to the LAUNCH EVENT itself (not defeated by big swarms!)
-  const lead = eligible[Math.floor(Math.random() * eligible.length)];
+  // Weighted pick: Spoofs dive 1.5x more frequently than standard units
+  let totalW = 0;
+  for (const cand of eligible) totalW += (cand.type === 'SPOOF' ? SPOOF_DIVE_RATE_MULT : 1.0);
+  let rPick = Math.random() * totalW;
+  let lead = eligible[eligible.length - 1];
+  for (const cand of eligible) {
+    rPick -= (cand.type === 'SPOOF' ? SPOOF_DIVE_RATE_MULT : 1.0);
+    if (rPick <= 0) { lead = cand; break; }
+  }
   const leadIsReenteredLight = isLightUnit(lead) && (lead.attackCycles || 0) >= 1;
 
   if (leadIsReenteredLight) {
-    // True ~50% lower dive/attack rate after initial attack regardless of how many Drones/Interceptors are alive!
-    if (Math.random() < 0.50) {
+    const skipChance = lead.type === 'SPOOF' ? (0.50 / (SPOOF_DIVE_RATE_MULT * 1.33)) : 0.50;
+    if (Math.random() < skipChance) {
       return { launched: 0, reenteredLightActed: true, skippedReentry: true };
+    }
+
+    if (lead.type === 'SPOOF') {
+      assignDivePattern(game, lead, null, 0);
+      lead.diveNoShoot = true;
+      return { launched: 1, reenteredLightActed: true, skippedReentry: false };
     }
 
     const mode = pickVariedLightAttackMode(lead.lastLightAttackMode);
@@ -3778,7 +3976,8 @@ export function launchFormationDiver(game) {
     assignDivePattern(game, diver, forced, flankOffset);
     if (!leadPattern) leadPattern = diver.divePattern;
     if (isLightUnit(diver)) {
-      diver.lastLightAttackMode = 'DIVE_SHOOT';
+      diver.lastLightAttackMode = diver.type === 'SPOOF' ? 'DIVE_ONLY' : 'DIVE_SHOOT';
+      diver.diveNoShoot = diver.type === 'SPOOF';
       diver.shotCooldown = 0.38 + Math.random() * 0.34;
     }
   });
@@ -4082,13 +4281,13 @@ export function updateSectorPhase(game, dt) {
     // Formation skirmish fire (throttled when multiple divers are already mid-dive so dodging stays fair!)
     game.formationShotTimer -= dt;
     if (game.formationShotTimer <= 0 && game.player.alive) {
-      const activeDiversNow = game.enemies.filter(e => e.state === 'DIVING').length;
+      const activeDiversNow = game.enemies.filter(e => e.state === 'DIVING' || e.state === 'LANCER_MARCH').length;
       if (activeDiversNow < 2) {
         const shooters = game.enemies.filter(
           e => e.state === 'FORMATION' &&
             !(e.fireDisabledTimer > 0) &&
             !isEnemyInfected(game, e) &&
-            (e.type === 'INTERCEPTOR' || e.isEnforcer || (e.type === 'METAMORPH' && e.absorbedState && e.absorbedState.isEnforcerCopy))
+            (e.type === 'INTERCEPTOR' || e.type === 'LANCER' || e.isEnforcer || (e.type === 'METAMORPH' && e.absorbedState && e.absorbedState.isEnforcerCopy))
         );
         if (shooters.length > 0) {
           let s = shooters[Math.floor(Math.random() * shooters.length)];
@@ -4107,7 +4306,12 @@ export function updateSectorPhase(game, dt) {
             const col = (effShooterType === 'NULL_ENFORCER' || effShooterType === 'MASTER_NULL_ENFORCER')
               ? COLORS.nullRed
               : ((effShooterType === 'FLUX_ENFORCER' || effShooterType === 'MASTER_FLUX_ENFORCER') ? COLORS.cyan : COLORS.amber);
-            fireAimedBullet(game, s.x, s.y + 12, spd, col, (Math.random() - 0.5) * 0.14, 0.35);
+            if (s.type === 'LANCER') {
+              fireDirectedBullet(game, s.x - 9, s.y + 14, Math.PI * 0.5, spd, COLORS.lancerEmber);
+              fireDirectedBullet(game, s.x + 9, s.y + 14, Math.PI * 0.5, spd, COLORS.lancerEmber);
+            } else {
+              fireAimedBullet(game, s.x, s.y + 12, spd, col, (Math.random() - 0.5) * 0.14, 0.35);
+            }
             if (s.isElite) {
               s.shotCooldown = Math.max(0.95, 1.55 - effSec * 0.045);
             }
@@ -5002,6 +5206,7 @@ export function updateEnemies(game, dt) {
     if (e.shieldFlash > 0) e.shieldFlash = Math.max(0, e.shieldFlash - dt);
     if (e.sentryMuzzleFlash > 0) e.sentryMuzzleFlash = Math.max(0, e.sentryMuzzleFlash - dt);
     if (e.bitBugSpawnGrace > 0) e.bitBugSpawnGrace = Math.max(0, e.bitBugSpawnGrace - dt);
+    if (e.spoofGlitchFlash > 0) e.spoofGlitchFlash = Math.max(0, e.spoofGlitchFlash - dt);
     const sentryShieldSlow = (e.type === 'SENTRY' && isSentryByteShieldActive(e)) ? 0.5 : 1.0;
     const spdMult = (e.speedBuffed ? 1.3 : 1.0) * sentryShieldSlow;
 
@@ -5251,6 +5456,27 @@ export function updateEnemies(game, dt) {
         e.x = pos.x;
         e.y = pos.y;
       }
+      // Spoof 25% early entry break-off: peels right off its entry curve and dives immediately!
+      if (
+        e.state === 'ENTERING' &&
+        e.type === 'SPOOF' &&
+        e.spoofEarlyBreak &&
+        !e.spoofBrokeEarly &&
+        !game.sandboxIdle &&
+        p.alive &&
+        !p.capturedById &&
+        u >= (e.spoofBreakT || 0.44) &&
+        u < 0.88 &&
+        e.x > 34 && e.x < LOGICAL_W - 34 &&
+        e.y > 42 && e.y < LOGICAL_H * 0.54
+      ) {
+        e.spoofBrokeEarly = true;
+        e.entryPoints = null;
+        e.spoofGlitchFlash = 0.34;
+        game.spawnDeleteBurst(e.x, e.y, COLORS.spoofHolo, 7, 115);
+        assignDivePattern(game, e, null, 0);
+        continue;
+      }
       // Challenge Botnets take staggered 1-3s turns via updateMiraiSystem rather than blitzing all at once!
       if (e.pathT >= 1) {
         if (e.state === 'CHALLENGE') {
@@ -5459,6 +5685,60 @@ export function updateEnemies(game, dt) {
       }
     } else if (e.type === 'GHOST_PROCESS' && (e.state === 'GHOST_ROAM' || e.state === 'FORMATION')) {
       updateGhostProcess(game, e, dt, spdMult, infected);
+    } else if (
+      e.type === 'WRAITH' &&
+      (e.state === 'FORMATION' || e.state === 'WRAITH_DART' || e.state === 'WRAITH_RANGED' || e.state === 'WRAITH_MELEE')
+    ) {
+      const lockToHomeW = !!(
+        game.sandboxMode &&
+        game.sandbox &&
+        game.sandbox.deployMode !== 'OFF' &&
+        (game.sandbox.designerActive ||
+          game.sandboxPauseAnim ||
+          (game.sandbox.snapStep || 0) > 0 ||
+          game.sandbox.mirrorX)
+      );
+      if (lockToHomeW) {
+        e.x = e.homeX;
+        e.y = e.homeY;
+        e.angle = 0;
+        e.wraithSpinning = false;
+      } else if (!(game.sandboxMode && game.sandboxPauseAnim)) {
+        const target = getFormationTarget(game, e);
+        updateWraith(game, e, dt, spdMult, infected, target, {
+          spawnBurst: (g, x, y, col, n, spd) => g.spawnDeleteBurst(x, y, col, n, spd)
+        });
+      }
+    } else if (e.state === 'LANCER_MARCH') {
+      // Stepped stop-and-surge downward lane advance with side-to-side sway and dual straight-down shots
+      if (!game.sandboxPauseAnim) {
+        const effSec = game.getEffectiveSector ? game.getEffectiveSector() : game.sector;
+        e.lancerClock = (e.lancerClock || 0) + dt * spdMult;
+        e.x = clamp((e.lancerLaneX ?? e.homeX) + Math.sin(e.lancerClock * 2.2) * LANCER_LANE_SWAY_AMP, 38, LOGICAL_W - 38);
+        const stepSpeed = Math.sin(e.lancerClock * 2.4) > -0.25 ? LANCER_MARCH_FAST_SPEED : LANCER_MARCH_BRACE_SPEED;
+        e.y += stepSpeed * spdMult * dt;
+        e.angle = 0;
+        e.shotCooldown -= dt;
+        if (
+          e.shotCooldown <= 0 &&
+          !infected &&
+          !game.sandboxIdle &&
+          !(e.fireDisabledTimer > 0) &&
+          e.y > 36 &&
+          e.y < LOGICAL_H - 140 &&
+          p.alive
+        ) {
+          const spd = Math.min(430, 265 + effSec * 11) * 0.95;
+          fireDirectedBullet(game, e.x - 10, e.y + 14, Math.PI * 0.5, spd, COLORS.lancerEmber);
+          fireDirectedBullet(game, e.x + 10, e.y + 14, Math.PI * 0.5, spd, COLORS.lancerEmber);
+          e.shotCooldown = Math.max(0.95, LANCER_DIVE_FIRE_INTERVAL - effSec * 0.025);
+        }
+        if (e.y > LOGICAL_H + 56) {
+          e.y = -32;
+          e.angle = 0;
+          e.state = 'RETURNING';
+        }
+      }
     } else if (e.type === 'BIT_BUG' && (e.state === 'BIT_BUG_SPLITTING' || e.state === 'BIT_BUG_CRAWL')) {
       updateBitBug(game, e, dt, spdMult, infected);
       if (game.enemies.indexOf(e) < 0) continue; // Divided into 4 daughter cells!
@@ -5506,6 +5786,24 @@ export function updateEnemies(game, dt) {
       const prevY = e.y;
       e.diveT += (dt * spdMult) / e.diveDur;
       const t = clamp(e.diveT, 0, 1);
+
+      // Spoof mid-dive fake-out: flashes a holographic mirage flicker and snaps straight back into formation!
+      if (
+        e.type === 'SPOOF' &&
+        e.spoofFakeout &&
+        !e.spoofFakeoutDone &&
+        t >= (e.spoofFakeoutT || 0.40) &&
+        e.y > 72 &&
+        e.y < LOGICAL_H - 110
+      ) {
+        e.spoofFakeoutDone = true;
+        e.spoofGlitchFlash = 0.44;
+        game.spawnDeleteBurst(e.x, e.y, COLORS.spoofSky, 7, 115);
+        game.spawnDeleteBurst(e.x, e.y, COLORS.spoofHolo, 6, 130);
+        if (game.synth && game.synth.playSpoofFakeout) game.synth.playSpoofFakeout();
+        e.state = 'RETURNING';
+        continue;
+      }
 
       // Seamless C1-continuous FEINT juke (builds a new curve from exact current pos — zero teleporting!)
       if (e.divePattern === 'FEINT' && !e.feintSnapped && t >= 0.44 && p.alive) {
@@ -5569,6 +5867,7 @@ export function updateEnemies(game, dt) {
         !metaIsMiraiDive &&
         e.type !== 'BOTNET' &&
         e.type !== 'POLYMORPH' &&
+        e.type !== 'SPOOF' &&
         !e.diveNoShoot &&
         !(e.type === 'V1_ENFORCER' && e.v1DiveShotFired) &&
         !infected &&
@@ -5759,11 +6058,13 @@ export function updateEnemies(game, dt) {
       const effRetType = (e.type === 'METAMORPH' && e.absorbedType) ? e.absorbedType : e.type;
       const isRetMaster = effRetType === 'MASTER_FLUX_ENFORCER' || effRetType === 'MASTER_NULL_ENFORCER' || (e.type !== 'METAMORPH' && e.isMaster);
       const isRetElite = isRetMaster || effRetType === 'FLUX_ENFORCER' || effRetType === 'NULL_ENFORCER' || (e.type !== 'METAMORPH' && e.isElite);
-      const baseReturnSpd = isRetMaster
-        ? 135
-        : (effRetType === 'PULSAR'
-          ? 160
-          : (isRetElite ? 185 : (effRetType === 'V1_ENFORCER' ? Math.floor(255 * 0.8) : 255)));
+      const baseReturnSpd = e.type === 'WRAITH'
+        ? getWraithMoveSpeed(e)
+        : (isRetMaster
+          ? 135
+          : (effRetType === 'PULSAR'
+            ? 160
+            : (isRetElite ? 185 : ((effRetType === 'V1_ENFORCER' || effRetType === 'LANCER') ? Math.floor(255 * 0.8) : 255))));
       const step = baseReturnSpd * spdMult * dt;
       if (dist <= step) {
         e.x = target.x;
@@ -5771,7 +6072,18 @@ export function updateEnemies(game, dt) {
         e.angle = 0;
         e.state = legion ? 'MIRAI_CORE' : 'FORMATION';
         e.diveNoShoot = false;
-        if (e.type === 'DRONE' || e.type === 'INTERCEPTOR') {
+        if (e.type === 'WRAITH' && e.wraithPostMeleeCdPending) {
+          e.wraithPostMeleeCdPending = false;
+          e.wraithCooldown = WRAITH_MELEE_COOLDOWN;
+        }
+        if (e.type === 'SPOOF') {
+          e.attackCycles = (e.attackCycles || 0) + 1;
+          // 1.5x higher dive cadence than Drones/Interceptors (snappier turnaround after fake-out!)
+          e.diveReadyTimer = e.spoofFakeoutDone
+            ? (1.7 + Math.random() * 2.8)
+            : ((3.2 + Math.random() * 7.2) / SPOOF_DIVE_RATE_MULT);
+          e.spoofFakeoutDone = false;
+        } else if (e.type === 'DRONE' || e.type === 'INTERCEPTOR') {
           e.attackCycles = (e.attackCycles || 0) + 1;
           // Wide unpredictable post-re-entry hold (3.2s-10.4s) so Drones & Interceptors never swarm nonstop!
           e.diveReadyTimer = 3.2 + Math.random() * 7.2;
@@ -5896,6 +6208,8 @@ export function updateEnemies(game, dt) {
     ) {
       if (e.type === 'GHOST_PROCESS' && e.ghostPhase === 2) {
         handleFatalErrPlayerContact(game, e);
+      } else if (isWraithSpinningMelee(e)) {
+        handleWraithMeleeSpinContact(game, e);
       } else if (isLightningShieldActive(game)) {
         repelEnemyWithLightning(game, e);
       } else if (p.invulnTimer <= 0 && !isPlasmaShieldActive(game)) {

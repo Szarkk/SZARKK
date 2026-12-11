@@ -1072,6 +1072,13 @@ function collectForceQuitTargets(game, fq, minAt, maxAt) {
       fresh.push({ kind: 'SPARK', ref: sp });
     }
   }
+  for (const wb of (game.wraithBlades || [])) {
+    if (!wb || fq.queuedBulletRefs.has(wb)) continue;
+    if (isPointInForceQuitZone(zone, wb.y)) {
+      fq.queuedBulletRefs.add(wb);
+      fresh.push({ kind: 'WRAITH_BLADE', ref: wb });
+    }
+  }
 
   // Shuffle into random destruction order and spread evenly + jittered across [minAt, maxAt]
   shuffleInPlace(fresh);
@@ -1264,6 +1271,15 @@ export function updateForceQuit(game, dt, hooks) {
           spawnPurgeBlast(sp.x, sp.y, 16, false);
           playPop(false);
           game.pulsarSparks.splice(spi, 1);
+          fq.purgedCount++;
+        }
+      } else if (task.kind === 'WRAITH_BLADE') {
+        const wbi = (game.wraithBlades || []).indexOf(task.ref);
+        if (wbi >= 0) {
+          const wb = game.wraithBlades[wbi];
+          spawnPurgeBlast(wb.x, wb.y, 18, false);
+          playPop(false);
+          game.wraithBlades.splice(wbi, 1);
           fq.purgedCount++;
         }
       }

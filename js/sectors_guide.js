@@ -80,6 +80,8 @@ import {
   HARD_MODE_CHALLENGE_OFFSET,
   HARD_MODE_MAX_UNLOCK_SECTOR,
   HARD_MODE_SECTOR_OFFSET,
+  LANCER_HP,
+  LANCER_START_WAVE,
   MASTER_ABDUCTION_CHANCE,
   MASTER_ENFORCER_HP,
   MASTER_STREAK_REWARD_COUNT,
@@ -108,12 +110,25 @@ import {
   SENTRY_HP,
   SENTRY_SHIELD_HP,
   SOLO_POLY_PAYLOAD_DROP,
+  SPOOF_DIVE_RATE_MULT,
+  SPOOF_EARLY_BREAK_CHANCE,
+  SPOOF_HP,
+  SPOOF_START_WAVE,
   STANDARD_WAVES_PER_SECTOR,
   SUPER_CENTOID_HEAD_HP,
   SUPER_CENTOID_SEGMENTS,
   TRACTOR_MAX_PER_SECTOR,
   TRACTOR_POST_CHALLENGE_CHANCE,
   V1_ENFORCER_HP,
+  WING_BLADES_DUAL_COUNT,
+  WING_BLADES_DUAL_DMG,
+  WING_BLADES_DUAL_USES_EACH,
+  WING_BLADES_DURATION,
+  WING_BLADES_SOLO_DMG,
+  WING_BLADES_SOLO_USES,
+  WRAITH_DROP_CIPHER,
+  WRAITH_DROP_RAZOR,
+  WRAITH_HP,
   ZERO_DAY_BONUS_DMG_MULT,
   ZERO_DAY_BONUS_DUR,
   ZERO_DAY_VIRUS_DUR
@@ -132,21 +147,24 @@ export const SECTOR_ENTRIES = [
     badge: `${STANDARD_WAVES_PER_SECTOR} WAVES`,
     accent: 'cyan',
     metaChips: [
-      { text: `${STANDARD_WAVES_PER_SECTOR} SILENT WAVES`, cls: '' },
-      { text: '5 BASE FORMATIONS', cls: 'emerald' },
+      { text: `${STANDARD_WAVES_PER_SECTOR} WAVES`, cls: '' },
+      { text: `SPOOF W${SPOOF_START_WAVE} • LANCER W${LANCER_START_WAVE}`, cls: 'emerald' },
       { text: 'NO CAPSULES YET', cls: 'gold' }
     ],
     enemies: [
       { id: 'DRONE', name: 'DRONE', sub: 'NORMAL • 1 HP', badgeCls: 'basic' },
       { id: 'INTERCEPTOR', name: 'INTERCEPTOR', sub: 'NORMAL • 1 HP', badgeCls: 'basic' },
-      { id: 'V1_ENFORCER', name: 'V1 ENFORCER', sub: `ADV • ${V1_ENFORCER_HP} HP`, badgeCls: 'commander' }
+      { id: 'SPOOF', name: 'SPOOF', sub: `W${SPOOF_START_WAVE}+ • ${SPOOF_HP} HP`, badgeCls: 'spoof' },
+      { id: 'V1_ENFORCER', name: 'V1 ENFORCER', sub: `ADV • ${V1_ENFORCER_HP} HP`, badgeCls: 'commander' },
+      { id: 'LANCER', name: 'LANCER', sub: `W${LANCER_START_WAVE}+ • ${LANCER_HP} HP`, badgeCls: 'lancer' }
     ],
     capsules: [],
     emptyCapsulesText: 'No power-up capsules drop in Sector 01 — capsules begin in Sector 02 Wave 3.',
     notes: [
-      'Opens with 4 top-row V1 Enforcers over classic Phalanx, Chevron, Twin Flanks, Diamond & Arch formations.',
-      `V1 Enforcers attempt up to ${TRACTOR_MAX_PER_SECTOR} Tractor Beam abductions per sector — rescue your captured ship to unlock Dual Fighter!`,
-      'Extra lives (1UP) award at 20,000 pts and every 35,000 pts after (grants Dual Fighter at 5 lives, or banks Ready capsules once unlocked).'
+      'Opens Wave 1 with 4 top-row V1 Enforcers over classic Phalanx, Chevron, Twin Flanks, Diamond & Arch formations.',
+      `Wave ${SPOOF_START_WAVE} debuts SPOOF (${SPOOF_HP} HP, no shots — dives ${SPOOF_DIVE_RATE_MULT}x more often, feints mid-swoop back to formation, and has a ${pct(SPOOF_EARLY_BREAK_CHANCE)} early entry break-off) alongside the Mirage Sweep formation.`,
+      `Wave ${LANCER_START_WAVE} debuts LANCER (${LANCER_HP} HP — fires twin plasma bolts straight down and conducts a stepped, swaying vertical lane descent) alongside the Lancer Spearhead formation.`,
+      `V1 Enforcers attempt up to ${TRACTOR_MAX_PER_SECTOR} Tractor Beam abductions per sector — rescue your captured ship to unlock Dual Fighter!`
     ]
   },
   {
@@ -231,24 +249,26 @@ export const SECTOR_ENTRIES = [
     id: 'SEC_05',
     shortLabel: '05',
     title: 'SECTOR 05',
-    subtitle: 'MIRAI LEGION & ZERO-DAY PAYLOAD',
+    subtitle: 'MIRAI LEGION, WRAITH & WING BLADES',
     badge: 'FIRST MASTER',
     accent: 'mirai',
     metaChips: [
       { text: '1 -> 4 ELITES (W1-W4)', cls: 'warn' },
-      { text: '8 LEGION FORMATIONS', cls: 'emerald' },
-      { text: '33% LASER RESIST + BLOCK', cls: 'gold' }
+      { text: '3 LEGION • 3 WRAITH FORMS', cls: 'emerald' },
+      { text: 'FASTEST ELITE DEBUT', cls: 'gold' }
     ],
     enemies: [
+      { id: 'WRAITH', name: 'WRAITH', sub: `ELITE • ${WRAITH_HP} HP`, badgeCls: 'razor' },
       { id: 'MIRAI_LEGION', name: 'MIRAI LEGION', sub: `${MIRAI_LEGION_POLY_HP}/${MIRAI_LEGION_DEFENSE_POLY_HP} HP MASTER`, badgeCls: 'mirai-legion' }
     ],
     capsules: [
+      { id: 'CAPSULE_RAZOR', name: 'WING BLADES', capsuleName: 'RAZOR CAPSULE', sub: `${WING_BLADES_SOLO_DMG}/${WING_BLADES_DUAL_DMG} DMG • ${WING_BLADES_SOLO_USES} USES`, badgeCls: 'razor' },
       { id: 'CAPSULE_PAYLOAD', name: 'ZERO-DAY', capsuleName: 'PAYLOAD CAPSULE', sub: `0 DMG • ${ZERO_DAY_BONUS_DMG_MULT}x (${ZERO_DAY_BONUS_DUR}s)`, badgeCls: 'payload' }
     ],
     notes: [
-      `First Master-tier entity! Unlocks 3 Mirai Legion Formations (Legion Spear, Legion Bastion, Twin Vector) plus mid-wave Legions in Offense (≤${MIRAI_OFFENSE_MAX_BOTNETS} Botnets) or Defense (≤${MIRAI_DEFENSE_MAX_BOTNETS} Botnets) swarms.`,
-      `Destroying the Legion Polymorph core shatters all its linked Botnets and rolls a ${pct(MIRAI_POLY_PAYLOAD_DROP)} Zero-Day Payload drop (Solo Polymorphs also roll ${pct(SOLO_POLY_PAYLOAD_DROP)}).`,
-      `Zero-Day Payload's cannon deals 0 direct HP dmg but spreads ${ZERO_DAY_VIRUS_DUR}s enemy-vs-enemy virus infection + ${ZERO_DAY_BONUS_DUR}s of ${ZERO_DAY_BONUS_DMG_MULT}x damage across ALL weapons!`
+      `Unlocks 3 Wraith Formations (Blade Swarm, Razor Citadel, Dragonfly Nest) showcasing WRAITH (${WRAITH_HP} HP, fastest enemy in the Nexus) — throws 4 wing blades simultaneously or in a quick L↔R sweep (slowing to normal ship speed for 6s; blades block Homing Missiles), OR rotor-spins into 3 short-range stop-and-retarget melee blitzes that shred shields and deflect Plasma Rings.`,
+      `Wraith drops ${pct(WRAITH_DROP_RAZOR)} Razor Capsule (WING BLADES: 2 deflecting/slicing wings per side for ${WING_BLADES_SOLO_USES} uses or ${WING_BLADES_DURATION}s; Dual Fighter upgrades into ${WING_BLADES_DUAL_COUNT} clockwise SPINNING SWORDS dealing ${WING_BLADES_DUAL_DMG} dmg with ${WING_BLADES_DUAL_USES_EACH} uses each — counts as a shield against FATAL.ERR!) and ${pct(WRAITH_DROP_CIPHER)} Cipher Capsule.`,
+      `First Master-tier entity! Unlocks 3 Mirai Legion Formations (Legion Spear, Legion Bastion, Twin Vector) plus mid-wave Legions in Offense (≤${MIRAI_OFFENSE_MAX_BOTNETS} Botnets) or Defense (≤${MIRAI_DEFENSE_MAX_BOTNETS} Botnets) swarms. Core kill rolls ${pct(MIRAI_POLY_PAYLOAD_DROP)} Zero-Day Payload (${ZERO_DAY_VIRUS_DUR}s infection + ${ZERO_DAY_BONUS_DUR}s ${ZERO_DAY_BONUS_DMG_MULT}x DMG).`
     ]
   },
   {

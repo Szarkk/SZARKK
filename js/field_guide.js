@@ -263,6 +263,26 @@ export const FIELD_GUIDE_ENTRIES = [
       `Rescue your captured ship—or earn a 1UP at full 5 lives—for Dual Fighter! Once per match, earning a 1UP at 5 lives while Dual wraps EACH fighter in an independent ${PRISM_SHIELD_HP}-HP Light Prism Aura Shield.`
     ]
   },
+  {
+    section: 'rules',
+    name: 'SPOOF & LANCER VANGUARDS',
+    tag: 'SEC 01 W2 / W3+',
+    accent: 'cyan',
+    lines: [
+      'Spoofs (Wave 2+, 2 HP) carry no guns, dive 1.5x more often with mid-swoop fake-outs back to formation, and have a 25% chance to peel off wave-entry paths early.',
+      'Lancers (Wave 3+, 5 HP) fire twin bolts straight down and descend in a stepped, stop-and-surge marching cadence while swaying across their locked vertical lane.'
+    ]
+  },
+  {
+    section: 'rules',
+    name: 'WRAITH & WING BLADES',
+    tag: 'SEC 05+ • RAZOR',
+    accent: 'emerald',
+    lines: [
+      'Wraith (4 HP) is the fastest enemy in the Nexus (slowing to normal ship speed for 6s after launching 4 ranged blades). Its detached blades block Homing Missiles, and its spinning 3-blitz melee rotor shreds shields and deflects Plasma Rings.',
+      'Razor Capsule equips Wing Blades (2 wings/side, 1 dmg/0.2s, deflects projectiles, 20 uses or 16s). While Dual Fighter is active, they form 4 giant clockwise Spinning Swords (2 dmg/slice, 5 uses per sword before breaking). Both forms count as shields and are wiped by FATAL.ERR.'
+    ]
+  },
 
   // =========================================================================
   // CHALLENGES & EXTRA ROUNDS

@@ -48,6 +48,7 @@ import {
   PRISM_SHIELD_IFRAMES,
   PULSAR_JAM_DUR,
   PULSAR_SPARK_SLOW_DUR,
+  WRAITH_MELEE_SHRED_INTERVAL,
   YELLOW_SHOT_ENERGY_COST,
   ZERO_DAY_CHARGE_DUR
 } from './config.js';
@@ -62,6 +63,12 @@ import {
 import { fireCannonShot, fireChainLightning, fireElectroBallCannon, fireHomingMissiles, fireSinglePlasmaRing, spawnArcWaveFromPlayer, triggerDeathCrossLightning } from './projectiles.js';
 import { fireZeroDayBolt } from './mirai.js';
 import { beginForceQuitPurge, fireBitRenderShot, isGaugeBurnActive, triggerGaugeBurn } from './ghost_bitbug.js';
+import {
+  damageWingBladesFromMeleeShred,
+  destroyAllWingBlades,
+  isWingBladesActive,
+  syncWingBladesDualTransition
+} from './wraith_razor.js';
 
 export function createPlayerState() {
   return {
@@ -80,6 +87,7 @@ export function createPlayerState() {
     alive: true,
     respawnTimer: 0,
     invulnTimer: 0,
+    wraithShredCooldown: 0,
     plasmaShieldTimer: 0,
     prismShieldMain: 0,
     prismShieldWing: 0,
@@ -401,8 +409,15 @@ export function handleFatalErrPlayerContact(game, enemy) {
   const hasPrismWing = !!(p.dual && (p.prismShieldWing || 0) > 0);
   const hasPlasma = isPlasmaShieldActive(game);
   const hasLightning = (p.lightningShieldTimer || 0) > 0;
+  const hasWingBlades = isWingBladesActive(game, true);
 
-  if (hasForcefield || hasBeacon || hasPrismMain || hasPrismWing || hasPlasma || hasLightning) {
+  if (hasForcefield || hasBeacon || hasPrismMain || hasPrismWing || hasPlasma || hasLightning || hasWingBlades) {
+    if (hasWingBlades) {
+      destroyAllWingBlades(game, {
+        removePowerupSlot,
+        spawnBurst: (g, x, y, col, n, spd) => g.spawnDeleteBurst(x, y, col, n, spd, 'PLAYER')
+      });
+    }
     if (hasForcefield) {
       ff.hp = 0;
       ff.prog = 0;
@@ -460,6 +475,99 @@ export function handleFatalErrPlayerContact(game, enemy) {
   // Unshielded touch -> deduct 2 lives instead of 1!
   if (enemy) enemy.repelGrace = 0.7;
   damagePlayer(game, enemy ? enemy.x : p.x, enemy ? enemy.y : p.y, { fatalDoubleLife: true });
+}
+
+/**
+ * Wraith melee helicopter-spin contact handler:
+ * Rapidly shreds active shields on short intervals (Wing Blades, Forcefield, Beacon, Prism Main/Wing);
+ * once all shields are stripped, falls through to standard damagePlayer().
+ */
+export function handleWraithMeleeSpinContact(game, enemy) {
+  const p = game.player;
+  if (!p || !p.alive || p.capturedById) return;
+  const ex = enemy ? enemy.x : p.x;
+  const ey = enemy ? enemy.y : p.y;
+
+  // Brief per-shred cooldown lets the spinning rotor aggressively chew through shield layers without instant single-frame deletion
+  if ((p.wraithShredCooldown || 0) > 0) return;
+
+  const hooks = {
+    removePowerupSlot,
+    spawnBurst: (g, x, y, col, n, spd) => g.spawnDeleteBurst(x, y, col, n, spd, 'PLAYER'),
+    spawnScorePopup: (g, x, y, txt, col) => g.spawnPopup(x, y, txt, col, 0.85)
+  };
+  let shredded = false;
+  let shredCol = COLORS.wraithBright;
+
+  if (isWingBladesActive(game)) {
+    shredded = damageWingBladesFromMeleeShred(game, (p.x + ex) * 0.5, (p.y + ey) * 0.5, hooks);
+    shredCol = COLORS.wraithBright;
+  } else {
+    const ff = game.forcefieldState;
+    if (hasPowerup(game, 'FORCEFIELD') && ff && (ff.hp || 0) > 0) {
+      ff.hp = Math.max(0, ff.hp - 1);
+      ff.flashTimer = 0.16;
+      ff.iframes = 0.08;
+      game.powerup.slots.FORCEFIELD = (ff.hp / Math.max(1, ff.maxHp || FORCEFIELD_MAX_HP)) * POWERUP_MAX_ENERGY;
+      if (ff.hp <= 0) {
+        ff.prog = 0;
+        ff.phase = 'OFF';
+        removePowerupSlot(game, 'FORCEFIELD', true);
+      }
+      shredded = true;
+      shredCol = COLORS.forcefieldIce;
+    } else if ((p.beaconShield || 0) > 0) {
+      p.beaconShield = Math.max(0, p.beaconShield - 1);
+      p.beaconShieldFlash = 0.16;
+      p.beaconShieldIframes = 0.08;
+      if (p.beaconShield <= 0) p.beaconShieldTimer = 0;
+      shredded = true;
+      shredCol = COLORS.beaconEmerald;
+    } else if (p.dual && (p.prismShieldWing || 0) > 0 && ex >= p.x) {
+      p.prismShieldWing = Math.max(0, p.prismShieldWing - 1);
+      p.prismShieldWingFlash = 0.16;
+      p.prismShieldWingIframes = 0.08;
+      if (p.prismShieldWing <= 0 && game.spawnGlitchBlast) {
+        game.spawnGlitchBlast(p.x + 14, p.y, 34, 'PRISM_DISSOLVE');
+      }
+      shredded = true;
+      shredCol = '#e8a6ff';
+    } else if ((p.prismShieldMain || 0) > 0) {
+      p.prismShieldMain = Math.max(0, p.prismShieldMain - 1);
+      p.prismShieldMainFlash = 0.16;
+      p.prismShieldMainIframes = 0.08;
+      if (p.prismShieldMain <= 0 && game.spawnGlitchBlast) {
+        game.spawnGlitchBlast(p.dual ? p.x - 14 : p.x, p.y, 34, 'PRISM_DISSOLVE');
+      }
+      shredded = true;
+      shredCol = '#e8a6ff';
+    } else if (p.dual && (p.prismShieldWing || 0) > 0) {
+      p.prismShieldWing = Math.max(0, p.prismShieldWing - 1);
+      p.prismShieldWingFlash = 0.16;
+      p.prismShieldWingIframes = 0.08;
+      shredded = true;
+      shredCol = '#e8a6ff';
+    } else if ((p.lightningShieldTimer || 0) > 0) {
+      p.lightningShieldTimer = Math.max(0, p.lightningShieldTimer - 0.35);
+      shredded = true;
+      shredCol = COLORS.yellow;
+    }
+  }
+
+  if (shredded) {
+    p.wraithShredCooldown = WRAITH_MELEE_SHRED_INTERVAL;
+    game.shake = Math.max(game.shake, 0.14);
+    game.spawnDeleteBurst((p.x + ex) * 0.5, (p.y + ey) * 0.5, shredCol, 9, 165, 'PLAYER');
+    if (game.synth && game.synth.playRazorSlice) game.synth.playRazorSlice();
+    game.spawnPopup(p.x, Math.max(48, p.y - 30), 'SHIELD SHRED!', COLORS.wraithBright, 0.72);
+    if (game.updateHUD) game.updateHUD();
+    if (game.updateStatusPills) game.updateStatusPills();
+    return;
+  }
+
+  if (p.invulnTimer <= 0 && !isPlasmaShieldActive(game)) {
+    damagePlayer(game, ex, ey);
+  }
 }
 
 /**
@@ -548,9 +656,11 @@ export function damagePlayer(game, hitX = null, hitY = null, opts = null) {
                 ? COLORS.forcefieldIce
                 : (lead === 'CIPHER'
                   ? COLORS.cipherBrightRed
-                  : (lead === 'PURGE'
-                    ? COLORS.ghostCyan
-                    : (lead === 'CLONE' ? COLORS.clonePurple : (lead === 'CYAN' ? COLORS.cyan : '#ffffff'))))))))));
+                  : (lead === 'RAZOR'
+                    ? COLORS.wraithBright
+                    : (lead === 'PURGE'
+                      ? COLORS.ghostCyan
+                      : (lead === 'CLONE' ? COLORS.clonePurple : (lead === 'CYAN' ? COLORS.cyan : '#ffffff')))))))))));
 
   if (p.dual && !fatalDoubleLife) {
     // Each fighter has its own independent 8 HP Prism Shield (main at p.x - 14, wingman at p.x + 14)
@@ -632,6 +742,7 @@ export function damagePlayer(game, hitX = null, hitY = null, opts = null) {
   p.lightningBurstTimer = 0;
   p.lightningActiveTimer = 0;
   p.lightningShieldTimer = 0;
+  p.wraithShredCooldown = 0;
   game.masterFluxStreak = 0;
   game.masterNullStreak = 0;
   game.masterFluxRewardSpawned = false;
@@ -700,6 +811,7 @@ export function updatePlayer(game, dt) {
   const p = game.player;
   const aw = game.arcWaveState;
   syncBitRenderDualTransition(game);
+  syncWingBladesDualTransition(game);
 
   if (!p.alive && game.lives > 0) {
     p.respawnTimer -= dt;
@@ -720,6 +832,7 @@ export function updatePlayer(game, dt) {
     }
   }
   if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+  if (p.wraithShredCooldown > 0) p.wraithShredCooldown = Math.max(0, p.wraithShredCooldown - dt);
   if (p.plasmaShieldTimer > 0) p.plasmaShieldTimer = Math.max(0, p.plasmaShieldTimer - dt);
   if (p.prismShieldMainIframes > 0) p.prismShieldMainIframes = Math.max(0, p.prismShieldMainIframes - dt);
   if (p.prismShieldWingIframes > 0) p.prismShieldWingIframes = Math.max(0, p.prismShieldWingIframes - dt);

@@ -1594,6 +1594,83 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
     ctx.fillStyle = e.bitBugCanSplit ? (Math.sin(time * 10) > 0 ? '#ffffff' : tipCol) : sec;
     ctx.fillRect(-2, -2, 4, 4);
     ctx.restore();
+  } else if (e.type === 'WRAITH') {
+    const mask = Array.isArray(e.wraithBladeMask) ? e.wraithBladeMask : [true, true, true, true];
+    ctx.save();
+    ctx.strokeStyle = COLORS.wraithBright;
+    ctx.fillStyle = 'rgba(22, 179, 143, 0.22)';
+    ctx.shadowColor = COLORS.wraithBright;
+    ctx.shadowBlur = 11;
+    ctx.lineWidth = 1.6;
+    if (e.wraithSpinning && e.state === 'WRAITH_MELEE') {
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.stroke();
+      const ang = e.wraithSpinAngle || (time * 32);
+      for (let k = 0; k < 6; k++) {
+        const a = ang + k * (Math.PI / 3);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * 26, Math.sin(a) * 26);
+        ctx.stroke();
+      }
+    } else {
+      ctx.beginPath();
+      // Rear stabilizer wings (always present)
+      ctx.moveTo(-3, -7); ctx.lineTo(-14, -12); ctx.lineTo(-10, -5);
+      ctx.moveTo(3, -7); ctx.lineTo(14, -12); ctx.lineTo(10, -5);
+      // 4 detachable bladed wings
+      if (mask[0]) { ctx.moveTo(-4, 2); ctx.lineTo(-28, 6); ctx.lineTo(-21, -1); ctx.closePath(); }
+      if (mask[3]) { ctx.moveTo(4, 2); ctx.lineTo(28, 6); ctx.lineTo(21, -1); ctx.closePath(); }
+      if (mask[1]) { ctx.moveTo(-4, -3); ctx.lineTo(-23, -6); ctx.lineTo(-17, 0); ctx.closePath(); }
+      if (mask[2]) { ctx.moveTo(4, -3); ctx.lineTo(23, -6); ctx.lineTo(17, 0); ctx.closePath(); }
+      ctx.stroke();
+    }
+    // Dragonfly fuselage & head
+    ctx.beginPath();
+    ctx.moveTo(0, -21); ctx.lineTo(3, -5); ctx.lineTo(6, 11);
+    ctx.lineTo(0, 17); ctx.lineTo(-6, 11); ctx.lineTo(-3, -5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  } else if (e.type === 'SPOOF') {
+    ctx.save();
+    ctx.strokeStyle = COLORS.spoofSky;
+    ctx.fillStyle = 'rgba(56, 192, 255, 0.2)';
+    ctx.shadowColor = COLORS.spoofSky;
+    ctx.shadowBlur = 9;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-5, -10); ctx.lineTo(0, -5); ctx.lineTo(5, -10);
+    ctx.lineTo(14, 0); ctx.lineTo(0, 12); ctx.lineTo(-14, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = COLORS.spoofHolo;
+    ctx.fillRect(-2, 1, 4, 3);
+    ctx.restore();
+  } else if (e.type === 'LANCER') {
+    ctx.save();
+    ctx.strokeStyle = COLORS.lancerBronze;
+    ctx.fillStyle = 'rgba(92, 110, 145, 0.28)';
+    ctx.shadowColor = COLORS.lancerEmber;
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(-10, -13); ctx.lineTo(10, -13); ctx.lineTo(18, -2);
+    ctx.lineTo(14, 8); ctx.lineTo(-14, 8); ctx.lineTo(-18, -2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Twin straight-down lance barrels
+    ctx.strokeStyle = COLORS.lancerEmber;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-9, 5); ctx.lineTo(-9, 18);
+    ctx.moveTo(9, 5); ctx.lineTo(9, 18);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Zero-Day Infected Legacy Gradient Aura + Subtle Glitch Slices
@@ -1666,15 +1743,21 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
           ? (e.absorbedColor || COLORS.metamorphGold)
           : (e.type === 'SENTRY'
             ? COLORS.forcefieldIce
-            : (e.type === 'PULSAR'
-              ? COLORS.yellow
-              : (e.type === 'POLYMORPH'
-                ? miraiPal.hexPoly
-                : (e.type === 'BOTNET'
-                  ? miraiPal.hexBot
-                  : (e.type === 'ALPHA_CENTOID'
-                    ? COLORS.alphaPink
-                    : (e.type === 'CENTOID' ? COLORS.centoidGreen : COLORS.gold))))))));
+            : (e.type === 'WRAITH'
+              ? COLORS.wraithBright
+              : (e.type === 'SPOOF'
+                ? COLORS.spoofSky
+                : (e.type === 'LANCER'
+                  ? COLORS.lancerBronze
+                  : (e.type === 'PULSAR'
+                    ? COLORS.yellow
+                    : (e.type === 'POLYMORPH'
+                      ? miraiPal.hexPoly
+                      : (e.type === 'BOTNET'
+                        ? miraiPal.hexBot
+                        : (e.type === 'ALPHA_CENTOID'
+                          ? COLORS.alphaPink
+                          : (e.type === 'CENTOID' ? COLORS.centoidGreen : COLORS.gold)))))))))));
     ctx.fillRect(bx, by, Math.round(bw * ratio), 3);
     if (isMetamorph && (e.resistedPowerup || e.absorbedType)) {
       const resTag = e.resistedPowerup
@@ -1745,6 +1828,7 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
   const isBeacon = type === 'BEACON';
   const isForcefield = type === 'FORCEFIELD';
   const isCipher = type === 'CIPHER';
+  const isRazor = type === 'RAZOR';
   const isPurge = type === 'PURGE';
   const mainCol = isCyan
     ? COLORS.cyan
@@ -1762,9 +1846,11 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
                 ? '#9AB0FF'
                 : (isCipher
                   ? COLORS.cipherRed
-                  : (isPurge
-                    ? COLORS.ghostIndigo
-                    : (isClone ? COLORS.cloneBlue : COLORS.nullRed)))))))));
+                  : (isRazor
+                    ? COLORS.wraithJade
+                    : (isPurge
+                      ? COLORS.ghostIndigo
+                      : (isClone ? COLORS.cloneBlue : COLORS.nullRed))))))))));
   const glowCol = isCyan
     ? '#9efcff'
     : (isPurple
@@ -1781,9 +1867,11 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
                 ? '#F5F9FF'
                 : (isCipher
                   ? COLORS.cipherDarkPurple
-                  : (isPurge
-                    ? COLORS.ghostCyan
-                    : (isClone ? COLORS.clonePurple : '#ff8ca0')))))))));
+                  : (isRazor
+                    ? COLORS.wraithBright
+                    : (isPurge
+                      ? COLORS.ghostCyan
+                      : (isClone ? COLORS.clonePurple : '#ff8ca0'))))))))));
   const fillCol = isCyan
     ? '#041d2e'
     : (isPurple
@@ -1800,9 +1888,11 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
                 ? '#0C112E'
                 : (isCipher
                   ? '#1a0410'
-                  : (isPurge
-                    ? '#06080f'
-                    : (isClone ? '#0b0c2e' : '#26040b')))))))));
+                  : (isRazor
+                    ? '#051d17'
+                    : (isPurge
+                      ? '#06080f'
+                      : (isClone ? '#0b0c2e' : '#26040b'))))))))));
   const px = crisp ? Math.max(1, Math.round(scale)) : (2.6 * scale);
   const half = 4.5 * px;
   // Purge (Force Quit) capsule stays un-animated in its static base color!
@@ -1948,6 +2038,23 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
     dot(2, -2, COLORS.cipherRed); dot(-2, 2, COLORS.cipherRed);
     dot(0, -2, COLORS.cipherDarkPurple); dot(0, 2, COLORS.cipherDarkBlue);
     dot(0, 0, '#ffffff');
+  } else if (isRazor) {
+    // Razor Capsule (Wing Blades) — Phantom-jade & razor-chrome symmetrical quad winged blades emblem!
+    const dot = (gx, gy, col) => {
+      ctx.fillStyle = col;
+      ctx.fillRect((gx - 0.5) * px, (gy - 0.5) * px, px, px);
+    };
+    const J = COLORS.wraithJade;
+    const B = COLORS.wraithBright;
+    const W = '#ffffff';
+    // Upper swept wing blades
+    dot(-2, -2, W); dot(-1, -1, B); dot(1, -1, B); dot(2, -2, W);
+    dot(-2, -1, J); dot(2, -1, J);
+    // Lower swept wing blades
+    dot(-2, 1, J); dot(-1, 1, B); dot(1, 1, B); dot(2, 1, J);
+    dot(-2, 2, B); dot(2, 2, B);
+    // Center fuselage core
+    dot(0, -1, B); dot(0, 0, W); dot(0, 1, J);
   } else if (isPurge) {
     // Purge Capsule (Force Quit) — Obsidian Aurora mini pixel skull / termination glyph!
     const dot = (gx, gy, col) => {

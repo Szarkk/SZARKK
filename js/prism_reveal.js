@@ -126,6 +126,16 @@ export const CAPSULE_PRISM_STYLES = {
     pip: '#9b3dff',
     halo: 'rgba(232, 23, 60, 0.62)'
   },
+  RAZOR: {
+    cls: 'pwr-razor',
+    main: '#16b38f',
+    top: '#e2fff6',
+    sides: '#16b38f',
+    bot: '#0e5c4a',
+    bg: '#061c17',
+    pip: '#6effd2',
+    halo: 'rgba(22, 179, 143, 0.62)'
+  },
   PURGE: {
     cls: 'pwr-purge',
     main: '#6c5cff',

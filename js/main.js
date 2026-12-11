@@ -60,6 +60,11 @@ import {
   updateGhostFlames
 } from './ghost_bitbug.js';
 import {
+  createWingBladesState,
+  updateWingBlades,
+  updateWraithBlades
+} from './wraith_razor.js';
+import {
   updateArcWavesAndCannon,
   updateContinuousLaserBeams,
   updateEnemyBullets,
@@ -306,6 +311,7 @@ export class SzarkkGame {
     this.zeroDayState = createZeroDayState();
     this.pulseBeaconState = createPulseBeaconState();
     this.forcefieldState = createForcefieldState();
+    this.wingBladesState = createWingBladesState();
     this.forceQuitState = createForceQuitState();
 
     this.capsules = [];
@@ -342,6 +348,7 @@ export class SzarkkGame {
     this.pulsarSparks = [];
     this.enemyBuffWaves = [];
     this.enemyBullets = [];
+    this.wraithBlades = [];
     this.enemies = [];
     this.enforcerWings = [];
     this.threadTrails = [];
@@ -782,6 +789,38 @@ export class SzarkkGame {
       destroyAndCollectCapsule
     });
     updateGhostFlames(this, dt, isPlasmaShieldActive, isLightningShieldActive);
+    updateWingBlades(this, dt, {
+      removePowerupSlot,
+      isPlasmaShieldActive,
+      isSentryByteShieldActive,
+      getSentryByteShieldY,
+      damageSentryShield: (g, e, dmg, sx, sy) => damageSentryByteShield(g, e, dmg, sx, sy, false),
+      damageEnforcerWing,
+      damageEnemy: (g, e, dmg, src) => {
+        const ei = g.enemies.indexOf(e);
+        if (ei >= 0) damageEnemy(g, ei, dmg, e.x, e.y, COLORS.wraithBright, false, { source: src });
+      },
+      spawnBurst: (g, x, y, col, n, spd) => g.spawnDeleteBurst(x, y, col, n, spd, 'PLAYER'),
+      spawnScorePopup: (g, x, y, txt, col) => g.spawnPopup(x, y, txt, col, 0.85)
+    });
+    updateWraithBlades(this, dt, {
+      getPlayerShipOffsets: (g) => (g.player && g.player.dual ? [-14, 14] : [0]),
+      isPlasmaShieldActive,
+      isLightningShieldActive,
+      damagePlayer,
+      damageFighterClone: (g, ci, dmg) => {
+        const cl = g.fighterClones && g.fighterClones[ci];
+        if (!cl) return;
+        cl.hp -= dmg;
+        cl.invulnTimer = 0.28;
+        cl.hitFlash = 0.14;
+        if (cl.hp <= 0) {
+          g.spawnDeleteBurst(cl.x, cl.y, COLORS.clonePurple, 10, 140, 'PLAYER');
+          g.fighterClones.splice(ci, 1);
+        }
+      },
+      spawnBurst: (g, x, y, col, n, spd) => g.spawnDeleteBurst(x, y, col, n, spd, 'PLAYER')
+    });
     updateFighterClonesAndBolts(this, dt);
     updatePlayerBullets(this, dt);
     updateHomingMissiles(this, dt);

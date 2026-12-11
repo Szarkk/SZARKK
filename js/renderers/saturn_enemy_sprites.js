@@ -1414,6 +1414,15 @@ function drawEnemyBodyDispatch(ctx, cx, cy, e, time) {
     case 'BIT_BUG':
       drawBitBug32(ctx, cx, cy, e, time);
       break;
+    case 'WRAITH':
+      drawWraith32(ctx, cx, cy, e, time);
+      break;
+    case 'SPOOF':
+      drawSpoof32(ctx, cx, cy, e, time);
+      break;
+    case 'LANCER':
+      drawLancer32(ctx, cx, cy, e, time);
+      break;
     default:
       drawDrone32(ctx, cx, cy, e, time);
       break;
@@ -1831,6 +1840,287 @@ function drawBitBug32(ctx, cx, cy, e, time) {
 
   // Keep overall diameter intact for both initial 6-HP parent (1.0) & 1-HP divided crawlers (0.94)!
   drawSingleBitBugBody(px, isClone, isFertile, splitUrgent, stepPhase, isClone ? 0.94 : 1.0, time);
+}
+
+/* -------------------------------------------------------------------------
+   10h. WRAITH (Sector 05+ Elite — Phantom-Jade 6-Winged Bladed Dragonfly)
+        Fastest enemy in the Nexus. Shows 6 razor wings intact, hides the 4
+        detached outer wings during ranged 6s cooldown, and renders a spinning
+        6-blade helicopter rotor disc during melee blitzes.
+   ------------------------------------------------------------------------- */
+function drawWraithWingBlade(px, side, baseX, baseY, len, slantY, thick, flash) {
+  const o = COLORS.wraithOutline;
+  const d = flash ? COLORS.wraithJade : COLORS.wraithDark;
+  const m = flash ? COLORS.wraithBright : COLORS.wraithJade;
+  const b = flash ? '#ffffff' : COLORS.wraithBright;
+  const c = '#ffffff';
+  for (let i = 0; i < len; i++) {
+    const t = i / Math.max(1, len - 1);
+    const x = baseX + side * i;
+    const y = Math.round(baseY + slantY * t);
+    const h = t < 0.72
+      ? Math.max(2, Math.round((0.55 + (t / 0.72) * 0.45) * thick))
+      : Math.max(1, Math.round(((1 - t) / 0.28) * thick));
+    px(x, y - 1, 1, h + 2, o);
+    px(x, y, 1, h, d);
+    px(x, y, 1, Math.max(1, h - 1), m);
+    px(x, y + h - 1, 1, 1, b);
+    if (i >= 3 && i < len - 2 && i % 2 === 0) {
+      px(x, y + h - 1, 1, 1, c);
+    }
+  }
+}
+
+function drawWraith32(ctx, cx, cy, e, time) {
+  const px = makePx(ctx, cx, cy);
+  const o = COLORS.wraithOutline;
+  const d = COLORS.wraithDark;
+  const m = COLORS.wraithJade;
+  const b = COLORS.wraithBright;
+  const c = COLORS.wraithChrome;
+  const phase = e.animPhase || 0;
+  const spinning = !!(e.wraithSpinning && e.state === 'WRAITH_MELEE');
+  const mask = Array.isArray(e.wraithBladeMask) ? e.wraithBladeMask : [true, true, true, true];
+  const regrowFlash = (e.wraithRegrowFlash || 0) > 0 && Math.floor(time * 28) % 2 === 0;
+
+  if (spinning) {
+    // High-speed 6-bladed helicopter rotor blur disc
+    const ang = e.wraithSpinAngle || (time * 34);
+    ctx.save();
+    ctx.translate(cx, cy + 1);
+    ctx.globalAlpha = 0.28;
+    ctx.fillStyle = m;
+    ctx.beginPath();
+    ctx.arc(0, 0, 31, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.78;
+    ctx.strokeStyle = b;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 30, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    for (let k = 0; k < 6; k++) {
+      const a = ang + k * (Math.PI / 3);
+      ctx.save();
+      ctx.rotate(a);
+      ctx.fillStyle = k % 2 === 0 ? c : b;
+      ctx.fillRect(5, -2, 24, 3);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(10, 0, 19, 1);
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, a - 0.36, a);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else {
+    const fl1 = Math.round(Math.sin(time * 30 + phase) * 1.1);
+    const fl2 = Math.round(Math.sin(time * 30 + phase + 1.4) * 1.1);
+    // Pair 3 (rear inner stabilizer blades — always stay mounted even after firing the 4 outer blades)
+    drawWraithWingBlade(px, -1, -5, -9, 12, -5 + fl2, 3, regrowFlash);
+    drawWraithWingBlade(px,  1,  5, -9, 12, -5 + fl2, 3, regrowFlash);
+
+    // Pair 1 (front-outer long razor dragonfly scythes: mask[0] left, mask[3] right)
+    if (mask[0]) drawWraithWingBlade(px, -1, -6, 2, 27, 4 + fl1, 5, regrowFlash);
+    else if (e.wraithBladesRegrowing && Math.floor(time * 10) % 2 === 0) px(-10, 2, 4, 2, b);
+    if (mask[3]) drawWraithWingBlade(px,  1,  6, 2, 27, 4 + fl1, 5, regrowFlash);
+    else if (e.wraithBladesRegrowing && Math.floor(time * 10) % 2 === 0) px(6, 2, 4, 2, b);
+
+    // Pair 2 (mid swept razor dagger wings: mask[1] left, mask[2] right)
+    if (mask[1]) drawWraithWingBlade(px, -1, -5, -4, 22, -2 - fl1, 4, regrowFlash);
+    else if (e.wraithBladesRegrowing && Math.floor(time * 10) % 2 === 1) px(-9, -4, 4, 2, b);
+    if (mask[2]) drawWraithWingBlade(px,  1,  5, -4, 22, -2 - fl1, 4, regrowFlash);
+    else if (e.wraithBladesRegrowing && Math.floor(time * 10) % 2 === 1) px(5, -4, 4, 2, b);
+  }
+
+  // Elongated segmented dragonfly abdomen tail (stretching up to -24)
+  px(-2, -25, 4, 2, o);
+  px(-3, -24, 1, 3, b); // twin rear pincer tips
+  px(2, -24, 1, 3, b);
+  for (let seg = 0; seg < 4; seg++) {
+    const sy = -22 + seg * 4;
+    const sw = seg >= 3 ? 6 : 4;
+    const hx = -sw / 2;
+    px(hx - 1, sy, sw + 2, 4, o);
+    px(hx, sy, sw, 3, seg % 2 === 0 ? d : m);
+    px(hx + 1, sy, sw - 2, 2, seg % 2 === 0 ? m : b);
+    px(-1, sy + 3, 2, 1, c);
+  }
+
+  // Armored dragonfly thorax core
+  px(-6, -6, 12, 15, o);
+  px(-5, -5, 10, 13, d);
+  px(-4, -4, 8, 11, m);
+  px(-2, -3, 4, 9, regrowFlash ? '#ffffff' : b);
+  px(-1, -2, 2, 6, c);
+  // Dark carapace ribs across thorax
+  px(-4, -1, 8, 1, o);
+  px(-4, 4, 8, 1, o);
+
+  // Broad faceted dragonfly head + glowing mint compound eyes + razor mandibles
+  px(-8, 8, 16, 8, o);
+  px(-7, 9, 14, 6, d);
+  px(-3, 9, 6, 6, m);
+  px(-1, 10, 2, 4, c);
+  // Left & right glowing compound eyes
+  const eyePulse = Math.floor(time * 10 + phase) % 2 === 0;
+  px(-7, 10, 4, 4, b);
+  px(-6, 11, 2, 2, eyePulse ? '#ffffff' : c);
+  px(3, 10, 4, 4, b);
+  px(4, 11, 2, 2, eyePulse ? '#ffffff' : c);
+  // Twin forward razor mandibles
+  px(-4, 15, 2, 5, o);
+  px(2, 15, 2, 5, o);
+  px(-3, 15, 1, 4, c);
+  px(2, 15, 1, 4, c);
+  px(-2, 18, 1, 2, '#ffffff');
+  px(1, 18, 1, 2, '#ffffff');
+}
+
+/* -------------------------------------------------------------------------
+   10i. SPOOF (Sector 01 Wave 2+ Normal — Holographic Glitch-Decoy Scout)
+        Sleek sky-blue & mirage-magenta kite silhouette with flickering
+        holographic twin scanline jitter during dives and fake-out feints.
+   ------------------------------------------------------------------------- */
+function drawSpoof32(ctx, cx, cy, e, time) {
+  const isGlitching = (e.spoofGlitchFlash || 0) > 0 || e.state === 'DIVING' || e.state === 'RETURNING';
+  const jitter = isGlitching ? Math.round(Math.sin(time * 52 + (e.id || 0)) * ((e.spoofGlitchFlash || 0) > 0 ? 5 : 2)) : 0;
+
+  if (jitter !== 0) {
+    ctx.save();
+    ctx.globalAlpha = 0.36;
+    const gpx = makePx(ctx, cx + jitter, cy);
+    gpx(-11, -3, 22, 3, COLORS.spoofHolo);
+    gpx(-7, 2, 14, 3, COLORS.spoofSky);
+    gpx(-3, 7, 6, 5, COLORS.spoofHolo);
+    ctx.restore();
+  }
+
+  const px = makePx(ctx, cx, cy);
+  const o = '#07162e';
+  const d = COLORS.spoofDeep;
+  const m = '#1e8be8';
+  const b = COLORS.spoofSky;
+  const c = COLORS.spoofBright;
+  const h = COLORS.spoofHolo;
+  const blink = Math.floor(time * 12 + (e.animPhase || 0)) % 2 === 0;
+
+  // Rear split holo thruster flickers
+  px(-5, -12 - (blink ? 1 : 0), 2, 3, h);
+  px(3, -12 - (blink ? 0 : 1), 2, 3, b);
+
+  // Outer silhouette
+  px(-7, -10, 5, 4, o);
+  px(2, -10, 5, 4, o);
+  px(-12, -6, 24, 6, o);
+  px(-15, -2, 30, 5, o);
+  px(-10, 3, 20, 4, o);
+  px(-6, 7, 12, 4, o);
+  px(-2, 11, 4, 3, o);
+
+  // Swept wing blades with hollow decoy scanline notches
+  px(-14, -1, 6, 3, m);
+  px(-13, 0, 5, 1, b);
+  px(8, -1, 6, 3, m);
+  px(8, 0, 5, 1, b);
+  px(-10, -5, 20, 4, d);
+  px(-8, -4, 16, 2, m);
+  px(-6, -8, 3, 4, b);
+  px(3, -8, 3, 4, b);
+
+  // Alternating mirage scanline rib
+  px(-9, -1, 18, 2, d);
+  px(-8, 1, 16, 2, blink ? b : m);
+  px(-6, 4, 12, 3, m);
+  px(-4, 7, 8, 3, b);
+  px(-1, 10, 2, 3, c);
+
+  // Glowing mirage-magenta decoy eye core (shifts subtly left/right)
+  const ex = Math.floor(time * 5 + (e.animPhase || 0)) % 3 - 1;
+  px(-3, 2, 6, 4, o);
+  px(-2, 3, 4, 2, h);
+  px(ex, 3, 1, 2, '#ffffff');
+  // Subtle wingtip magenta pips
+  px(-14, 1, 2, 1, h);
+  px(12, 1, 2, 1, h);
+}
+
+/* -------------------------------------------------------------------------
+   10j. LANCER (Sector 01 Wave 3+ Advanced — Twin-Rail Siege Striker)
+        Armored cobalt-titanium & forged bronze fuselage carrying twin heavy
+        forward gun lances with glowing ember-orange emitters.
+   ------------------------------------------------------------------------- */
+function drawLancer32(ctx, cx, cy, e, time) {
+  const px = makePx(ctx, cx, cy);
+  const o = '#111624';
+  const d = COLORS.lancerDark;
+  const s1 = '#384664';
+  const s2 = COLORS.lancerSlate;
+  const s3 = '#9fb2d1';
+  const bz1 = '#a8701c';
+  const bz2 = COLORS.lancerBronze;
+  const em = COLORS.lancerEmber;
+  const br = COLORS.lancerBright;
+  const pulse = Math.floor(time * 10 + (e.animPhase || 0)) % 2 === 0;
+  const marching = e.state === 'LANCER_MARCH';
+
+  // Rear armored dual vernier glow
+  const thr = marching ? 3 : (pulse ? 2 : 1);
+  px(-6, -15 - thr, 3, thr, em);
+  px(3, -15 - thr, 3, thr, em);
+  px(-5, -15 - Math.max(1, thr - 1), 1, Math.max(1, thr - 1), br);
+  px(4, -15 - Math.max(1, thr - 1), 1, Math.max(1, thr - 1), br);
+
+  // Heavy main hull silhouette
+  px(-11, -15, 22, 4, o);
+  px(-18, -11, 36, 7, o);
+  px(-20, -4, 40, 10, o);
+  px(-16, 6, 32, 5, o);
+  px(-6, 11, 12, 4, o);
+
+  // Twin protruding vertical rail-lance gun barrels (x = -11..-7 and +7..+11)
+  for (const bx of [-12, 6]) {
+    px(bx, 6, 6, 14, o);
+    px(bx + 1, 4, 4, 13, s1);
+    px(bx + 2, 4, 2, 12, s3);
+    px(bx + 1, 9, 4, 2, bz2);
+    px(bx + 1, 13, 4, 2, bz1);
+    px(bx + 2, 16, 2, 3, pulse || marching ? em : bz2);
+    px(bx + 2, 18, 2, 1, br);
+  }
+
+  // Outer angled titanium shoulder plates
+  px(-19, -3, 6, 8, s1);
+  px(-18, -2, 4, 6, s2);
+  px(-17, -2, 2, 5, s3);
+  px(13, -3, 6, 8, s1);
+  px(14, -2, 4, 6, s2);
+  px(15, -2, 2, 5, s3);
+
+  // Mid armored chassis
+  px(-16, -10, 32, 15, d);
+  px(-14, -9, 28, 13, s1);
+  px(-12, -8, 24, 10, s2);
+  px(-10, -13, 20, 5, s1);
+  px(-8, -12, 16, 3, s2);
+
+  // Forged bronze chevron shield crest
+  px(-6, -10, 12, 17, bz1);
+  px(-5, -9, 10, 15, bz2);
+  px(-3, -7, 6, 11, br);
+  px(-2, -6, 4, 9, bz2);
+  px(-4, 10, 8, 3, bz1);
+  px(-2, 11, 4, 2, bz2);
+
+  // Forward ember siege visor slit
+  px(-7, 2, 14, 4, o);
+  px(-6, 3, 12, 2, em);
+  px(-3, 3, 6, 1, pulse || marching ? '#ffffff' : br);
+  // Barrel bridge coils
+  px(-10, -4, 3, 6, em);
+  px(7, -4, 3, 6, em);
 }
 
 /**

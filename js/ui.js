@@ -34,6 +34,10 @@ import {
   STORAGE_KEYS,
   TAP_BUFFER_TIME,
   TOUCH_HINT_DURATION,
+  WING_BLADES_DUAL_COUNT,
+  WING_BLADES_DUAL_USES_EACH,
+  WING_BLADES_DURATION,
+  WING_BLADES_SOLO_USES,
   YELLOW_SHOT_ENERGY_COST,
   ZERO_DAY_BONUS_DMG_MULT,
   ZERO_DAY_BONUS_DUR,
@@ -60,6 +64,7 @@ import {
   drawPixelCapsule
 } from './sprites.js';
 import { drawSentryByteShield } from './renderers/saturn_fx.js';
+import { getIntactSpinningSwordCount, getWingBladesRemainingUses } from './wraith_razor.js';
 import {
   clearLeaderboard,
   getSavedCallsign,
@@ -805,8 +810,58 @@ function drawArchiveEntityCanvas(game, c, id, t, w = 68, h = 58) {
     drawPixelCapsule(c, 34, 29 + bob, 'FORCEFIELD', t, 1.35);
   } else if (id === 'CAPSULE_CIPHER') {
     drawPixelCapsule(c, 34, 29 + bob, 'CIPHER', t, 1.35);
+  } else if (id === 'CAPSULE_RAZOR') {
+    drawPixelCapsule(c, 34, 29 + bob, 'RAZOR', t, 1.35);
   } else if (id === 'CAPSULE_PURGE') {
     drawPixelCapsule(c, 34, 29, 'PURGE', 0, 1.35);
+  } else if (id === 'WRAITH') {
+    const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
+    c.imageSmoothingEnabled = !isPixelEnemy;
+    const spinDemo = (t % 4.0) > 2.8;
+    drawEnemySprite(c, {
+      type: 'WRAITH',
+      state: spinDemo ? 'WRAITH_MELEE' : 'FORMATION',
+      wraithSpinning: spinDemo,
+      wraithSpinAngle: t * 30,
+      wraithBladeMask: [true, true, true, true],
+      wraithBladesLeft: 6,
+      x: 34,
+      y: 31 + bob * 0.7,
+      hp: 4,
+      maxHp: 4,
+      hitFlash: 0,
+      angle: 0,
+      animPhase: 0
+    }, t, 0.86, game.enemySkin);
+  } else if (id === 'SPOOF') {
+    const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
+    c.imageSmoothingEnabled = !isPixelEnemy;
+    drawEnemySprite(c, {
+      type: 'SPOOF',
+      state: 'DIVING',
+      spoofGlitchFlash: (t % 2.4) > 1.85 ? 0.3 : 0,
+      x: 34,
+      y: 29 + bob,
+      hp: 2,
+      maxHp: 2,
+      hitFlash: 0,
+      angle: 0,
+      animPhase: 0
+    }, t, 1.18, game.enemySkin);
+  } else if (id === 'LANCER') {
+    const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
+    c.imageSmoothingEnabled = !isPixelEnemy;
+    drawEnemySprite(c, {
+      type: 'LANCER',
+      state: 'LANCER_MARCH',
+      x: 34,
+      y: 27 + bob * 0.7,
+      hp: 5,
+      maxHp: 5,
+      hitFlash: 0,
+      angle: 0,
+      animPhase: 0
+    }, t, 0.98, game.enemySkin);
   } else if (id === 'GHOST_PROCESS') {
     // Live preview alternates between 1st Form (Ghost Process) & 2nd Form (Fatal.ERR)!
     const isPixelEnemy = getEnemySkinMeta(game.enemySkin).renderer !== 'ALPHA_VECTOR';
@@ -2295,6 +2350,23 @@ export function updateStatusPills(game) {
         if (refs.slot) {
           refs.slot.classList.toggle('is-cipher-ready', isRdy);
         }
+      } else if (type === 'RAZOR') {
+        const ws = game.wingBladesState;
+        const secLeft = ws ? Math.max(0, ws.timer || 0) : 0;
+        const remUses = getWingBladesRemainingUses(game);
+        const isDual = !!p.dual;
+        const maxUses = isDual ? (WING_BLADES_DUAL_COUNT * WING_BLADES_DUAL_USES_EACH) : WING_BLADES_SOLO_USES;
+        const intact = isDual ? getIntactSpinningSwordCount(game) : 4;
+        const barPct = clamp(Math.min(secLeft / Math.max(0.1, WING_BLADES_DURATION), remUses / Math.max(1, maxUses)) * 100, 0, 100);
+        if (refs.elName) {
+          refs.elName.textContent = isDual
+            ? (compact ? `SWORDS x${intact}` : `SPINNING SWORDS // ${intact}/${WING_BLADES_DUAL_COUNT} INTACT`)
+            : (compact ? 'WING BLADES' : 'WING BLADES // SHIELD');
+        }
+        refs.elVal.textContent = isDual
+          ? (compact ? `${remUses}•${secLeft.toFixed(0)}s` : `${remUses}/${maxUses} • ${secLeft.toFixed(1)}s`)
+          : (compact ? `${remUses}•${secLeft.toFixed(0)}s` : `${remUses}/${maxUses} USES • ${secLeft.toFixed(1)}s`);
+        refs.fill.style.width = `${barPct}%`;
       } else if (type === 'PURGE') {
         const fq = game.forceQuitState;
         if (fq && fq.phase === 'PURGING') {

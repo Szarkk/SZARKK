@@ -21,12 +21,16 @@ import {
   ELITE_FLUX_START_SECTOR,
   ELITE_FLUX_START_WAVE,
   HARD_MODE_MAX_UNLOCK_SECTOR,
+  LANCER_START_SECTOR,
+  LANCER_START_WAVE,
   LOGICAL_H,
   LOGICAL_W,
   MIRAI_LEGION_MAX_REPLACEMENTS,
   MIRAI_LEGION_REPLACE_DELAY,
   PLAYER_MAX_Y,
   PULSAR_FIRE_INTERVAL,
+  SPOOF_START_SECTOR,
+  SPOOF_START_WAVE,
   SUPER_CENTOID_HEAD_HP,
   SUPER_CENTOID_SEGMENTS,
   UNIT_META
@@ -899,6 +903,12 @@ export function applyCostBasedSwaps(slots, effSec, hardMode = false, waveNum = 4
       .filter(([type, meta]) => {
         if (meta.tier !== tier || meta.noFullFormSwap || sec < meta.minSec) return false;
         if (type === 'FLUX_ENFORCER' && !hardMode && sec === ELITE_FLUX_START_SECTOR && waveNum < ELITE_FLUX_START_WAVE) {
+          return false;
+        }
+        if (type === 'SPOOF' && !hardMode && sec === SPOOF_START_SECTOR && waveNum < SPOOF_START_WAVE) {
+          return false;
+        }
+        if (type === 'LANCER' && !hardMode && sec === LANCER_START_SECTOR && waveNum < LANCER_START_WAVE) {
           return false;
         }
         return true;

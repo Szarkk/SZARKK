@@ -80,6 +80,7 @@ import { damageEnforcerWing, shatterThreadTrail } from './enforcers.js';
 import { damageEnemy, damageSentryByteShield, getSentryByteShieldNormal, getSentryByteShieldY, hitTestSentryByteShield, isSentryByteShieldActive } from './enemies.js';
 import { tryInfectEnemy } from './mirai.js';
 import { isGaugeBurnActive } from './ghost_bitbug.js';
+import { interceptHomingMissileWithWraithBlades, isWraithSpinningMelee } from './wraith_razor.js';
 
 export function spawnArcWaveFromPlayer(game) {
   const p = game.player;
@@ -960,6 +961,15 @@ export function updateHomingMissiles(game, dt) {
     }
 
     let removed = false;
+
+    // 0) Detached Wraith ranged blades intercept & block Homing Missiles
+    if (interceptHomingMissileWithWraithBlades(game, m, {
+      spawnBurst: (g, x, y, col, n, spd) => g.spawnDeleteBurst(x, y, col, n, spd, 'PLAYER'),
+      spawnScorePopup: (g, x, y, txt, col) => g.spawnPopup(x, y, txt, col, 0.72)
+    })) {
+      game.homingMissiles.splice(i, 1);
+      continue;
+    }
 
     // 1) Breaks crimson Null Threads in ONE HIT
     for (let ti = game.threadTrails.length - 1; ti >= 0; ti--) {
@@ -2488,6 +2498,33 @@ export function updatePlasmaRings(game, dt) {
       const ei = game.enemies.indexOf(e);
       if (ei < 0 || e.ghostOffscreen || e.bitBugHidden || (e.bitBugSpawnGrace || 0) > 0) continue;
       if (Math.hypot(e.x - ring.x, e.y - ring.y) <= r + (e.hitRadius || 16)) {
+        // Wraith spinning helicopter melee wings deflect Plasma Rings cleanly for 0 damage!
+        if (isWraithSpinningMelee(e)) {
+          const wKey = `WRAITH_${e.id}`;
+          if ((ring.hitCooldowns.get(wKey) || 0) <= 0) {
+            const nx0 = ring.x - e.x;
+            const ny0 = ring.y - e.y;
+            const nd = Math.max(0.001, Math.hypot(nx0, ny0));
+            const nx = nx0 / nd;
+            const ny = ny0 / nd;
+            const dot = ring.vx * nx + ring.vy * ny;
+            const rvx = dot < 0 ? (ring.vx - 2 * dot * nx) : (nx * PLASMA_RING_SPEED);
+            const rvy = dot < 0 ? (ring.vy - 2 * dot * ny) : (ny * PLASMA_RING_SPEED);
+            const mag = Math.max(0.001, Math.hypot(rvx, rvy));
+            ring.vx = (rvx / mag) * PLASMA_RING_SPEED;
+            ring.vy = (rvy / mag) * PLASMA_RING_SPEED;
+            ring.angle = Math.atan2(ring.vy, ring.vx);
+            ring.x = e.x + nx * (r + (e.hitRadius || 24) + 3);
+            ring.y = e.y + ny * (r + (e.hitRadius || 24) + 3);
+            ring.hitCooldowns.clear();
+            ring.hitCooldowns.set(wKey, 0.16);
+            startBorderTimerIfNeeded();
+            game.synth.playPlasmaRingBounce();
+            game.spawnDeleteBurst(e.x + nx * 22, e.y + ny * 22, COLORS.wraithChrome, 10, 155, 'PLAYER');
+            game.spawnPopup(e.x, e.y - 24, 'DEFLECTED!', COLORS.wraithBright, 0.8);
+          }
+          continue;
+        }
         const key = `E_${e.id}`;
         if ((ring.hitCooldowns.get(key) || 0) <= 0) {
           ring.hitCooldowns.set(key, PLASMA_RING_HIT_COOLDOWN);
