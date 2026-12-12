@@ -2827,20 +2827,36 @@ export function drawGhostSmokeTrail(ctx, e) {
 export function drawGhostDeathFlames(ctx, flames, time = 0, isPixel = true) {
   if (!Array.isArray(flames) || flames.length === 0) return;
   for (const fl of flames) {
-    const u = clamp(fl.age / Math.max(0.01, fl.maxLife), 0, 1);
-    const fade = clamp(1 - Math.pow(u, 1.45), 0, 1);
-    const r = Math.round(fl.radius);
+    const isFatal = !!fl.isFatal;
+    const blastDur = Math.max(0.01, fl.blastDur || fl.maxLife);
+    const lingerDur = Math.max(0, fl.lingerDur || 0);
+    const hasLinger = isFatal && lingerDur > 0;
+    const uBlast = clamp(fl.age / blastDur, 0, 1);
+    const settle = hasLinger ? clamp((uBlast - 0.56) / 0.44, 0, 1) : 0;
+    const lingerMix = settle * settle * (3 - 2 * settle);
+    const remain = Math.max(0, fl.maxLife - fl.age);
+    const endFade = hasLinger ? Math.pow(clamp(remain / 0.48, 0, 1), 1.2) : 1;
+    const simmer = hasLinger ? (0.90 + Math.sin(time * 5.2 + fl.seed) * 0.10) : 1;
+    const fade = hasLinger
+      ? (((1 - 0.56 * Math.pow(uBlast, 1.15)) * (1 - lingerMix) + (0.44 * simmer) * lingerMix) * endFade)
+      : clamp(1 - Math.pow(uBlast, 1.45), 0, 1);
+    if (fade <= 0.005) continue;
+
+    const animT = hasLinger ? (fl.animPhase ?? fl.age) : time;
+    const breath = lingerMix > 0 ? Math.sin(time * 4.1 + fl.seed) * 1.5 * lingerMix : 0;
+    const r = Math.max(6, Math.round(fl.radius + breath));
     const cx = Math.round(fl.x);
     const cy = Math.round(fl.y);
-    const tick = Math.floor(time * 24 + fl.seed);
-    const isFatal = !!fl.isFatal;
+    const tick = Math.floor(animT * 24 + fl.seed);
+    const coreScale = 1 - lingerMix * 0.45;
+    const szScale = 1 - lingerMix * 0.20;
 
     ctx.save();
     // 1) Translucent burning void pool telegraphing exact AoE reach
     const grad = ctx.createRadialGradient(cx, cy, Math.max(4, r * 0.14), cx, cy, r);
     if (isFatal) {
-      // 2nd Form Fatal.ERR: distinctly darker, creepier violet/obsidian/white glitch inferno!
-      grad.addColorStop(0, `rgba(245, 248, 255, ${(0.55 * fade).toFixed(3)})`);
+      // 2nd Form Fatal.ERR: darker obsidian/violet/white glitch inferno (toned down smoothly during linger!)
+      grad.addColorStop(0, `rgba(245, 248, 255, ${(0.55 * fade * coreScale).toFixed(3)})`);
       grad.addColorStop(0.32, `rgba(180, 107, 255, ${(0.52 * fade).toFixed(3)})`);
       grad.addColorStop(0.68, `rgba(108, 92, 255, ${(0.34 * fade).toFixed(3)})`);
       grad.addColorStop(0.88, `rgba(6, 8, 15, ${(0.58 * fade).toFixed(3)})`);
@@ -2858,15 +2874,20 @@ export function drawGhostDeathFlames(ctx, flames, time = 0, isPixel = true) {
     ctx.fill();
 
     // 2) Rising pixelated glitch-flame tongues & horizontal chromatic scanline rips
-    const tongues = isFatal ? 22 : 16;
+    const tongues = isFatal ? Math.round(22 - lingerMix * 7) : 16;
+    const tongueAlphaScale = 1 - lingerMix * 0.14;
     for (let k = 0; k < tongues; k++) {
-      const ang = (k / tongues) * Math.PI * 2 + Math.sin(fl.seed + k * 3.1) * 0.18 + time * (isFatal ? 1.8 : 1.1);
-      const dist = r * (0.36 + (((k * 17 + tick) % 11) / 11) * 0.62);
+      const ang = (k / tongues) * Math.PI * 2 + Math.sin(fl.seed + k * 3.1) * 0.18 + animT * (isFatal ? 1.8 : 1.1);
+      const dist = r * (0.36 + (((k * 17 + tick) % 11) / 11) * 0.60);
+      const rise = hasLinger
+        ? (uBlast * (20 - lingerMix * 12) + Math.sin(animT * 4.5 + k * 1.9 + fl.seed) * 4.5 * lingerMix)
+        : (uBlast * (isFatal ? 20 : 12));
       const tx = Math.round(cx + Math.cos(ang) * dist);
-      const ty = Math.round(cy + Math.sin(ang) * dist - u * (isFatal ? 20 : 12));
-      const tw = isFatal ? (6 + ((k + tick) % 8)) : (4 + ((k + tick) % 6));
-      const th = isFatal ? (8 + ((k * 3 + tick) % 10)) : (6 + ((k * 2 + tick) % 7));
-      ctx.globalAlpha = fade * (0.58 + (k % 3) * 0.14);
+      const ty = Math.round(cy + Math.sin(ang) * dist - rise);
+      const tw = Math.max(3, Math.round((isFatal ? (6 + ((k + tick) % 8)) : (4 + ((k + tick) % 6))) * szScale));
+      const th = Math.max(4, Math.round((isFatal ? (8 + ((k * 3 + tick) % 10)) : (6 + ((k * 2 + tick) % 7))) * szScale));
+      const isWhiteTongue = isFatal && k % 4 !== 0 && k % 3 === 0;
+      ctx.globalAlpha = fade * (0.58 + (k % 3) * 0.14) * tongueAlphaScale * (isWhiteTongue ? (1 - lingerMix * 0.30) : 1);
       if (isFatal) {
         ctx.fillStyle = k % 4 === 0 ? '#06080f' : (k % 3 === 0 ? '#f5f8ff' : (k % 2 === 0 ? COLORS.ghostViolet : COLORS.ghostIndigo));
       } else {
@@ -2876,31 +2897,35 @@ export function drawGhostDeathFlames(ctx, flames, time = 0, isPixel = true) {
     }
 
     // Horizontal glitch tear bars ripping through blast envelope
-    const strips = isFatal ? 10 : 6;
+    const strips = isFatal ? Math.round(10 - lingerMix * 4) : 6;
+    const stripJitter = isFatal ? (5 - lingerMix * 2.2) : 3;
+    const stripH = isFatal ? (lingerMix > 0.65 ? 2 : 3) : 2;
+    const stripWidthScale = 1 - lingerMix * 0.18;
     for (let s = 0; s < strips; s++) {
-      const sy = Math.round(cy + (((s / strips) * 2 - 1) * r * 0.85));
-      const sw = Math.round(r * (0.55 + (((s * 13 + tick) % 7) / 7) * 0.95));
-      const sx = Math.round(cx - sw * 0.5 + (((tick + s * 5) % 5) - 2) * (isFatal ? 5 : 3));
-      ctx.globalAlpha = fade * 0.72;
+      const sy = Math.round(cy + (((s / strips) * 2 - 1) * r * 0.82));
+      const sw = Math.round(r * (0.55 + (((s * 13 + tick) % 7) / 7) * 0.95) * stripWidthScale);
+      const sx = Math.round(cx - sw * 0.5 + (((tick + s * 5) % 5) - 2) * stripJitter);
+      ctx.globalAlpha = fade * (0.72 - lingerMix * 0.26);
       ctx.fillStyle = isFatal
         ? (s % 2 === 0 ? COLORS.ghostViolet : '#f5f8ff')
         : (s % 2 === 0 ? COLORS.ghostCyan : COLORS.ghostBlue);
-      ctx.fillRect(sx, sy, sw, isFatal ? 3 : 2);
+      ctx.fillRect(sx, sy, sw, stripH);
     }
 
     // 3) Crisp stepped perimeter ring + inner void ring for instant readability
-    ctx.globalAlpha = fade * 0.94;
+    ctx.globalAlpha = Math.min(1, fade * (0.94 + lingerMix * 0.26));
     if (isPixel) {
-      drawPixelRing(ctx, cx, cy, r, isFatal ? 3 : 2, isFatal ? COLORS.ghostViolet : COLORS.ghostCyan, isFatal ? 34 : 28, time * 2.2);
+      drawPixelRing(ctx, cx, cy, r, isFatal ? (lingerMix > 0.65 ? 2 : 3) : 2, isFatal ? COLORS.ghostViolet : COLORS.ghostCyan, isFatal ? 34 : 28, animT * 2.2);
       if (isFatal) {
-        drawPixelRing(ctx, cx, cy, Math.max(8, r - 6), 2, '#f5f8ff', 24, -time * 3.1);
+        ctx.globalAlpha = fade * (0.94 - lingerMix * 0.36);
+        drawPixelRing(ctx, cx, cy, Math.max(8, r - 6), 2, '#f5f8ff', 24, -animT * 3.1);
       }
     } else {
       ctx.strokeStyle = isFatal ? COLORS.ghostViolet : COLORS.ghostCyan;
-      ctx.lineWidth = isFatal ? 2.8 : 2.0;
+      ctx.lineWidth = isFatal ? (2.8 - lingerMix * 0.8) : 2.0;
       ctx.setLineDash([8, 5]);
       ctx.beginPath();
-      ctx.arc(cx, cy, r, time * 2, time * 2 + Math.PI * 2);
+      ctx.arc(cx, cy, r, animT * 2, animT * 2 + Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
     }

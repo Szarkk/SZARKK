@@ -1843,10 +1843,10 @@ function drawBitBug32(ctx, cx, cy, e, time) {
 }
 
 /* -------------------------------------------------------------------------
-   10h. WRAITH (Sector 05+ Elite — Phantom-Jade 6-Winged Bladed Dragonfly)
+   10h. WRAITH (Sector 05+ Elite — Liquid Mercury 6-Winged Bladed Dragonfly)
         Fastest enemy in the Nexus. Shows 6 razor wings intact, hides the 4
-        detached outer wings during ranged 6s cooldown, and renders a spinning
-        6-blade helicopter rotor disc during melee blitzes.
+        detached outer wings during ranged 6s cooldown, and renders an animated
+        32-bit pixelated 6-blade helicopter rotor smear during melee blitzes.
    ------------------------------------------------------------------------- */
 function drawWraithWingBlade(px, side, baseX, baseY, len, slantY, thick, flash) {
   const o = COLORS.wraithOutline;
@@ -1884,35 +1884,109 @@ function drawWraith32(ctx, cx, cy, e, time) {
   const regrowFlash = (e.wraithRegrowFlash || 0) > 0 && Math.floor(time * 28) % 2 === 0;
 
   if (spinning) {
-    // High-speed 6-bladed helicopter rotor blur disc
+    // Animated 32-bit stepped pixelated 6-bladed helicopter rotor smear (matches Spinning Swords!)
     const ang = e.wraithSpinAngle || (time * 34);
+    const rcx = Math.round(cx);
+    const rcy = Math.round(cy + 1);
+    const u = 2; // Crisp 2px Saturn texel grid matching Spinning Swords
+    const baseTick = Math.floor(time * 32 + phase * 7);
+
     ctx.save();
-    ctx.translate(cx, cy + 1);
-    ctx.globalAlpha = 0.28;
-    ctx.fillStyle = m;
-    ctx.beginPath();
-    ctx.arc(0, 0, 31, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 0.78;
-    ctx.strokeStyle = b;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 30, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.5;
+    // 1) Faint dithered inner mercury slipstream disc (pure stepped pixels, zero smooth arc fill)
+    for (let r = 10; r <= 30; r += 4) {
+      const steps = Math.max(12, Math.round((Math.PI * 2 * r) / 5));
+      ctx.fillStyle = r >= 26 ? m : d;
+      ctx.globalAlpha = r >= 26 ? 0.24 : 0.16;
+      for (let s = 0; s < steps; s++) {
+        if (((s + baseTick + (r >> 2)) & 1) !== 0) continue;
+        const sa = (s / steps) * Math.PI * 2 + ang * 0.25;
+        const gx = Math.round((Math.cos(sa) * r) / u) * u;
+        const gy = Math.round((Math.sin(sa) * r) / u) * u;
+        ctx.fillRect(rcx + gx, rcy + gy, u, u);
+      }
+    }
+
+    // 2) Concentric stepped clockwise pixel crescent "woosh" smears behind all 6 razor blades
+    const angSteps = 14;
     for (let k = 0; k < 6; k++) {
-      const a = ang + k * (Math.PI / 3);
-      ctx.save();
-      ctx.rotate(a);
-      ctx.fillStyle = k % 2 === 0 ? c : b;
-      ctx.fillRect(5, -2, 24, 3);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(10, 0, 19, 1);
-      ctx.restore();
-      ctx.beginPath();
-      ctx.arc(0, 0, 26, a - 0.36, a);
-      ctx.stroke();
+      const tipAng = ang + k * (Math.PI / 3);
+      const tick = baseTick + k * 2;
+      const arcSpan = 0.72 + (tick % 3) * 0.08;
+
+      for (let r = 12; r <= 32; r += 4) {
+        const rIdx = (r - 12) >> 2;
+        const rNorm = (r - 12) / 20; // 0 = inner hub, 1 = fast outer tip
+        const streakCut = (1 - rNorm) * 0.42 + (((tick + rIdx * 3) % 4) * 0.065);
+        const isOuterRim = r >= 28;
+        const isMidBand = r >= 20 && r < 28;
+
+        for (let j = 0; j < angSteps; j++) {
+          const frac = j / (angSteps - 1); // 0 = trailing tail, 1 = leading blade edge
+          if (frac < streakCut) continue;
+          const localFrac = (frac - streakCut) / Math.max(0.08, 1 - streakCut);
+          const sa = tipAng - (1 - frac) * arcSpan - 0.04;
+          const gx = Math.round((Math.cos(sa) * r) / u);
+          const gy = Math.round((Math.sin(sa) * r) / u);
+
+          // Animated checkerboard pixel dither dissolving smoothly toward the trailing tail
+          if (localFrac < 0.30 && ((gx + gy + tick) & 1) !== 0) continue;
+          if (localFrac < 0.16 && ((gx * 3 + gy + tick) % 3) !== 0) continue;
+
+          if (localFrac > 0.80) {
+            ctx.fillStyle = isOuterRim ? '#ffffff' : b;
+            ctx.globalAlpha = isOuterRim ? 0.94 : 0.72;
+          } else if (localFrac > 0.48) {
+            if (isOuterRim && ((j + tick) % 4 === 0)) {
+              ctx.fillStyle = COLORS.wraithEye;
+              ctx.globalAlpha = 0.78;
+            } else {
+              ctx.fillStyle = isOuterRim ? b : (isMidBand ? m : d);
+              ctx.globalAlpha = isOuterRim ? 0.68 : (isMidBand ? 0.48 : 0.32);
+            }
+          } else {
+            ctx.fillStyle = isOuterRim ? m : d;
+            ctx.globalAlpha = isOuterRim ? 0.42 : 0.24;
+          }
+          const sz = (isOuterRim && localFrac > 0.70) ? (u + 1) : u;
+          ctx.fillRect(rcx + gx * u, rcy + gy * u, sz, sz);
+        }
+      }
+
+      // 3) Crisp grid-snapped spinning razor blade spoke (dark outline backing + mercury core + white cutting edge)
+      const ca = Math.cos(tipAng);
+      const sa = Math.sin(tipAng);
+      const tx = -sa; // Clockwise leading tangent
+      const ty = ca;
+      ctx.globalAlpha = 0.96;
+      for (let br = 6; br <= 30; br += u) {
+        const bx = rcx + Math.round((ca * br) / u) * u;
+        const by = rcy + Math.round((sa * br) / u) * u;
+        // Trailing dark outline bevel
+        const ox = rcx + Math.round((ca * br - tx * u) / u) * u;
+        const oy = rcy + Math.round((sa * br - ty * u) / u) * u;
+        ctx.fillStyle = o;
+        ctx.fillRect(ox, oy, u, u);
+        // Metallic blade spine
+        ctx.fillStyle = br <= 8 && (k % 2 === 0) ? COLORS.wraithEye : (br >= 24 ? c : (br >= 14 ? b : m));
+        ctx.fillRect(bx, by, u, u);
+        // Hot white leading cutting glint along outer 2/3 of each blade
+        if (br >= 12 && br <= 28) {
+          const lx = rcx + Math.round((ca * br + tx * 1.4) / u) * u;
+          const ly = rcy + Math.round((sa * br + ty * 1.4) / u) * u;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(lx, ly, u, u);
+        }
+      }
+
+      // 4) Detached kinetic pixel fleck whipping off the swept outer rim (stays well inside 96x96 scratch bounds)
+      const fPhase = (time * 11 + k * 0.29 + phase * 0.13) % 1;
+      const fAng = tipAng - (0.24 + fPhase * (arcSpan + 0.26));
+      const fRad = 24 + (k % 3) * 4 + fPhase * 4 + ((tick + k) % 2);
+      const fx = rcx + Math.round((Math.cos(fAng) * fRad) / u) * u;
+      const fy = rcy + Math.round((Math.sin(fAng) * fRad) / u) * u;
+      ctx.globalAlpha = (1 - fPhase) * 0.86;
+      ctx.fillStyle = k % 3 === 0 ? '#ffffff' : (k % 3 === 1 ? COLORS.wraithEye : b);
+      ctx.fillRect(fx, fy, u, u);
     }
     ctx.restore();
   } else {
@@ -1964,12 +2038,12 @@ function drawWraith32(ctx, cx, cy, e, time) {
   px(-7, 9, 14, 6, d);
   px(-3, 9, 6, 6, m);
   px(-1, 10, 2, 4, c);
-  // Left & right glowing compound eyes
+  // Left & right glowing pale-ruby compound eyes (Liquid Mercury contrast)
   const eyePulse = Math.floor(time * 10 + phase) % 2 === 0;
-  px(-7, 10, 4, 4, b);
-  px(-6, 11, 2, 2, eyePulse ? '#ffffff' : c);
-  px(3, 10, 4, 4, b);
-  px(4, 11, 2, 2, eyePulse ? '#ffffff' : c);
+  px(-7, 10, 4, 4, COLORS.wraithEye);
+  px(-6, 11, 2, 2, eyePulse ? '#ffffff' : COLORS.wraithEyeCore);
+  px(3, 10, 4, 4, COLORS.wraithEye);
+  px(4, 11, 2, 2, eyePulse ? '#ffffff' : COLORS.wraithEyeCore);
   // Twin forward razor mandibles
   px(-4, 15, 2, 5, o);
   px(2, 15, 2, 5, o);
@@ -1985,7 +2059,7 @@ function drawWraith32(ctx, cx, cy, e, time) {
         holographic twin scanline jitter during dives and fake-out feints.
    ------------------------------------------------------------------------- */
 function drawSpoof32(ctx, cx, cy, e, time) {
-  const isGlitching = (e.spoofGlitchFlash || 0) > 0 || e.state === 'DIVING' || e.state === 'RETURNING';
+  const isGlitching = (e.spoofGlitchFlash || 0) > 0 || e.state === 'DIVING' || e.state === 'SPOOF_SCOOP' || e.state === 'RETURNING';
   const jitter = isGlitching ? Math.round(Math.sin(time * 52 + (e.id || 0)) * ((e.spoofGlitchFlash || 0) > 0 ? 5 : 2)) : 0;
 
   if (jitter !== 0) {

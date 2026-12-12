@@ -52,7 +52,9 @@ import {
   SENTRY_DROP_PLASMA,
   SENTRY_DROP_PURPLE,
   SOLO_POLY_PAYLOAD_DROP,
-  WING_BLADES_DURATION,
+  WING_BLADES_DUAL_USES,
+  WING_BLADES_SOLO_COUNT,
+  WING_BLADES_SOLO_USES_EACH,
   WRAITH_DROP_CIPHER,
   WRAITH_DROP_RAZOR,
   YELLOW_POWERUP_START_SECTOR,
@@ -375,11 +377,10 @@ function pausePowerupSlot(game, type) {
   } else if (type === 'RAZOR' && game.wingBladesState) {
     const ws = game.wingBladesState;
     snapshot = {
-      timer: ws.timer || 0,
-      maxTimer: ws.maxTimer || WING_BLADES_DURATION,
       uses: ws.uses || 0,
-      maxUses: ws.maxUses || 20,
+      maxUses: ws.maxUses || (WING_BLADES_SOLO_COUNT * WING_BLADES_SOLO_USES_EACH),
       blades: [...(ws.blades || [0, 0, 0, 0])],
+      dualBonusGranted: !!ws.dualBonusGranted,
       spinAngle: ws.spinAngle || 0,
       lastDual: !!ws.lastDual
     };
@@ -1222,9 +1223,10 @@ export function collectCapsule(game, cap) {
     activateWingBlades(game);
     const isDual = !!(game.player && game.player.dual);
     const title = isDual ? 'SPINNING SWORDS!' : 'WING BLADES!';
+    const tag = isDual ? `${WING_BLADES_DUAL_USES} USES` : `${WING_BLADES_SOLO_COUNT}x${WING_BLADES_SOLO_USES_EACH} USES`;
     const label = alreadyHasSame
-      ? (isDual ? 'SPINNING SWORDS RECHARGED!' : 'WING BLADES RECHARGED!')
-      : (isStacking ? `STACKED // ${title}` : `${title} (${Math.round(WING_BLADES_DURATION)}s)`);
+      ? (isDual ? `SPINNING SWORDS RECHARGED (${tag})!` : `WING BLADES RECHARGED (${tag})!`)
+      : (isStacking ? `STACKED // ${title}` : `${title} (${tag})`);
     game.spawnPopup(game.player.x, game.player.y - 36, label, COLORS.wraithBright, 1.45);
   } else if (cap.type === 'PURGE') {
     if (!game.forceQuitState) game.forceQuitState = createForceQuitState();

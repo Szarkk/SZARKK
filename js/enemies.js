@@ -77,6 +77,7 @@ import {
   MIRAI_LEGION_REPLACE_DELAY,
   MIRAI_LEGION_START_SECTOR,
   MIRAI_PALETTES,
+  MIXED_ENTRY_CHANCE,
   PLAYER_MAX_Y,
   POLYMORPH_BOTNET_FIRE_INTERVAL,
   POLYMORPH_FORMATION_INFECT_DELAY,
@@ -99,6 +100,7 @@ import {
   SENTRY_SHIELD_MAT_DUR,
   SENTRY_START_SECTOR,
   SPOOF_DIVE_RATE_MULT,
+  SPOOF_DIVE_SPEED_MULT,
   SPOOF_EARLY_BREAK_CHANCE,
   SPOOF_FAKEOUT_CHANCE,
   SPOOF_HP,
@@ -253,7 +255,7 @@ export const FORMATION_STYLES = [
   ...MALWARE_SYNDICATE_FORMATIONS,
   ...GHOST_FORMATIONS
 ];
-export const ENTRY_PATTERNS = [
+const SINGLE_ENTRY_PATTERNS = [
   'CROSS',
   'SPIRAL',
   'TOP_DROP',
@@ -262,6 +264,10 @@ export const ENTRY_PATTERNS = [
   'DOUBLE_HELIX_FIG8',
   'FOUR_CORNER_PINWHEEL',
   'SCISSOR_WATERFALL'
+];
+export const ENTRY_PATTERNS = [
+  ...SINGLE_ENTRY_PATTERNS,
+  'MIXED_SQUADS'
 ];
 const CHOREO_ENTRY_PATTERNS = new Set([
   'GALAGA_TWIN_LOOP',
@@ -570,6 +576,7 @@ export function beginSector(game, num) {
   game.enemies = [];
   game.enemyBullets = [];
   game.wraithBlades = [];
+  game.deflectedProjectiles = [];
   game.enforcerWings = [];
   game.threadTrails = [];
   if (game.centoidChains) game.centoidChains.clear();
@@ -661,6 +668,7 @@ export function beginChallengeStage(game, challengeNum) {
   game.enemies = [];
   game.enemyBullets = [];
   game.wraithBlades = [];
+  game.deflectedProjectiles = [];
   game.enforcerWings = [];
   game.threadTrails = [];
   if (game.centoidChains) game.centoidChains.clear();
@@ -1260,6 +1268,125 @@ function buildEntryPath(entryPattern, squad, homeX, homeY) {
   ];
 }
 
+function splitMirroredSquadGroups(regularSlots) {
+  const byRow = new Map();
+  for (const s of regularSlots) {
+    const key = clamp(Math.round(s.rowIdx || 0), 0, 3);
+    if (!byRow.has(key)) byRow.set(key, []);
+    byRow.get(key).push(s);
+  }
+  const orderedKeys = [...byRow.keys()].sort((a, b) => a - b);
+  let groups = orderedKeys.map(k => byRow.get(k));
+
+  // If a formation packs everyone onto a single rowIdx, split by distinct Y bands instead
+  if (groups.length < 2 && regularSlots.length >= 4) {
+    const ys = [...new Set(regularSlots.map(s => Math.round(s.homeY / 28) * 28))].sort((a, b) => a - b);
+    const bandCount = Math.min(3, Math.max(2, ys.length));
+    const minY = Math.min(...regularSlots.map(s => s.homeY));
+    const maxY = Math.max(...regularSlots.map(s => s.homeY));
+    const span = Math.max(1, maxY - minY);
+    const bands = Array.from({ length: bandCount }, () => []);
+    for (const s of regularSlots) {
+      const bi = Math.min(bandCount - 1, Math.floor(((s.homeY - minY) / span) * bandCount));
+      bands[bi].push(s);
+    }
+    groups = bands.filter(b => b.length > 0);
+  }
+  return groups;
+}
+
+function buildMixedSquadEntryQueue(regularSlots, entryDur) {
+  const cx = LOGICAL_W * 0.5;
+  const groups = splitMirroredSquadGroups(regularSlots);
+  const pool = [...SINGLE_ENTRY_PATTERNS];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+
+  const queue = [];
+  groups.forEach((group, gIdx) => {
+    const pat = pool[gIdx % pool.length];
+    const beatOffset = 0.08 + gIdx * 0.62;
+    const left = group.filter(s => s.homeX < cx - 3).sort((a, b) => a.homeX - b.homeX || a.homeY - b.homeY);
+    const right = group.filter(s => s.homeX > cx + 3).sort((a, b) => b.homeX - a.homeX || a.homeY - b.homeY);
+    const center = group.filter(s => Math.abs(s.homeX - cx) <= 3).sort((a, b) => a.homeY - b.homeY);
+    const pairCount = Math.max(left.length, right.length);
+
+    if (CHOREO_ENTRY_PATTERNS.has(pat)) {
+      const mirrored = [];
+      for (let p = 0; p < pairCount; p++) {
+        if (left[p]) mirrored.push(left[p]);
+        if (right[p]) mirrored.push(right[p]);
+      }
+      mirrored.push(...center);
+      const sub = buildChoreoEntryQueue(pat, mirrored, entryDur);
+      if (sub.length > 0) {
+        let minD = Infinity;
+        let maxD = -Infinity;
+        for (const item of sub) {
+          if (item.delay < minD) minD = item.delay;
+          if (item.delay > maxD) maxD = item.delay;
+        }
+        const span = maxD - minD;
+        const scale = span > 0.95 ? (0.95 / span) : 1;
+        for (const item of sub) {
+          item.delay = beatOffset + (item.delay - minD) * scale;
+          queue.push(item);
+        }
+      }
+    } else {
+      const pushBasic = (slot, delay, isRight) => {
+        const sideSquad = gIdx * 2 + (isRight ? 1 : 0);
+        queue.push({
+          delay,
+          type: slot.type,
+          homeX: slot.homeX,
+          homeY: slot.homeY,
+          rowIdx: slot.rowIdx,
+          path: buildEntryPath(pat, sideSquad, slot.homeX, slot.homeY),
+          pathDur: entryDur,
+          challenge: false,
+          challengeElite: false
+        });
+      };
+      for (let p = 0; p < pairCount; p++) {
+        const d = beatOffset + p * 0.11;
+        if (left[p]) pushBasic(left[p], d, false);
+        if (right[p]) pushBasic(right[p], d, true);
+      }
+      center.forEach((s, ci) => {
+        pushBasic(s, beatOffset + (pairCount + ci) * 0.11, (gIdx + ci) % 2 === 1);
+      });
+    }
+  });
+
+  queue.sort((a, b) => a.delay - b.delay);
+  return queue;
+}
+
+export function buildWaveEntryQueue(entryPattern, regularSlots, entryDur) {
+  if (entryPattern === 'MIXED_SQUADS') {
+    return buildMixedSquadEntryQueue(regularSlots, entryDur);
+  }
+  if (CHOREO_ENTRY_PATTERNS.has(entryPattern)) {
+    return buildChoreoEntryQueue(entryPattern, regularSlots, entryDur);
+  }
+  return regularSlots.map((s, i) => ({
+    delay: 0.20 + i * 0.09,
+    type: s.type,
+    homeX: s.homeX,
+    homeY: s.homeY,
+    rowIdx: s.rowIdx,
+    path: buildEntryPath(entryPattern, s.squad, s.homeX, s.homeY),
+    pathDur: entryDur,
+    challenge: false,
+    challengeElite: false
+  }));
+}
+
 export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
   let slots = [];
   const centoidSpawns = [];
@@ -1267,8 +1394,14 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
   const style = opts.forcedStyle || game.formationStyle || 'PHALANX';
   const isSyndicateForm = MALWARE_SYNDICATE_FORMATIONS.includes(style);
   const isExactCustomForm = isSyndicateForm || style === 'PHAGE_OVERFLOW';
-  const entryPattern = opts.forcedEntry || pickDifferent(ENTRY_PATTERNS, game.lastEntryPattern);
-  game.lastEntryPattern = entryPattern;
+  const entryPattern = opts.forcedEntry
+    ? opts.forcedEntry
+    : (Math.random() < MIXED_ENTRY_CHANCE
+      ? 'MIXED_SQUADS'
+      : pickDifferent(SINGLE_ENTRY_PATTERNS, game.lastEntryPattern));
+  if (entryPattern !== 'MIXED_SQUADS') {
+    game.lastEntryPattern = entryPattern;
+  }
   const fullFormation = !!game.hardMode || waveNum >= STANDARD_WAVES_PER_SECTOR || !!opts.fullFormation;
   const top = buildTopRowConfig(sec, waveNum, !!game.hardMode);
   const secForUnlocks = game.hardMode ? Math.max(sec, HARD_MODE_MAX_UNLOCK_SECTOR) : sec;
@@ -2438,25 +2571,7 @@ export function buildStandardWaveQueue(game, sec, waveNum = 4, opts = {}) {
     return;
   }
 
-  if (CHOREO_ENTRY_PATTERNS.has(entryPattern)) {
-    const choreoItems = buildChoreoEntryQueue(entryPattern, regularSlots, entryDur);
-    game.waveQueue.push(...choreoItems);
-  } else {
-    regularSlots.forEach((s, i) => {
-      const path = buildEntryPath(entryPattern, s.squad, s.homeX, s.homeY);
-      game.waveQueue.push({
-        delay: 0.20 + i * 0.09,
-        type: s.type,
-        homeX: s.homeX,
-        homeY: s.homeY,
-        rowIdx: s.rowIdx,
-        path,
-        pathDur: entryDur,
-        challenge: false,
-        challengeElite: false
-      });
-    });
-  }
+  game.waveQueue.push(...buildWaveEntryQueue(entryPattern, regularSlots, entryDur));
 
   centoidSpawns.forEach((cs) => {
     game.waveQueue.push({
@@ -3742,7 +3857,7 @@ function assignDivePattern(game, diver, forcedPattern = null, flankOffset = 0) {
     diver.lancerLaneX = clamp(diver.x, 48, LOGICAL_W - 48);
     diver.angle = 0;
     diver.diveNoShoot = false;
-    diver.shotCooldown = 0.42 + Math.random() * 0.34;
+    diver.shotCooldown = 0.84 + Math.random() * 0.68;
     return;
   }
 
@@ -3751,8 +3866,12 @@ function assignDivePattern(game, diver, forcedPattern = null, flankOffset = 0) {
   diver.v1DiveShotFired = false;
   diver.diveNoShoot = diver.type === 'SPOOF';
   diver.spoofFakeout = diver.type === 'SPOOF' && Math.random() < SPOOF_FAKEOUT_CHANCE;
+  diver.spoofFakeoutKind = diver.spoofFakeout ? (Math.random() < 0.5 ? 'SNAP' : 'SCOOP') : null;
   diver.spoofFakeoutT = 0.34 + Math.random() * 0.16;
   diver.spoofFakeoutDone = false;
+  diver.spoofScoopPts = null;
+  diver.spoofScoopT = 0;
+  diver.spoofScoopDur = 1.4;
   diver.feintSnapped = false;
   diver.feintSnapT = 0.44;
   diver.feintSubCurve = null;
@@ -3772,7 +3891,11 @@ function assignDivePattern(game, diver, forcedPattern = null, flankOffset = 0) {
     ? 2.10
     : (effType === 'PULSAR'
       ? 1.75
-      : (isEffElite ? 1.45 : (effType === 'V1_ENFORCER' ? 1.25 : 1.0)));
+      : (isEffElite
+        ? 1.45
+        : (effType === 'V1_ENFORCER'
+          ? 1.25
+          : (effType === 'SPOOF' ? (1 / SPOOF_DIVE_SPEED_MULT) : 1.0))));
   diver.diveDur = baseDur * tierDiveMult * (pattern === 'LOOP' ? 1.18 : (pattern === 'WEAVE' ? 1.08 : 0.94));
 
   const tx = clamp(game.player.x + flankOffset + (Math.random() - 0.5) * 78, 36, LOGICAL_W - 36);
@@ -3863,7 +3986,7 @@ export function launchFormationDiver(game) {
   );
   if (ready.length === 0) return { launched: 0, reenteredLightActed: false, skippedReentry: false };
 
-  const activeDivers = game.enemies.filter(e => e.state === 'DIVING' || e.state === 'LANCER_MARCH').length;
+  const activeDivers = game.enemies.filter(e => e.state === 'DIVING' || e.state === 'LANCER_MARCH' || e.state === 'SPOOF_SCOOP').length;
   // Tighter fair cap so large waves never dump 6-7 divers into the dodge zone at once!
   const maxDivers = Math.min(4, 2 + Math.floor(effSec / 3));
   if (activeDivers >= maxDivers) return { launched: 0, reenteredLightActed: false, skippedReentry: false };
@@ -3891,7 +4014,7 @@ export function launchFormationDiver(game) {
   }
 
   const isLightUnit = (e) => e.type === 'DRONE' || e.type === 'INTERCEPTOR' || e.type === 'SPOOF';
-  const activeLightDivers = game.enemies.filter(e => e.state === 'DIVING' && isLightUnit(e)).length;
+  const activeLightDivers = game.enemies.filter(e => (e.state === 'DIVING' || e.state === 'SPOOF_SCOOP') && isLightUnit(e)).length;
   const hasFreshLight = ready.some(e => isLightUnit(e) && (e.attackCycles || 0) === 0);
   // Strict concurrent light diver cap: max 2 (or 3 during fresh wave Sec 4+; max 2 once re-entered!)
   const maxLightDivers = hasFreshLight ? (effSec >= 4 ? 3 : 2) : 2;
@@ -4296,8 +4419,11 @@ export function updateSectorPhase(game, dt) {
             const nonV1 = shooters.filter(cand => cand.type !== 'V1_ENFORCER');
             s = nonV1.length > 0 ? nonV1[Math.floor(Math.random() * nonV1.length)] : null;
           }
-          // Re-entered Interceptors reduce formation attack rate by ~50%
+          // Re-entered Interceptors & Lancers reduce formation attack rate by 50% (2x slower fire rate)
           if (s && s.type === 'INTERCEPTOR' && (s.attackCycles || 0) >= 1 && Math.random() < 0.50) {
+            s = null;
+          }
+          if (s && s.type === 'LANCER' && Math.random() < 0.50) {
             s = null;
           }
           if (s) {
@@ -5731,7 +5857,7 @@ export function updateEnemies(game, dt) {
           const spd = Math.min(430, 265 + effSec * 11) * 0.95;
           fireDirectedBullet(game, e.x - 10, e.y + 14, Math.PI * 0.5, spd, COLORS.lancerEmber);
           fireDirectedBullet(game, e.x + 10, e.y + 14, Math.PI * 0.5, spd, COLORS.lancerEmber);
-          e.shotCooldown = Math.max(0.95, LANCER_DIVE_FIRE_INTERVAL - effSec * 0.025);
+          e.shotCooldown = Math.max(1.90, LANCER_DIVE_FIRE_INTERVAL - effSec * 0.05);
         }
         if (e.y > LOGICAL_H + 56) {
           e.y = -32;
@@ -5787,22 +5913,72 @@ export function updateEnemies(game, dt) {
       e.diveT += (dt * spdMult) / e.diveDur;
       const t = clamp(e.diveT, 0, 1);
 
-      // Spoof mid-dive fake-out: flashes a holographic mirage flicker and snaps straight back into formation!
-      if (
-        e.type === 'SPOOF' &&
-        e.spoofFakeout &&
-        !e.spoofFakeoutDone &&
-        t >= (e.spoofFakeoutT || 0.40) &&
-        e.y > 72 &&
-        e.y < LOGICAL_H - 110
-      ) {
-        e.spoofFakeoutDone = true;
-        e.spoofGlitchFlash = 0.44;
-        game.spawnDeleteBurst(e.x, e.y, COLORS.spoofSky, 7, 115);
-        game.spawnDeleteBurst(e.x, e.y, COLORS.spoofHolo, 6, 130);
-        if (game.synth && game.synth.playSpoofFakeout) game.synth.playSpoofFakeout();
-        e.state = 'RETURNING';
-        continue;
+      // Spoof fake-outs:
+      //  1) 'SNAP'  — existing mid-dive holographic flicker snap straight back toward formation
+      //  2) 'SCOOP' — classic Galaga Zako low-altitude bottom U-turn sweeping sideways and climbing back up the flank
+      if (e.type === 'SPOOF' && e.spoofFakeout && !e.spoofFakeoutDone) {
+        if (e.spoofFakeoutKind === 'SCOOP') {
+          const scoopY = clamp(
+            p.alive ? Math.min(LOGICAL_H - 94, Math.max(LOGICAL_H - 165, p.y - 44)) : (LOGICAL_H - 132),
+            455,
+            LOGICAL_H - 92
+          );
+          if (e.y >= scoopY && t < 0.96) {
+            const sx = clamp(e.x, 36, LOGICAL_W - 36);
+            const sy = e.y;
+            let dir;
+            if (sx < 145) dir = 1;
+            else if (sx > LOGICAL_W - 145) dir = -1;
+            else if (p.alive && Math.abs(p.x - sx) > 18) dir = p.x > sx ? 1 : -1;
+            else dir = sx < LOGICAL_W * 0.5 ? 1 : -1;
+            const maxHalf = (dir > 0 ? (LOGICAL_W - 34 - sx) : (sx - 34)) * 0.5;
+            const rx = clamp(maxHalf, 38, 78);
+            const ry = clamp(LOGICAL_H - 28 - sy, 42, 68);
+            const acx = sx + dir * rx;
+            const acy = sy;
+            const raw = [];
+            const a0 = dir > 0 ? Math.PI : 0;
+            const a1 = dir > 0 ? 0 : Math.PI;
+            const arcSteps = 20;
+            for (let k = 0; k <= arcSteps; k++) {
+              const ang = lerp(a0, a1, k / arcSteps);
+              raw.push({ x: acx + Math.cos(ang) * rx, y: acy + Math.sin(ang) * ry });
+            }
+            const ux = acx + Math.cos(a1) * rx;
+            const uy = acy;
+            const climbCubic = [
+              { x: ux, y: uy },
+              { x: ux, y: Math.max(48, e.homeY + 46) },
+              { x: lerp(ux, e.homeX, 0.55), y: Math.max(32, e.homeY - 34) },
+              { x: e.homeX, y: e.homeY }
+            ];
+            const climbSteps = 26;
+            for (let k = 1; k <= climbSteps; k++) {
+              raw.push(evalCubic(climbCubic, k / climbSteps));
+            }
+            let totalLen = 0;
+            for (let k = 1; k < raw.length; k++) {
+              totalLen += Math.hypot(raw[k].x - raw[k - 1].x, raw[k].y - raw[k - 1].y);
+            }
+            e.spoofFakeoutDone = true;
+            e.spoofGlitchFlash = 0.24;
+            e.spoofScoopPts = resampleEntryUniform(raw, 64);
+            e.spoofScoopT = 0;
+            e.spoofScoopDur = Math.max(0.85, totalLen / (265 * SPOOF_DIVE_SPEED_MULT));
+            game.spawnDeleteBurst(sx, sy, COLORS.spoofHolo, 5, 95);
+            if (game.synth && game.synth.playSpoofFakeout) game.synth.playSpoofFakeout();
+            e.state = 'SPOOF_SCOOP';
+            continue;
+          }
+        } else if (t >= (e.spoofFakeoutT || 0.40) && e.y > 72 && e.y < LOGICAL_H - 110) {
+          e.spoofFakeoutDone = true;
+          e.spoofGlitchFlash = 0.44;
+          game.spawnDeleteBurst(e.x, e.y, COLORS.spoofSky, 7, 115);
+          game.spawnDeleteBurst(e.x, e.y, COLORS.spoofHolo, 6, 130);
+          if (game.synth && game.synth.playSpoofFakeout) game.synth.playSpoofFakeout();
+          e.state = 'RETURNING';
+          continue;
+        }
       }
 
       // Seamless C1-continuous FEINT juke (builds a new curve from exact current pos — zero teleporting!)
@@ -5986,6 +6162,31 @@ export function updateEnemies(game, dt) {
             isFluxMaster ? COLORS.cyan : COLORS.nullRed,
             1.7
           );
+        }
+      }
+    } else if (e.state === 'SPOOF_SCOOP') {
+      // Sweeping low-altitude bottom U-turn + flank climb smoothly back up to formation slot
+      if (!e.spoofScoopPts || e.spoofScoopPts.length < 2) {
+        e.state = 'RETURNING';
+        continue;
+      }
+      if (!game.sandboxPauseAnim) {
+        e.spoofScoopT = (e.spoofScoopT || 0) + (dt * spdMult) / Math.max(0.4, e.spoofScoopDur || 1.3);
+        const u = clamp(e.spoofScoopT, 0, 1);
+        const sample = sampleEntryPath(e.spoofScoopPts, u);
+        e.x = sample.x;
+        e.y = sample.y;
+        let ang = sample.angle;
+        if (u > 0.86) {
+          const k = (u - 0.86) / 0.14;
+          const diff = Math.atan2(Math.sin(-ang), Math.cos(-ang));
+          ang += diff * k;
+        }
+        e.angle = ang;
+        if (u >= 1) {
+          e.spoofScoopPts = null;
+          e.angle = 0;
+          e.state = 'RETURNING';
         }
       }
     } else if (e.state === 'BOUNCING') {
@@ -6185,7 +6386,7 @@ export function updateEnemies(game, dt) {
     updateCapturedFighterTether(game, e, dt);
 
     // Direct collision with detached Fighter Clones (3 HP each, respects i-frames; infected/offscreen/hidden/i-frame enemies don't harm clones!)
-    if (!infected && !e.ghostOffscreen && !e.bitBugHidden && !(e.bitBugSpawnGrace > 0) && game.fighterClones && game.fighterClones.length > 0) {
+    if (!infected && !e.ghostOffscreen && !e.bitBugHidden && !(e.bitBugSpawnGrace > 0) && e.state !== 'BOTNET_RICOCHET' && game.fighterClones && game.fighterClones.length > 0) {
       for (let ci = game.fighterClones.length - 1; ci >= 0; ci--) {
         const cl = game.fighterClones[ci];
         if (cl.detached && cl.invulnTimer <= 0 && Math.hypot(e.x - cl.x, e.y - cl.y) < e.hitRadius + 10) {
@@ -6201,6 +6402,7 @@ export function updateEnemies(game, dt) {
       !e.ghostOffscreen &&
       !e.bitBugHidden &&
       !(e.bitBugSpawnGrace > 0) &&
+      e.state !== 'BOTNET_RICOCHET' &&
       p.alive &&
       !p.capturedById &&
       !(e.repelGrace > 0) &&

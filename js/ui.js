@@ -35,9 +35,7 @@ import {
   TAP_BUFFER_TIME,
   TOUCH_HINT_DURATION,
   WING_BLADES_DUAL_COUNT,
-  WING_BLADES_DUAL_USES_EACH,
-  WING_BLADES_DURATION,
-  WING_BLADES_SOLO_USES,
+  WING_BLADES_SOLO_COUNT,
   YELLOW_SHOT_ENERGY_COST,
   ZERO_DAY_BONUS_DMG_MULT,
   ZERO_DAY_BONUS_DUR,
@@ -64,7 +62,7 @@ import {
   drawPixelCapsule
 } from './sprites.js';
 import { drawSentryByteShield } from './renderers/saturn_fx.js';
-import { getIntactSpinningSwordCount, getWingBladesRemainingUses } from './wraith_razor.js';
+import { getIntactSpinningSwordCount, getWingBladesMaxUses, getWingBladesRemainingUses } from './wraith_razor.js';
 import {
   clearLeaderboard,
   getSavedCallsign,
@@ -2351,21 +2349,18 @@ export function updateStatusPills(game) {
           refs.slot.classList.toggle('is-cipher-ready', isRdy);
         }
       } else if (type === 'RAZOR') {
-        const ws = game.wingBladesState;
-        const secLeft = ws ? Math.max(0, ws.timer || 0) : 0;
         const remUses = getWingBladesRemainingUses(game);
+        const maxUses = getWingBladesMaxUses(game);
         const isDual = !!p.dual;
-        const maxUses = isDual ? (WING_BLADES_DUAL_COUNT * WING_BLADES_DUAL_USES_EACH) : WING_BLADES_SOLO_USES;
-        const intact = isDual ? getIntactSpinningSwordCount(game) : 4;
-        const barPct = clamp(Math.min(secLeft / Math.max(0.1, WING_BLADES_DURATION), remUses / Math.max(1, maxUses)) * 100, 0, 100);
+        const intact = getIntactSpinningSwordCount(game);
+        const totalBlades = isDual ? WING_BLADES_DUAL_COUNT : WING_BLADES_SOLO_COUNT;
+        const barPct = clamp((remUses / Math.max(1, maxUses)) * 100, 0, 100);
         if (refs.elName) {
           refs.elName.textContent = isDual
-            ? (compact ? `SWORDS x${intact}` : `SPINNING SWORDS // ${intact}/${WING_BLADES_DUAL_COUNT} INTACT`)
-            : (compact ? 'WING BLADES' : 'WING BLADES // SHIELD');
+            ? (compact ? `SWORDS x${intact}` : `SPINNING SWORDS // ${intact}/${totalBlades} INTACT`)
+            : (compact ? `BLADES x${intact}` : `WING BLADES // ${intact}/${totalBlades} WINGS`);
         }
-        refs.elVal.textContent = isDual
-          ? (compact ? `${remUses}•${secLeft.toFixed(0)}s` : `${remUses}/${maxUses} • ${secLeft.toFixed(1)}s`)
-          : (compact ? `${remUses}•${secLeft.toFixed(0)}s` : `${remUses}/${maxUses} USES • ${secLeft.toFixed(1)}s`);
+        refs.elVal.textContent = compact ? `${remUses}/${maxUses}` : `${remUses}/${maxUses} USES`;
         refs.fill.style.width = `${barPct}%`;
       } else if (type === 'PURGE') {
         const fq = game.forceQuitState;

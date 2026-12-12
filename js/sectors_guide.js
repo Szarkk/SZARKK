@@ -66,6 +66,8 @@ import {
   GHOST_FATAL_FIRST_LOCK_MAX,
   GHOST_FATAL_FIRST_LOCK_MIN,
   GHOST_FATAL_HP,
+  GHOST_FATAL_LINGER_MAX,
+  GHOST_FATAL_LINGER_MIN,
   GHOST_FATAL_LOCK_COOLDOWN,
   GHOST_FATAL_LOCK_DUR,
   GHOST_FATAL_REGEN_AMT,
@@ -111,6 +113,7 @@ import {
   SENTRY_SHIELD_HP,
   SOLO_POLY_PAYLOAD_DROP,
   SPOOF_DIVE_RATE_MULT,
+  SPOOF_DIVE_SPEED_MULT,
   SPOOF_EARLY_BREAK_CHANCE,
   SPOOF_HP,
   SPOOF_START_WAVE,
@@ -122,10 +125,11 @@ import {
   V1_ENFORCER_HP,
   WING_BLADES_DUAL_COUNT,
   WING_BLADES_DUAL_DMG,
+  WING_BLADES_DUAL_USES,
   WING_BLADES_DUAL_USES_EACH,
-  WING_BLADES_DURATION,
   WING_BLADES_SOLO_DMG,
   WING_BLADES_SOLO_USES,
+  WING_BLADES_SOLO_USES_EACH,
   WRAITH_DROP_CIPHER,
   WRAITH_DROP_RAZOR,
   WRAITH_HP,
@@ -162,7 +166,7 @@ export const SECTOR_ENTRIES = [
     emptyCapsulesText: 'No power-up capsules drop in Sector 01 — capsules begin in Sector 02 Wave 3.',
     notes: [
       'Opens Wave 1 with 4 top-row V1 Enforcers over classic Phalanx, Chevron, Twin Flanks, Diamond & Arch formations.',
-      `Wave ${SPOOF_START_WAVE} debuts SPOOF (${SPOOF_HP} HP, no shots — dives ${SPOOF_DIVE_RATE_MULT}x more often, feints mid-swoop back to formation, and has a ${pct(SPOOF_EARLY_BREAK_CHANCE)} early entry break-off) alongside the Mirage Sweep formation.`,
+      `Wave ${SPOOF_START_WAVE} debuts SPOOF (${SPOOF_HP} HP, no shots — dives ${SPOOF_DIVE_SPEED_MULT}x faster and ${SPOOF_DIVE_RATE_MULT}x more often, mixes mid-swoop mirage snap-backs with low-altitude bottom U-turn scoops back up into formation, and has a ${pct(SPOOF_EARLY_BREAK_CHANCE)} early entry break-off) alongside the Mirage Sweep formation.`,
       `Wave ${LANCER_START_WAVE} debuts LANCER (${LANCER_HP} HP — fires twin plasma bolts straight down and conducts a stepped, swaying vertical lane descent) alongside the Lancer Spearhead formation.`,
       `V1 Enforcers attempt up to ${TRACTOR_MAX_PER_SECTOR} Tractor Beam abductions per sector — rescue your captured ship to unlock Dual Fighter!`
     ]
@@ -262,12 +266,12 @@ export const SECTOR_ENTRIES = [
       { id: 'MIRAI_LEGION', name: 'MIRAI LEGION', sub: `${MIRAI_LEGION_POLY_HP}/${MIRAI_LEGION_DEFENSE_POLY_HP} HP MASTER`, badgeCls: 'mirai-legion' }
     ],
     capsules: [
-      { id: 'CAPSULE_RAZOR', name: 'WING BLADES', capsuleName: 'RAZOR CAPSULE', sub: `${WING_BLADES_SOLO_DMG}/${WING_BLADES_DUAL_DMG} DMG • ${WING_BLADES_SOLO_USES} USES`, badgeCls: 'razor' },
+      { id: 'CAPSULE_RAZOR', name: 'WING BLADES', capsuleName: 'RAZOR CAPSULE', sub: `${WING_BLADES_SOLO_USES}/${WING_BLADES_DUAL_USES} USES • NO TIMER`, badgeCls: 'razor' },
       { id: 'CAPSULE_PAYLOAD', name: 'ZERO-DAY', capsuleName: 'PAYLOAD CAPSULE', sub: `0 DMG • ${ZERO_DAY_BONUS_DMG_MULT}x (${ZERO_DAY_BONUS_DUR}s)`, badgeCls: 'payload' }
     ],
     notes: [
       `Unlocks 3 Wraith Formations (Blade Swarm, Razor Citadel, Dragonfly Nest) showcasing WRAITH (${WRAITH_HP} HP, fastest enemy in the Nexus) — throws 4 wing blades simultaneously or in a quick L↔R sweep (slowing to normal ship speed for 6s; blades block Homing Missiles), OR rotor-spins into 3 short-range stop-and-retarget melee blitzes that shred shields and deflect Plasma Rings.`,
-      `Wraith drops ${pct(WRAITH_DROP_RAZOR)} Razor Capsule (WING BLADES: 2 deflecting/slicing wings per side for ${WING_BLADES_SOLO_USES} uses or ${WING_BLADES_DURATION}s; Dual Fighter upgrades into ${WING_BLADES_DUAL_COUNT} clockwise SPINNING SWORDS dealing ${WING_BLADES_DUAL_DMG} dmg with ${WING_BLADES_DUAL_USES_EACH} uses each — counts as a shield against FATAL.ERR!) and ${pct(WRAITH_DROP_CIPHER)} Cipher Capsule.`,
+      `Wraith drops ${pct(WRAITH_DROP_RAZOR)} Razor Capsule (WING BLADES: 2 wings/side, ${WING_BLADES_SOLO_USES_EACH} uses each [${WING_BLADES_SOLO_USES} total], no timer; Dual Fighter upgrades into ${WING_BLADES_DUAL_COUNT} clockwise SPINNING SWORDS dealing ${WING_BLADES_DUAL_DMG} dmg with ${WING_BLADES_DUAL_USES_EACH} uses each [${WING_BLADES_DUAL_USES} total], no timer — deflected hits ricochet back for 1 dmg, 1.5 dmg for Botnets, and 2 dmg for Metamorph snipers; counts as a shield against FATAL.ERR!) and ${pct(WRAITH_DROP_CIPHER)} Cipher Capsule.`,
       `First Master-tier entity! Unlocks 3 Mirai Legion Formations (Legion Spear, Legion Bastion, Twin Vector) plus mid-wave Legions in Offense (≤${MIRAI_OFFENSE_MAX_BOTNETS} Botnets) or Defense (≤${MIRAI_DEFENSE_MAX_BOTNETS} Botnets) swarms. Core kill rolls ${pct(MIRAI_POLY_PAYLOAD_DROP)} Zero-Day Payload (${ZERO_DAY_VIRUS_DUR}s infection + ${ZERO_DAY_BONUS_DUR}s ${ZERO_DAY_BONUS_DMG_MULT}x DMG).`
     ]
   },
@@ -393,7 +397,7 @@ export const SECTOR_ENTRIES = [
     ],
     notes: [
       `Unlocks 4 Ghost Formations (Ghost Protocol, Brood Feast, Spectral Vault & Dead Signal) plus the Swarm Lockdown Bit Bug Formation (Ghost secondary) — all Sector 10+ & Hard Mode with cost-based swaps enabled — completing the full SZARKK roster! Ghost Process (${GHOST_PROCESS_HP} HP) wraps off-screen from new edges (not re-entry) and fires 3x glitch fireballs (2 hits to kill: 1st hit burns gauge & marks you for ${GHOST_FIRE_AURA_DUR}s; a 2nd fireball or any Ghost/Fatal.ERR death explosion while marked kills you!). After ${GHOST_TRANSFORM_DELAY}s alive it morphs into Fatal.ERR (${GHOST_FATAL_HP} HP, max 1, no ranged shots, immune to Force Quit).`,
-      `Fatal.ERR locks on (100%) ${GHOST_FATAL_FIRST_LOCK_MIN}–${GHOST_FATAL_FIRST_LOCK_MAX}s after morphing for ${GHOST_FATAL_LOCK_DUR}s at half speed, then enters a ${GHOST_FATAL_LOCK_COOLDOWN}s cooldown (+${GHOST_FATAL_REGEN_AMT} HP every ${GHOST_FATAL_REGEN_INTERVAL}s for ${GHOST_FATAL_REGEN_DUR}s) before retrying at ${pct(GHOST_FATAL_RELOCK_CHANCE)}. Contact wipes ALL shields (incl. Prism) or takes 2 lives if unshielded; death flame inflicts -50% pwr DMG (${GHOST_BLAST_DEBUFF_DUR}s, 1st form) or ${GHOST_FATAL_BURN_DUR}s burning gauge lockout (2nd form).`,
+      `Fatal.ERR locks on (100%) ${GHOST_FATAL_FIRST_LOCK_MIN}–${GHOST_FATAL_FIRST_LOCK_MAX}s after morphing for ${GHOST_FATAL_LOCK_DUR}s at half speed, then enters a ${GHOST_FATAL_LOCK_COOLDOWN}s cooldown (+${GHOST_FATAL_REGEN_AMT} HP every ${GHOST_FATAL_REGEN_INTERVAL}s for ${GHOST_FATAL_REGEN_DUR}s) before retrying at ${pct(GHOST_FATAL_RELOCK_CHANCE)}. Contact wipes ALL shields (incl. Prism) or takes 2 lives if unshielded; death flame inflicts -50% pwr DMG (${GHOST_BLAST_DEBUFF_DUR}s, 1st form) or bursts +32% wider and lingers ${GHOST_FATAL_LINGER_MIN}–${GHOST_FATAL_LINGER_MAX}s inflicting ${GHOST_FATAL_BURN_DUR}s burning gauge lockout (2nd form).`,
       `Purge Capsule (${pct(GHOST_DROP_PURGE)} drop) toggles between Enemy Zone & Player Dodge Zone with no placement timer — tap Fire to lock a ${FORCE_QUIT_DUR}s purge that clears zone hazards and deletes random entities based on your lives (1: 6, 2: 10, 3: 14, 4: 18, 5: ALL — incl. split Bit Bugs, serpent segments & Mirai Legion Botnets; Fatal.ERR is immune! Free to fire while purging; works even while gauge is on fire!).`
     ]
   },

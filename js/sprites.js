@@ -1598,20 +1598,30 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
     const mask = Array.isArray(e.wraithBladeMask) ? e.wraithBladeMask : [true, true, true, true];
     ctx.save();
     ctx.strokeStyle = COLORS.wraithBright;
-    ctx.fillStyle = 'rgba(22, 179, 143, 0.22)';
+    ctx.fillStyle = 'rgba(158, 168, 186, 0.24)';
     ctx.shadowColor = COLORS.wraithBright;
     ctx.shadowBlur = 11;
     ctx.lineWidth = 1.6;
     if (e.wraithSpinning && e.state === 'WRAITH_MELEE') {
-      ctx.beginPath();
-      ctx.arc(0, 0, 26, 0, Math.PI * 2);
-      ctx.stroke();
       const ang = e.wraithSpinAngle || (time * 32);
+      const pulseSpan = 0.56 + Math.sin(time * 30) * 0.12;
       for (let k = 0; k < 6; k++) {
         const a = ang + k * (Math.PI / 3);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.58)';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(0, 0, 27, a - pulseSpan, a);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(230, 236, 245, 0.32)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, 20, a - pulseSpan * 0.72, a);
+        ctx.stroke();
+        ctx.strokeStyle = COLORS.wraithBright;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.lineTo(Math.cos(a) * 26, Math.sin(a) * 26);
+        ctx.lineTo(Math.cos(a) * 27, Math.sin(a) * 27);
         ctx.stroke();
       }
     } else {
@@ -1633,6 +1643,9 @@ export function drawEnemySprite(ctx, e, time = 0, overrideScale = null, enemySki
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = COLORS.wraithEye;
+    ctx.fillRect(-4, 9, 2, 2);
+    ctx.fillRect(2, 9, 2, 2);
     ctx.restore();
   } else if (e.type === 'SPOOF') {
     ctx.save();
@@ -1889,7 +1902,7 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
                 : (isCipher
                   ? '#1a0410'
                   : (isRazor
-                    ? '#051d17'
+                    ? '#12151e'
                     : (isPurge
                       ? '#06080f'
                       : (isClone ? '#0b0c2e' : '#26040b'))))))))));
@@ -2053,8 +2066,8 @@ export function drawPixelCapsule(ctx, x, y, type, time = 0, scale = 1.0, crisp =
     // Lower swept wing blades
     dot(-2, 1, J); dot(-1, 1, B); dot(1, 1, B); dot(2, 1, J);
     dot(-2, 2, B); dot(2, 2, B);
-    // Center fuselage core
-    dot(0, -1, B); dot(0, 0, W); dot(0, 1, J);
+    // Center fuselage core with ruby emitter pip
+    dot(0, -1, COLORS.wraithEye); dot(0, 0, W); dot(0, 1, J);
   } else if (isPurge) {
     // Purge Capsule (Force Quit) — Obsidian Aurora mini pixel skull / termination glyph!
     const dot = (gx, gy, col) => {

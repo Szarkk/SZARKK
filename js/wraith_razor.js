@@ -27,13 +27,18 @@ import {
   PLAYER_MIN_Y,
   POWERUP_MAX_ENERGY,
   SENTRY_SHIELD_HALF_W,
+  WING_BLADES_DEFLECT_BOTNET_DMG,
+  WING_BLADES_DEFLECT_DMG,
+  WING_BLADES_DEFLECT_SNIPER_DMG,
   WING_BLADES_DUAL_COUNT,
   WING_BLADES_DUAL_DMG,
+  WING_BLADES_DUAL_USES,
   WING_BLADES_DUAL_USES_EACH,
-  WING_BLADES_DURATION,
   WING_BLADES_HIT_INTERVAL,
+  WING_BLADES_SOLO_COUNT,
   WING_BLADES_SOLO_DMG,
   WING_BLADES_SOLO_USES,
+  WING_BLADES_SOLO_USES_EACH,
   WING_BLADES_SPIN_SPEED,
   WRAITH_ATTACK_CHANCE,
   WRAITH_ATTACK_INTERVAL,
@@ -591,11 +596,10 @@ export function interceptHomingMissileWithWraithBlades(game, m, hooks) {
    ------------------------------------------------------------------------- */
 export function createWingBladesState() {
   return {
-    timer: 0,
-    maxTimer: WING_BLADES_DURATION,
     uses: 0,
     maxUses: WING_BLADES_SOLO_USES,
     blades: [0, 0, 0, 0],
+    dualBonusGranted: false,
     spinAngle: 0,
     lastDual: false,
     flashTimer: 0,
@@ -611,16 +615,22 @@ export function resetWingBladesState(game) {
 
 export function getWingBladesRemainingUses(game) {
   const ws = game && game.wingBladesState;
-  if (!ws || ws.timer <= 0) return 0;
-  if (game.player && game.player.dual) {
-    return ws.blades.reduce((sum, v) => sum + Math.max(0, v), 0);
-  }
-  return Math.max(0, Math.round(ws.uses));
+  if (!ws || !Array.isArray(ws.blades)) return 0;
+  return ws.blades.reduce((sum, v) => sum + Math.max(0, Math.round(v || 0)), 0);
+}
+
+export function getWingBladesMaxUses(game) {
+  const ws = game && game.wingBladesState;
+  const rem = getWingBladesRemainingUses(game);
+  const isDual = !!(game && game.player && game.player.dual);
+  return (isDual || rem > WING_BLADES_SOLO_USES || (ws && ws.dualBonusGranted))
+    ? WING_BLADES_DUAL_USES
+    : WING_BLADES_SOLO_USES;
 }
 
 export function getIntactSpinningSwordCount(game) {
   const ws = game && game.wingBladesState;
-  if (!ws) return 0;
+  if (!ws || !Array.isArray(ws.blades)) return 0;
   let count = 0;
   for (let i = 0; i < WING_BLADES_DUAL_COUNT; i++) {
     if ((ws.blades[i] || 0) > 0) count++;
@@ -633,57 +643,64 @@ export function isWingBladesActive(game, ignoreGaugeBurn = false) {
   if (!ignoreGaugeBurn && game.player && (game.player.gaugeBurnTimer || 0) > 0) return false;
   if ((game.powerup.slots.RAZOR || 0) <= 0.001) return false;
   const ws = game.wingBladesState;
-  if (ws.timer <= 0.001) return false;
-  return (ws.uses > 0 || ws.blades.some(v => v > 0));
+  return Array.isArray(ws.blades) && ws.blades.some(v => v > 0);
 }
 
 export function activateWingBlades(game) {
   const isDual = !!(game.player && game.player.dual);
   const prev = game.wingBladesState;
+  const prevBlades = (prev && Array.isArray(prev.blades)) ? prev.blades : [0, 0, 0, 0];
+  const hadActive = !!(game.powerup && game.powerup.slots && (game.powerup.slots.RAZOR || 0) > 0.001 && prevBlades.some(v => v > 0));
+  const perWing = isDual ? WING_BLADES_DUAL_USES_EACH : WING_BLADES_SOLO_USES_EACH;
   const ws = createWingBladesState();
-  ws.timer = WING_BLADES_DURATION;
-  ws.maxTimer = WING_BLADES_DURATION;
-  ws.uses = WING_BLADES_SOLO_USES;
-  ws.maxUses = WING_BLADES_SOLO_USES;
-  ws.blades = Array(WING_BLADES_DUAL_COUNT).fill(WING_BLADES_DUAL_USES_EACH);
+  // Never reduce leftover Dual durability (> 10 per wing) when refreshing while Solo!
+  ws.blades = Array.from({ length: WING_BLADES_SOLO_COUNT }, (_, i) => (
+    hadActive ? Math.max(prevBlades[i] || 0, perWing) : perWing
+  ));
+  ws.uses = ws.blades.reduce((s, v) => s + v, 0);
+  ws.dualBonusGranted = isDual || ws.blades.some(v => v > WING_BLADES_SOLO_USES_EACH);
+  ws.maxUses = ws.dualBonusGranted ? WING_BLADES_DUAL_USES : WING_BLADES_SOLO_USES;
   ws.spinAngle = prev ? prev.spinAngle : 0;
   ws.lastDual = isDual;
   ws.flashTimer = 0.24;
+  ws.bladeFlash = [0.24, 0.24, 0.24, 0.24];
   game.wingBladesState = ws;
   if (game.powerup && game.powerup.slots) {
-    game.powerup.slots.RAZOR = POWERUP_MAX_ENERGY;
+    game.powerup.slots.RAZOR = clamp((ws.uses / Math.max(1, ws.maxUses)) * POWERUP_MAX_ENERGY, 0, POWERUP_MAX_ENERGY);
   }
 }
 
 export function syncWingBladesDualTransition(game) {
   const ws = game && game.wingBladesState;
-  if (!ws || ws.timer <= 0.001) return;
+  if (!ws || !Array.isArray(ws.blades) || !ws.blades.some(v => v > 0)) return;
   const isDual = !!(game.player && game.player.dual);
   if (isDual === ws.lastDual) return;
 
   if (isDual) {
-    // Solo -> Dual: distribute remaining shared uses evenly across the 4 quad Spinning Swords (max 5 each)
-    const maxTotal = WING_BLADES_DUAL_COUNT * WING_BLADES_DUAL_USES_EACH;
-    const rem = clamp(Math.round(ws.uses), 0, maxTotal);
-    const next = Array(WING_BLADES_DUAL_COUNT).fill(0);
-    for (let k = 0; k < rem; k++) {
-      next[k % WING_BLADES_DUAL_COUNT]++;
+    // Solo -> Dual: upgrade to 60-use Spinning Swords (+5 per wing once per pickup, capped at 15 each)
+    if (!ws.dualBonusGranted) {
+      const addEach = Math.max(0, WING_BLADES_DUAL_USES_EACH - WING_BLADES_SOLO_USES_EACH);
+      ws.blades = ws.blades.map(v => Math.min(WING_BLADES_DUAL_USES_EACH, Math.max(0, v) + addEach));
+      ws.dualBonusGranted = true;
     }
-    ws.blades = next;
+    ws.uses = ws.blades.reduce((sum, v) => sum + Math.max(0, v), 0);
+    ws.maxUses = WING_BLADES_DUAL_USES;
     ws.bladeFlash = [0.22, 0.22, 0.22, 0.22];
     for (const m of ws.bladeHitCooldowns) m.clear();
   } else {
-    // Dual -> Solo: pool remaining Spinning Sword durability cleanly back into shared Solo uses
+    // Dual -> Solo: keep each blade's remaining durability intact so losing a wingman never strips uses!
     ws.uses = ws.blades.reduce((sum, v) => sum + Math.max(0, v), 0);
     ws.flashTimer = 0.22;
+    ws.bladeFlash = [0.22, 0.22, 0.22, 0.22];
     ws.hitCooldowns.clear();
   }
   ws.lastDual = isDual;
+  syncRazorSlotEnergy(game);
 }
 
 export function destroyAllWingBlades(game, hooks) {
   const ws = game && game.wingBladesState;
-  const had = !!(ws && (ws.timer > 0 || (game.powerup && game.powerup.slots && game.powerup.slots.RAZOR > 0)));
+  const had = !!(ws && ((Array.isArray(ws.blades) && ws.blades.some(v => v > 0)) || (game.powerup && game.powerup.slots && game.powerup.slots.RAZOR > 0)));
   resetWingBladesState(game);
   if (game.powerup && game.powerup.slots) {
     game.powerup.slots.RAZOR = 0;
@@ -706,22 +723,16 @@ export function damageWingBladesFromMeleeShred(game, sx, sy, hooks) {
   if (!isWingBladesActive(game)) return false;
   syncWingBladesDualTransition(game);
   const ws = game.wingBladesState;
-  const isDual = !!(game.player && game.player.dual);
-  if (isDual) {
-    let pick = -1;
-    for (let i = 0; i < WING_BLADES_DUAL_COUNT; i++) {
-      if (ws.blades[i] > 0) { pick = i; break; }
-    }
-    if (pick === -1) return false;
-    const depleted = consumeBladeUse(game, pick, sx, sy, 2, hooks);
-    if (depleted && hooks && hooks.removePowerupSlot) {
-      hooks.removePowerupSlot(game, 'RAZOR', false);
-    }
-    return true;
+  let pick = -1;
+  for (let i = 0; i < WING_BLADES_SOLO_COUNT; i++) {
+    if ((ws.blades[i] || 0) > 0) { pick = i; break; }
   }
-  const depleted = consumeBladeUse(game, 0, sx, sy, 4, hooks);
+  if (pick === -1) return false;
+  const depleted = consumeBladeUse(game, pick, sx, sy, 2, hooks);
   if (depleted && hooks && hooks.removePowerupSlot) {
     hooks.removePowerupSlot(game, 'RAZOR', false);
+  } else {
+    syncRazorSlotEnergy(game);
   }
   return true;
 }
@@ -729,7 +740,7 @@ export function damageWingBladesFromMeleeShred(game, sx, sy, hooks) {
 export function getWingBladeSegments(game) {
   const p = game.player;
   const ws = game.wingBladesState;
-  if (!p || !ws) return [];
+  if (!p || !ws || !Array.isArray(ws.blades)) return [];
   const px = p.x;
   const py = p.y;
 
@@ -754,48 +765,36 @@ export function getWingBladeSegments(game) {
     return segs;
   }
 
-  // Solo: 2 bladed wings mounted cleanly on each side of the Aurex Fighter
-  return [
+  // Solo: 2 individual bladed wings per side (4 total; each disappears cleanly once its 10 uses break!)
+  const defs = [
     { bladeIdx: 0, side: -1, tier: 0, x1: px - 14, y1: py - 3, x2: px - 42, y2: py - 18, pad: 10, isDual: false },
     { bladeIdx: 1, side: -1, tier: 1, x1: px - 13, y1: py + 7, x2: px - 39, y2: py + 15, pad: 10, isDual: false },
     { bladeIdx: 2, side:  1, tier: 0, x1: px + 14, y1: py - 3, x2: px + 42, y2: py - 18, pad: 10, isDual: false },
     { bladeIdx: 3, side:  1, tier: 1, x1: px + 13, y1: py + 7, x2: px + 39, y2: py + 15, pad: 10, isDual: false }
   ];
+  return defs.filter(d => (ws.blades[d.bladeIdx] || 0) > 0);
 }
 
 function consumeBladeUse(game, bladeIdx, hx, hy, amount, hooks) {
   const ws = game.wingBladesState;
   const isDual = !!(game.player && game.player.dual);
-
-  if (isDual) {
-    const prev = ws.blades[bladeIdx] || 0;
-    ws.blades[bladeIdx] = Math.max(0, prev - amount);
-    ws.bladeFlash[bladeIdx] = 0.14;
-    if (prev > 0 && ws.blades[bladeIdx] <= 0) {
-      if (hooks.spawnBurst) {
-        hooks.spawnBurst(game, hx, hy, COLORS.wraithChrome, 14, 195);
-        hooks.spawnBurst(game, hx, hy, COLORS.wraithJade, 8, 125);
-      }
-      if (game.synth && game.synth.playRazorBreak) game.synth.playRazorBreak();
-      if (hooks.spawnScorePopup) {
-        hooks.spawnScorePopup(game, hx, hy - 10, 'SWORD BROKEN!', COLORS.wraithBright);
-      }
-    }
-    const total = ws.blades.reduce((s, v) => s + Math.max(0, v), 0);
-    ws.uses = total;
-    return total <= 0;
-  }
-
-  ws.uses = Math.max(0, ws.uses - amount);
-  ws.flashTimer = 0.12;
-  if (ws.uses <= 0) {
-    if (hooks.spawnBurst && game.player) {
-      hooks.spawnBurst(game, game.player.x, game.player.y, COLORS.wraithChrome, 14, 185);
+  const prev = ws.blades[bladeIdx] || 0;
+  ws.blades[bladeIdx] = Math.max(0, prev - amount);
+  ws.bladeFlash[bladeIdx] = 0.14;
+  ws.flashTimer = 0.10;
+  if (prev > 0 && ws.blades[bladeIdx] <= 0) {
+    if (hooks.spawnBurst) {
+      hooks.spawnBurst(game, hx, hy, COLORS.wraithChrome, 14, 195);
+      hooks.spawnBurst(game, hx, hy, COLORS.wraithJade, 8, 125);
     }
     if (game.synth && game.synth.playRazorBreak) game.synth.playRazorBreak();
-    return true;
+    if (hooks.spawnScorePopup) {
+      hooks.spawnScorePopup(game, hx, hy - 10, isDual ? 'SWORD BROKEN!' : 'WING BROKEN!', COLORS.wraithBright);
+    }
   }
-  return false;
+  const total = ws.blades.reduce((s, v) => s + Math.max(0, v), 0);
+  ws.uses = total;
+  return total <= 0;
 }
 
 function tickCooldownMap(map, dt) {
@@ -808,14 +807,12 @@ function tickCooldownMap(map, dt) {
 }
 
 function syncRazorSlotEnergy(game) {
-  const ws = game.wingBladesState;
-  const maxUses = (game.player && game.player.dual)
-    ? (WING_BLADES_DUAL_COUNT * WING_BLADES_DUAL_USES_EACH)
-    : WING_BLADES_SOLO_USES;
+  const maxUses = getWingBladesMaxUses(game);
   const remUses = getWingBladesRemainingUses(game);
-  const timeRatio = clamp(ws.timer / Math.max(0.1, ws.maxTimer || WING_BLADES_DURATION), 0, 1);
   const usesRatio = clamp(remUses / Math.max(1, maxUses), 0, 1);
-  game.powerup.slots.RAZOR = Math.min(timeRatio, usesRatio) * POWERUP_MAX_ENERGY;
+  if (game.powerup && game.powerup.slots) {
+    game.powerup.slots.RAZOR = usesRatio * POWERUP_MAX_ENERGY;
+  }
 }
 
 function spawnDeflectSparks(game, x, y, hooks) {
@@ -826,22 +823,85 @@ function spawnDeflectSparks(game, x, y, hooks) {
   if (game.synth && game.synth.playRazorDeflect) game.synth.playRazorDeflect();
 }
 
+function computeRicochetVelocity(px, py, hx, hy, ivx, ivy, seg, isDual, minSpeed = 480) {
+  // Outward vector pointing from player fighter hub toward the impact point
+  const odx = hx - px;
+  const ody = hy - py;
+  const od = Math.max(0.001, Math.hypot(odx, ody));
+  const outX = odx / od;
+  const outY = ody / od;
+
+  // Blade segment unit normal oriented strictly outward away from the player
+  const sdx = seg.x2 - seg.x1;
+  const sdy = seg.y2 - seg.y1;
+  const sl = Math.max(0.001, Math.hypot(sdx, sdy));
+  let nx = -sdy / sl;
+  let ny = sdx / sl;
+  if (nx * outX + ny * outY < 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+
+  const inSpd = Math.hypot(ivx, ivy);
+  let rx;
+  let ry;
+  if (inSpd > 20) {
+    const ux = ivx / inSpd;
+    const uy = ivy / inSpd;
+    const dot = ux * nx + uy * ny;
+    rx = ux - 2 * Math.min(0, dot) * nx;
+    ry = uy - 2 * Math.min(0, dot) * ny;
+  } else {
+    rx = outX;
+    ry = outY;
+  }
+
+  // Dual Spinning Swords add a crisp clockwise whip along the blade sweep tangent
+  if (isDual && Number.isFinite(seg.angle)) {
+    rx += -Math.sin(seg.angle) * 0.30;
+    ry += Math.cos(seg.angle) * 0.30;
+  }
+
+  let mag = Math.max(0.001, Math.hypot(rx, ry));
+  rx /= mag;
+  ry /= mag;
+
+  // Ensure the ricochet cleanly leaves outward away from Aurex rather than skimming inward
+  if (rx * outX + ry * outY < 0.36) {
+    rx = rx * 0.45 + outX * 0.85;
+    ry = ry * 0.45 + outY * 0.85;
+    mag = Math.max(0.001, Math.hypot(rx, ry));
+    rx /= mag;
+    ry /= mag;
+  }
+
+  const speed = Math.max(minSpeed, Math.min(920, inSpd * 1.25));
+  return { vx: rx * speed, vy: ry * speed, ux: rx, uy: ry, angle: Math.atan2(ry, rx) };
+}
+
+function spawnDeflectedProjectile(game, kind, x, y, vel, dmg, color, radius = 5) {
+  if (!game.deflectedProjectiles) game.deflectedProjectiles = [];
+  game.deflectedProjectiles.push({
+    kind,
+    x: x + vel.ux * 8,
+    y: y + vel.uy * 8,
+    vx: vel.vx,
+    vy: vel.vy,
+    angle: vel.angle,
+    dmg,
+    color: color || COLORS.wraithBright,
+    radius,
+    age: 0,
+    maxAge: 3.2,
+    trail: [{ x, y }]
+  });
+}
+
 export function updateWingBlades(game, dt, hooks) {
   const ws = game && game.wingBladesState;
   if (!ws || !game.powerup || !game.powerup.slots || (game.powerup.slots.RAZOR || 0) <= 0.001) return;
 
   syncWingBladesDualTransition(game);
-
-  const inPauseWindow =
-    game.sectorPhase === 'PRISM_INTRO' ||
-    game.sectorPhase === 'BANNER' ||
-    game.sectorPhase === 'CHALLENGE_BANNER' ||
-    game.sectorPhase === 'CHALLENGE_REWARD' ||
-    game.sectorPhase === 'CLEARED' ||
-    (game.enemies.length === 0 && game.waveQueue.length === 0) ||
-    !game.player.alive ||
-    !!game.player.capturedById ||
-    (game.player.gaugeBurnTimer || 0) > 0;
 
   if (ws.flashTimer > 0) ws.flashTimer = Math.max(0, ws.flashTimer - dt);
   for (let i = 0; i < WING_BLADES_DUAL_COUNT; i++) {
@@ -853,16 +913,7 @@ export function updateWingBlades(game, dt, hooks) {
     tickCooldownMap(ws.bladeHitCooldowns[i], dt);
   }
 
-  if (!inPauseWindow) {
-    ws.timer = Math.max(0, ws.timer - dt);
-    if (ws.timer <= 0.001) {
-      resetWingBladesState(game);
-      if (hooks.removePowerupSlot) hooks.removePowerupSlot(game, 'RAZOR', false);
-      return;
-    }
-  }
-
-  // Rotate quad Spinning Swords clockwise while Dual Fighter is active
+  // Rotate quad Spinning Swords clockwise while Dual Fighter is active (no expiration timer!)
   if (game.player && game.player.dual && !(game.sandbox && game.sandbox.active && game.sandboxPauseAnim)) {
     ws.spinAngle = (ws.spinAngle + WING_BLADES_SPIN_SPEED * dt) % (Math.PI * 2);
   }
@@ -900,14 +951,32 @@ export function updateWingBlades(game, dt, hooks) {
     return segs.length === 0;
   };
 
-  // A) Deflect standard enemy bullets (including Ghost fireballs, sniper shots, etc.)
+  const px = game.player.x;
+  const py = game.player.y;
+
+  // A) Deflect & ricochet enemy bullets (1.0 dmg standard; 2.0 dmg Metamorph snipers!)
   if (game.enemyBullets && game.enemyBullets.length > 0) {
     for (let i = game.enemyBullets.length - 1; i >= 0; i--) {
       const b = game.enemyBullets[i];
       const br = b.radius || 4;
       for (const s of segs) {
         if (distToSeg(b.x, b.y, s.x1, s.y1, s.x2, s.y2) <= br + s.pad) {
+          const isSniper = !!b.metamorphLock;
+          const vel = computeRicochetVelocity(px, py, b.x, b.y, b.vx || 0, b.vy || 280, s, isDual, isSniper ? 680 : 490);
+          spawnDeflectedProjectile(
+            game,
+            isSniper ? 'SNIPER' : 'BULLET',
+            b.x,
+            b.y,
+            vel,
+            isSniper ? WING_BLADES_DEFLECT_SNIPER_DMG : WING_BLADES_DEFLECT_DMG,
+            b.color || (isSniper ? COLORS.metamorphGold : COLORS.amber),
+            isSniper ? 6 : Math.max(5, br)
+          );
           spawnDeflectSparks(game, b.x, b.y, hooks);
+          if (isSniper && hooks.spawnScorePopup) {
+            hooks.spawnScorePopup(game, b.x, b.y - 12, 'SNIPER DEFLECT!', COLORS.wraithChrome);
+          }
           game.enemyBullets.splice(i, 1);
           if (refreshAndCheckDone(consumeBladeUse(game, s.bladeIdx, b.x, b.y, 1, hooks))) return;
           break;
@@ -916,12 +985,14 @@ export function updateWingBlades(game, dt, hooks) {
     }
   }
 
-  // B) Deflect detached Wraith ranged blades
+  // B) Deflect & ricochet detached Wraith ranged blades (1.0 dmg)
   if (game.wraithBlades && game.wraithBlades.length > 0) {
     for (let i = game.wraithBlades.length - 1; i >= 0; i--) {
       const b = game.wraithBlades[i];
       for (const s of segs) {
         if (distToSeg(b.x, b.y, s.x1, s.y1, s.x2, s.y2) <= b.radius + s.pad) {
+          const vel = computeRicochetVelocity(px, py, b.x, b.y, b.vx || 0, b.vy || 380, s, isDual, 560);
+          spawnDeflectedProjectile(game, 'WRAITH_BLADE', b.x, b.y, vel, WING_BLADES_DEFLECT_DMG, COLORS.wraithBright, 8);
           spawnDeflectSparks(game, b.x, b.y, hooks);
           game.wraithBlades.splice(i, 1);
           if (refreshAndCheckDone(consumeBladeUse(game, s.bladeIdx, b.x, b.y, 1, hooks))) return;
@@ -931,13 +1002,15 @@ export function updateWingBlades(game, dt, hooks) {
     }
   }
 
-  // C) Deflect Pulsar falling electro balls / sparks if present
+  // C) Deflect & ricochet Pulsar falling electro balls (1.0 dmg)
   if (game.electroBalls && game.electroBalls.length > 0) {
     for (let i = game.electroBalls.length - 1; i >= 0; i--) {
       const eb = game.electroBalls[i];
       const er = eb.radius || 12;
       for (const s of segs) {
         if (distToSeg(eb.x, eb.y, s.x1, s.y1, s.x2, s.y2) <= er + s.pad) {
+          const vel = computeRicochetVelocity(px, py, eb.x, eb.y, eb.vx || 0, eb.vy || 100, s, isDual, 470);
+          spawnDeflectedProjectile(game, 'ELECTRO', eb.x, eb.y, vel, WING_BLADES_DEFLECT_DMG, COLORS.yellow, 9);
           spawnDeflectSparks(game, eb.x, eb.y, hooks);
           game.electroBalls.splice(i, 1);
           if (refreshAndCheckDone(consumeBladeUse(game, s.bladeIdx, eb.x, eb.y, 1, hooks))) return;
@@ -947,12 +1020,14 @@ export function updateWingBlades(game, dt, hooks) {
     }
   }
 
-  // C2) Deflect Pulsar death sparks
+  // C2) Deflect & ricochet Pulsar death sparks (1.0 dmg)
   if (game.pulsarSparks && game.pulsarSparks.length > 0) {
     for (let i = game.pulsarSparks.length - 1; i >= 0; i--) {
       const sp = game.pulsarSparks[i];
       for (const s of segs) {
         if (distToSeg(sp.x, sp.y, s.x1, s.y1, s.x2, s.y2) <= (sp.radius || 5) + s.pad) {
+          const vel = computeRicochetVelocity(px, py, sp.x, sp.y, sp.vx || 0, sp.vy || 220, s, isDual, 520);
+          spawnDeflectedProjectile(game, 'SPARK', sp.x, sp.y, vel, WING_BLADES_DEFLECT_DMG, COLORS.yellowOrange, 5);
           spawnDeflectSparks(game, sp.x, sp.y, hooks);
           game.pulsarSparks.splice(i, 1);
           if (refreshAndCheckDone(consumeBladeUse(game, s.bladeIdx, sp.x, sp.y, 1, hooks))) return;
@@ -988,10 +1063,38 @@ export function updateWingBlades(game, dt, hooks) {
   if (game.enemies && game.enemies.length > 0 && hooks.damageEnemy) {
     for (let i = game.enemies.length - 1; i >= 0; i--) {
       const e = game.enemies[i];
-      if (!e || e.hp <= 0 || e.hidden || e.ghostOffscreen || e.bitBugHidden || e.state === 'ENTERING' || e.state === 'BIT_BUG_MAT') continue;
+      if (!e || e.hp <= 0 || e.hidden || e.ghostOffscreen || e.bitBugHidden || e.state === 'ENTERING' || e.state === 'BIT_BUG_MAT' || e.state === 'BOTNET_RICOCHET') continue;
       if ((e.bitBugSpawnGrace || 0) > 0) continue;
       const key = `E_${e.id}`;
       const er = e.hitRadius || 18;
+
+      // Blitzing Botnets get deflected & ricocheted right back into other enemies for 1.5 dmg!
+      if (e.type === 'BOTNET' && e.state === 'BOTNET_BLITZ') {
+        let deflectedBot = false;
+        for (const s of segs) {
+          if (distToSeg(e.x, e.y, s.x1, s.y1, s.x2, s.y2) <= er + s.pad) {
+            const vel = computeRicochetVelocity(px, py, e.x, e.y, e.blitzVx || 0, e.blitzVy || 360, s, isDual, 540);
+            e.state = 'BOTNET_RICOCHET';
+            e.ricochetVx = vel.vx;
+            e.ricochetVy = vel.vy;
+            e.ricochetAge = 0;
+            e.ricochetDone = false;
+            e.ricochetHitMid = false;
+            e.repelGrace = 0.65;
+            e.x += vel.ux * 10;
+            e.y += vel.uy * 10;
+            e.blitzTrail = [];
+            spawnDeflectSparks(game, e.x, e.y, hooks);
+            if (hooks.spawnScorePopup) {
+              hooks.spawnScorePopup(game, e.x, e.y - 14, 'RICOCHET!', COLORS.wraithChrome);
+            }
+            deflectedBot = true;
+            if (refreshAndCheckDone(consumeBladeUse(game, s.bladeIdx, e.x, e.y, 1, hooks))) return;
+            break;
+          }
+        }
+        if (deflectedBot) continue;
+      }
 
       for (const s of segs) {
         const cdMap = isDual ? ws.bladeHitCooldowns[s.bladeIdx] : ws.hitCooldowns;
@@ -1038,34 +1141,323 @@ export function updateWingBlades(game, dt, hooks) {
 }
 
 /* -------------------------------------------------------------------------
+   4b. RICOCHETING DEFLECTED PROJECTILES & BLITZING BOTNETS
+   ------------------------------------------------------------------------- */
+export function updateDeflectedProjectiles(game, dt, hooks) {
+  const list = game.deflectedProjectiles;
+  if (list && list.length > 0) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      const dp = list[i];
+      dp.age += dt;
+      dp.trail.push({ x: dp.x, y: dp.y });
+      const maxTrail = dp.kind === 'SNIPER' ? 9 : 6;
+      if (dp.trail.length > maxTrail) dp.trail.shift();
+      dp.x += dp.vx * dt;
+      dp.y += dp.vy * dt;
+
+      if (
+        dp.age >= dp.maxAge ||
+        dp.x < -36 || dp.x > LOGICAL_W + 36 ||
+        dp.y < -36 || dp.y > LOGICAL_H + 36
+      ) {
+        list.splice(i, 1);
+        continue;
+      }
+
+      let consumed = false;
+
+      // 1) Active Sentry ByteShields & living enemies
+      if (game.enemies && game.enemies.length > 0 && hooks.damageEnemy) {
+        for (const e of [...game.enemies]) {
+          if (!e || e.hp <= 0 || e.hidden || e.ghostOffscreen || e.bitBugHidden) continue;
+          if (e.state === 'ENTERING' || e.state === 'BIT_BUG_MAT' || e.state === 'BOTNET_RICOCHET') continue;
+          if ((e.bitBugSpawnGrace || 0) > 0) continue;
+
+          const hasShield = hooks.isSentryByteShieldActive
+            ? hooks.isSentryByteShieldActive(e)
+            : (e.type === 'SENTRY' && (e.shieldHp || 0) > 0 && (e.shieldProg || 0) >= 0.35);
+          if (hasShield && hooks.damageSentryShield) {
+            const sy = hooks.getSentryByteShieldY ? hooks.getSentryByteShieldY(e) : (e.y + 24);
+            if (distToSeg(dp.x, dp.y, e.x - SENTRY_SHIELD_HALF_W, sy, e.x + SENTRY_SHIELD_HALF_W, sy) <= dp.radius + 9) {
+              hooks.damageSentryShield(game, e, dp.dmg, dp.x, sy);
+              if (hooks.spawnBurst) hooks.spawnBurst(game, dp.x, sy, COLORS.wraithChrome, 8, 145);
+              if (game.synth && game.synth.playArmorPing) game.synth.playArmorPing();
+              consumed = true;
+              break;
+            }
+          }
+
+          if (Math.hypot(e.x - dp.x, e.y - dp.y) <= (e.hitRadius || 16) + dp.radius) {
+            hooks.damageEnemy(game, e, dp.dmg, 'RAZOR');
+            if (hooks.spawnBurst) {
+              hooks.spawnBurst(game, dp.x, dp.y, dp.color, dp.kind === 'SNIPER' ? 11 : 7, 150);
+              hooks.spawnBurst(game, dp.x, dp.y, COLORS.wraithChrome, 5, 110);
+            }
+            if (game.synth && game.synth.playArmorPing) game.synth.playArmorPing();
+            consumed = true;
+            break;
+          }
+        }
+      }
+      if (consumed) {
+        list.splice(i, 1);
+        continue;
+      }
+
+      // 2) Flying Enforcer Wings
+      if (game.enforcerWings && game.enforcerWings.length > 0 && hooks.damageEnforcerWing) {
+        for (let wi = game.enforcerWings.length - 1; wi >= 0; wi--) {
+          const w = game.enforcerWings[wi];
+          if (Math.hypot(w.x - dp.x, w.y - dp.y) <= (w.radius || 12) + dp.radius) {
+            hooks.damageEnforcerWing(game, wi, dp.dmg);
+            if (hooks.spawnBurst) hooks.spawnBurst(game, dp.x, dp.y, COLORS.wraithChrome, 7, 130);
+            list.splice(i, 1);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // Ricocheted blitzing Botnets slam into other enemies / shields / wings for 1.5 dmg
+  if (game.enemies && game.enemies.length > 0) {
+    for (const bot of [...game.enemies]) {
+      if (!bot || bot.hp <= 0 || bot.type !== 'BOTNET' || bot.state !== 'BOTNET_RICOCHET' || bot.ricochetDone) continue;
+      bot.ricochetAge = (bot.ricochetAge || 0) + dt;
+      bot.blitzTrail = bot.blitzTrail || [];
+      bot.blitzTrail.push({ x: bot.x, y: bot.y, angle: bot.angle });
+      if (bot.blitzTrail.length > 7) bot.blitzTrail.shift();
+      bot.x += (bot.ricochetVx || 0) * dt;
+      bot.y += (bot.ricochetVy || 0) * dt;
+      bot.angle = (bot.angle || 0) + 18 * dt;
+
+      if (
+        bot.ricochetAge >= 2.8 ||
+        bot.x < -34 || bot.x > LOGICAL_W + 34 ||
+        bot.y < -38 || bot.y > LOGICAL_H + 38
+      ) {
+        bot.ricochetDone = true;
+        bot.ricochetHitMid = false;
+        continue;
+      }
+
+      const br = bot.hitRadius || 16;
+      let collided = false;
+      for (const other of [...game.enemies]) {
+        if (!other || other === bot || other.hp <= 0 || other.hidden || other.ghostOffscreen || other.bitBugHidden) continue;
+        if (other.state === 'ENTERING' || other.state === 'BIT_BUG_MAT' || other.state === 'BOTNET_RICOCHET') continue;
+        if ((other.bitBugSpawnGrace || 0) > 0) continue;
+
+        const hasShield = hooks.isSentryByteShieldActive
+          ? hooks.isSentryByteShieldActive(other)
+          : (other.type === 'SENTRY' && (other.shieldHp || 0) > 0 && (other.shieldProg || 0) >= 0.35);
+        if (hasShield && hooks.damageSentryShield) {
+          const sy = hooks.getSentryByteShieldY ? hooks.getSentryByteShieldY(other) : (other.y + 24);
+          if (distToSeg(bot.x, bot.y, other.x - SENTRY_SHIELD_HALF_W, sy, other.x + SENTRY_SHIELD_HALF_W, sy) <= br + 8) {
+            hooks.damageSentryShield(game, other, WING_BLADES_DEFLECT_BOTNET_DMG, bot.x, sy);
+            collided = true;
+            break;
+          }
+        }
+
+        if (Math.hypot(other.x - bot.x, other.y - bot.y) <= (other.hitRadius || 16) + br) {
+          if (hooks.damageEnemy) hooks.damageEnemy(game, other, WING_BLADES_DEFLECT_BOTNET_DMG, 'RAZOR');
+          collided = true;
+          break;
+        }
+      }
+
+      if (!collided && game.enforcerWings && game.enforcerWings.length > 0 && hooks.damageEnforcerWing) {
+        for (let wi = game.enforcerWings.length - 1; wi >= 0; wi--) {
+          const w = game.enforcerWings[wi];
+          if (Math.hypot(w.x - bot.x, w.y - bot.y) <= (w.radius || 12) + br) {
+            hooks.damageEnforcerWing(game, wi, WING_BLADES_DEFLECT_BOTNET_DMG);
+            collided = true;
+            break;
+          }
+        }
+      }
+
+      if (collided) {
+        if (hooks.spawnBurst) {
+          hooks.spawnBurst(game, bot.x, bot.y, COLORS.wraithChrome, 10, 165);
+          hooks.spawnBurst(game, bot.x, bot.y, COLORS.wraithEye, 5, 115);
+        }
+        if (game.synth && game.synth.playRazorSlice) game.synth.playRazorSlice();
+        if (hooks.damageEnemy && game.enemies.includes(bot)) {
+          hooks.damageEnemy(game, bot, WING_BLADES_DEFLECT_BOTNET_DMG, 'RAZOR');
+        }
+        if (game.enemies.includes(bot)) {
+          bot.ricochetDone = true;
+          bot.ricochetHitMid = true;
+        }
+      }
+    }
+  }
+}
+
+export function drawDeflectedProjectiles(ctx, game, time, isPixel = true) {
+  const list = game.deflectedProjectiles;
+  if (!list || list.length === 0) return;
+
+  for (const dp of list) {
+    // Stepped pixel comet tail in mirror-chrome tint
+    if (dp.trail && dp.trail.length > 1) {
+      ctx.save();
+      for (let t = 0; t < dp.trail.length; t++) {
+        const frac = (t + 1) / dp.trail.length;
+        ctx.globalAlpha = frac * (dp.kind === 'SNIPER' ? 0.62 : 0.42);
+        ctx.fillStyle = t >= dp.trail.length - 2 ? COLORS.wraithChrome : dp.color;
+        if (isPixel) {
+          const sz = Math.max(2, Math.round(frac * (dp.kind === 'SNIPER' ? 6 : 4) / 2) * 2);
+          ctx.fillRect(Math.round(dp.trail[t].x - sz * 0.5), Math.round(dp.trail[t].y - sz * 0.5), sz, sz);
+        } else if (t > 0) {
+          ctx.strokeStyle = t >= dp.trail.length - 2 ? COLORS.wraithChrome : dp.color;
+          ctx.lineWidth = Math.max(1.5, frac * 3.5);
+          ctx.beginPath();
+          ctx.moveTo(dp.trail[t - 1].x, dp.trail[t - 1].y);
+          ctx.lineTo(dp.trail[t].x, dp.trail[t].y);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.translate(Math.round(dp.x), Math.round(dp.y));
+    ctx.rotate(dp.angle);
+
+    if (dp.kind === 'WRAITH_BLADE') {
+      if (isPixel) {
+        ctx.fillStyle = COLORS.wraithOutline;
+        ctx.fillRect(-12, -4, 22, 8);
+        ctx.fillStyle = COLORS.wraithBright;
+        ctx.fillRect(-10, -2, 18, 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-6, -2, 16, 2);
+        ctx.fillStyle = COLORS.wraithEye;
+        ctx.fillRect(-9, -1, 3, 2);
+      } else {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(12, 0); ctx.lineTo(-10, -4); ctx.lineTo(-6, 0); ctx.lineTo(-10, 4); ctx.closePath();
+        ctx.stroke();
+      }
+    } else if (dp.kind === 'SNIPER') {
+      // High-velocity reflected Metamorph sniper lance (2.0 dmg)
+      if (isPixel) {
+        ctx.fillStyle = COLORS.wraithOutline;
+        ctx.fillRect(-14, -4, 28, 8);
+        ctx.fillStyle = dp.color;
+        ctx.fillRect(-12, -3, 24, 6);
+        ctx.fillStyle = COLORS.wraithChrome;
+        ctx.fillRect(-8, -2, 20, 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, -1, 12, 2);
+      } else {
+        ctx.strokeStyle = '#ffffff';
+        ctx.shadowColor = dp.color;
+        ctx.shadowBlur = 10;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-14, 0); ctx.lineTo(14, 0);
+        ctx.stroke();
+      }
+    } else if (dp.kind === 'ELECTRO') {
+      const flick = Math.floor(time * 24) % 2 === 0;
+      if (isPixel) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-6, -6, 12, 12);
+        ctx.fillStyle = flick ? COLORS.yellow : COLORS.wraithBright;
+        ctx.fillRect(-4, -4, 8, 8);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-2, -2, 4, 4);
+      } else {
+        ctx.strokeStyle = COLORS.yellow;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 7, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else {
+      // Standard deflected bullet / spark (1.0 dmg) — bright white-chrome rim over original hue
+      const s = dp.radius >= 8 ? 6 : 4;
+      if (isPixel) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-s - 1, -s + 1, (s + 1) * 2, (s - 1) * 2);
+        ctx.fillRect(-s + 1, -s - 1, (s - 1) * 2, (s + 1) * 2);
+        ctx.fillStyle = dp.color;
+        ctx.fillRect(-s + 1, -s + 1, (s - 1) * 2, (s - 1) * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-1, -1, 2, 2);
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = dp.color;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+}
+
+/* -------------------------------------------------------------------------
    5. RENDERING: WRAITH TELEGRAPHS, DETACHED BLADES & PLAYER WING BLADES
    ------------------------------------------------------------------------- */
-export function drawWraithTelegraphs(ctx, game, time) {
+export function drawWraithTelegraphs(ctx, game, time, isPixel = true) {
   if (!game.enemies || game.enemies.length === 0) return;
   for (const e of game.enemies) {
     if (e.type !== 'WRAITH' || e.hp <= 0) continue;
 
     // Speed burst / rotor afterimages
     if (e.wraithAfterimages && e.wraithAfterimages.length > 0) {
+      const aTick = Math.floor(time * 28);
       for (const g of e.wraithAfterimages) {
         const a = clamp(g.life / g.maxLife, 0, 1) * 0.34;
         ctx.save();
         ctx.globalAlpha = a;
-        ctx.translate(g.x, g.y);
-        if (g.spinning) {
-          ctx.strokeStyle = COLORS.wraithBright;
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(0, 0, 27, 0, Math.PI * 2);
-          ctx.stroke();
+        if (g.spinning && isPixel) {
+          // Stepped 2px pixelated rotor ghost ring matching Wraith's 32-bit spin smear
+          const gx0 = Math.round(g.x);
+          const gy0 = Math.round(g.y + 1);
+          const u = 2;
+          const steps = 28;
+          for (let s = 0; s < steps; s++) {
+            if (((s + aTick) % 3) === 0) continue;
+            const sa = (s / steps) * Math.PI * 2;
+            const px = gx0 + Math.round((Math.cos(sa) * 29) / u) * u;
+            const py = gy0 + Math.round((Math.sin(sa) * 29) / u) * u;
+            ctx.fillStyle = (s % 9 === 0) ? COLORS.wraithEye : ((s % 2 === 0) ? COLORS.wraithBright : COLORS.wraithJade);
+            ctx.fillRect(px, py, u, u);
+          }
+          for (let k = 0; k < 6; k++) {
+            const ka = (e.wraithSpinAngle || time * 34) - 0.4 + k * (Math.PI / 3);
+            const sx = gx0 + Math.round((Math.cos(ka) * 20) / u) * u;
+            const sy = gy0 + Math.round((Math.sin(ka) * 20) / u) * u;
+            ctx.fillStyle = COLORS.wraithJade;
+            ctx.fillRect(sx, sy, u, u);
+          }
         } else {
-          ctx.fillStyle = COLORS.wraithJade;
-          ctx.fillRect(-3, -14, 6, 28);
-          if (g.bladesLeft >= 6) {
-            ctx.fillRect(-26, -7, 22, 4);
-            ctx.fillRect(4, -7, 22, 4);
-            ctx.fillRect(-20, 1, 16, 4);
-            ctx.fillRect(4, 1, 16, 4);
+          ctx.translate(g.x, g.y);
+          if (g.spinning) {
+            ctx.strokeStyle = COLORS.wraithBright;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(0, 0, 27, 0, Math.PI * 2);
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = COLORS.wraithJade;
+            ctx.fillRect(-3, -14, 6, 28);
+            if (g.bladesLeft >= 6) {
+              ctx.fillRect(-26, -7, 22, 4);
+              ctx.fillRect(4, -7, 22, 4);
+              ctx.fillRect(-20, 1, 16, 4);
+              ctx.fillRect(4, 1, 16, 4);
+            }
           }
         }
         ctx.restore();
@@ -1172,7 +1564,7 @@ export function drawWraithBlades(ctx, game, time, isPixel = true) {
       ctx.fillRect(gx, -2, 3, 2);
     } else {
       ctx.strokeStyle = COLORS.wraithBright;
-      ctx.fillStyle = 'rgba(22, 179, 143, 0.30)';
+      ctx.fillStyle = 'rgba(158, 168, 186, 0.30)';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(13, 0);
@@ -1192,7 +1584,7 @@ export function drawWraithBlades(ctx, game, time, isPixel = true) {
 function drawSteppedBladeLocal(ctx, length, halfW, flash, isPixel, hpRatio = 1) {
   if (!isPixel) {
     ctx.strokeStyle = flash ? '#ffffff' : (hpRatio <= 0.35 ? '#ffb86c' : COLORS.wraithBright);
-    ctx.fillStyle = flash ? 'rgba(255,255,255,0.45)' : 'rgba(22, 179, 143, 0.28)';
+    ctx.fillStyle = flash ? 'rgba(255,255,255,0.45)' : 'rgba(158, 168, 186, 0.28)';
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     ctx.moveTo(0, -halfW * 0.48);
@@ -1211,7 +1603,7 @@ function drawSteppedBladeLocal(ctx, length, halfW, flash, isPixel, hpRatio = 1) 
   const maxRows = Math.max(2, Math.round(halfW / u));
   const outline = COLORS.wraithOutline;
   const dark = flash ? COLORS.wraithJade : COLORS.wraithDark;
-  const mid = flash ? COLORS.wraithBright : (hpRatio <= 0.35 ? '#36c9a4' : COLORS.wraithJade);
+  const mid = flash ? COLORS.wraithBright : (hpRatio <= 0.35 ? '#757f94' : COLORS.wraithJade);
   const bright = flash ? '#ffffff' : COLORS.wraithBright;
   const chrome = '#ffffff';
 
@@ -1239,8 +1631,8 @@ function drawSteppedBladeLocal(ctx, length, halfW, flash, isPixel, hpRatio = 1) 
       ctx.fillRect(x, -Math.max(1, up - 0) * u, u, 1);
     }
   }
-  // Glowing hilt emitter gem
-  ctx.fillStyle = flash ? '#ffffff' : (hpRatio <= 0.35 ? '#ffd447' : COLORS.wraithBright);
+  // Glowing ruby hilt emitter gem (pulses amber when a wing/sword is close to breaking)
+  ctx.fillStyle = flash ? '#ffffff' : (hpRatio <= 0.35 ? '#ffd447' : COLORS.wraithEye);
   ctx.fillRect(0, -u, u * 2, u * 2);
 }
 
@@ -1250,25 +1642,98 @@ export function drawPlayerWingBlades(ctx, game, time, isPixel = true) {
   const ws = game.wingBladesState;
   if (!p || !p.alive || p.capturedById || !ws) return;
 
-  const lowTimeBlink = ws.timer < 2.5 && Math.floor(time * 14) % 2 === 0;
   ctx.save();
-  ctx.globalAlpha = lowTimeBlink ? 0.46 : 0.96;
+  ctx.globalAlpha = 0.96;
 
   if (p.dual) {
-    // Subtle translucent clockwise slash ring linking the Spinning Swords hub
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    ctx.rotate(ws.spinAngle);
-    ctx.strokeStyle = 'rgba(110, 255, 210, 0.26)';
-    ctx.lineWidth = 3;
-    for (let i = 0; i < WING_BLADES_DUAL_COUNT; i++) {
-      if ((ws.blades[i] || 0) <= 0) continue;
-      const a = i * (Math.PI * 0.5);
-      ctx.beginPath();
-      ctx.arc(0, 0, 56, a - 0.58, a);
-      ctx.stroke();
+    // Animated 32-bit stepped pixelated crescent "woosh" slash smear behind each intact Spinning Sword
+    const cx = Math.round(p.x);
+    const cy = Math.round(p.y);
+    if (isPixel) {
+      const u = 2;
+      const baseTick = Math.floor(time * 28);
+      for (let i = 0; i < WING_BLADES_DUAL_COUNT; i++) {
+        if ((ws.blades[i] || 0) <= 0) continue;
+        const tipAng = ws.spinAngle + i * (Math.PI * 0.5);
+        const tick = baseTick + i * 3;
+        const arcSpan = 0.86 + (tick % 3) * 0.08;
+        const angSteps = 22;
+
+        // Concentric stepped pixel smear bands with ragged animated tail speed streaks
+        for (let r = 28; r <= 66; r += 4) {
+          const rIdx = (r - 28) >> 2;
+          const rNorm = (r - 28) / 38; // 0 = inner hilt end, 1 = fast outer tip
+          const streakCut = (1 - rNorm) * 0.44 + (((tick + rIdx * 3) % 4) * 0.065);
+          const isOuterRim = r >= 60;
+          const isMidBand = r >= 44 && r < 60;
+
+          for (let k = 0; k < angSteps; k++) {
+            const frac = k / (angSteps - 1); // 0 = trailing tail, 1 = leading blade edge
+            if (frac < streakCut) continue;
+            const localFrac = (frac - streakCut) / Math.max(0.08, 1 - streakCut);
+            const ang = tipAng - (1 - frac) * arcSpan - 0.05;
+            const gx = Math.round((Math.cos(ang) * r) / u);
+            const gy = Math.round((Math.sin(ang) * r) / u);
+
+            // Animated checkerboard pixel dither dissolving smoothly toward the tail
+            if (localFrac < 0.28 && ((gx + gy + tick) & 1) !== 0) continue;
+            if (localFrac < 0.14 && ((gx * 3 + gy + tick) % 3) !== 0) continue;
+
+            if (localFrac > 0.84) {
+              ctx.fillStyle = isOuterRim ? '#ffffff' : COLORS.wraithBright;
+              ctx.globalAlpha = isOuterRim ? 0.90 : 0.68;
+            } else if (localFrac > 0.52) {
+              if (isOuterRim && ((k + tick) % 5 === 0)) {
+                ctx.fillStyle = COLORS.wraithEye;
+                ctx.globalAlpha = 0.72;
+              } else {
+                ctx.fillStyle = isOuterRim ? COLORS.wraithBright : (isMidBand ? COLORS.wraithJade : COLORS.wraithDark);
+                ctx.globalAlpha = isOuterRim ? 0.64 : (isMidBand ? 0.46 : 0.30);
+              }
+            } else {
+              ctx.fillStyle = isOuterRim ? COLORS.wraithJade : COLORS.wraithDark;
+              ctx.globalAlpha = isOuterRim ? 0.38 : 0.24;
+            }
+            const sz = (isOuterRim && localFrac > 0.72) ? (u + 1) : u;
+            ctx.fillRect(cx + gx * u, cy + gy * u, sz, sz);
+          }
+        }
+
+        // Detached kinetic trailing pixel flecks whipping off the swept rim
+        for (let f = 0; f < 3; f++) {
+          const fPhase = ((time * 9 + i * 0.37 + f * 0.33) % 1);
+          const fAng = tipAng - (0.34 + fPhase * (arcSpan + 0.28));
+          const fRad = 44 + f * 11 + ((tick + f) % 2) * 2;
+          const fx = cx + Math.round((Math.cos(fAng) * fRad) / u) * u;
+          const fy = cy + Math.round((Math.sin(fAng) * fRad) / u) * u;
+          ctx.globalAlpha = (1 - fPhase) * 0.82;
+          ctx.fillStyle = f === 2 ? '#ffffff' : (f === 1 ? COLORS.wraithEye : COLORS.wraithBright);
+          ctx.fillRect(fx, fy, u, u);
+        }
+      }
+      ctx.globalAlpha = 0.96;
+    } else {
+      // Alpha Test legacy animated triple wireframe slash arcs
+      const pulseSpan = 0.72 + Math.sin(time * 28) * 0.14;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(ws.spinAngle);
+      for (let i = 0; i < WING_BLADES_DUAL_COUNT; i++) {
+        if ((ws.blades[i] || 0) <= 0) continue;
+        const a = i * (Math.PI * 0.5);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 62, a - pulseSpan, a);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(230, 236, 245, 0.30)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 49, a - pulseSpan * 0.72, a);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
-    ctx.restore();
 
     for (let i = 0; i < WING_BLADES_DUAL_COUNT; i++) {
       const hp = ws.blades[i] || 0;
@@ -1281,22 +1746,22 @@ export function drawPlayerWingBlades(ctx, game, time, isPixel = true) {
       ctx.restore();
     }
   } else {
-    // Solo: 2 swept razor wings mounted on each side of Aurex Fighter
+    // Solo: 2 swept razor wings mounted on each side (only draws intact wings with uses > 0!)
     const flutter = Math.sin(time * 16) * 0.04;
-    const hpRatio = ws.uses / Math.max(1, WING_BLADES_SOLO_USES);
-    const flash = ws.flashTimer > 0;
     const mounts = [
-      { ox: -12, oy: -2, ang: Math.PI + 0.46 - flutter, len: 31, hw: 5.5, flip: -1 },
-      { ox: -11, oy:  7, ang: Math.PI - 0.28 + flutter, len: 27, hw: 4.8, flip: -1 },
-      { ox:  12, oy: -2, ang: -0.46 + flutter,          len: 31, hw: 5.5, flip:  1 },
-      { ox:  11, oy:  7, ang:  0.28 - flutter,          len: 27, hw: 4.8, flip:  1 }
+      { idx: 0, ox: -12, oy: -2, ang: Math.PI + 0.46 - flutter, len: 31, hw: 5.5, flip: -1 },
+      { idx: 1, ox: -11, oy:  7, ang: Math.PI - 0.28 + flutter, len: 27, hw: 4.8, flip: -1 },
+      { idx: 2, ox:  12, oy: -2, ang: -0.46 + flutter,          len: 31, hw: 5.5, flip:  1 },
+      { idx: 3, ox:  11, oy:  7, ang:  0.28 - flutter,          len: 27, hw: 4.8, flip:  1 }
     ];
     for (const m of mounts) {
+      const hp = ws.blades[m.idx] || 0;
+      if (hp <= 0) continue;
       ctx.save();
       ctx.translate(p.x + m.ox, p.y + m.oy);
       ctx.rotate(m.ang);
       if (m.flip < 0) ctx.scale(1, -1);
-      drawSteppedBladeLocal(ctx, m.len, m.hw, flash, isPixel, hpRatio);
+      drawSteppedBladeLocal(ctx, m.len, m.hw, ws.bladeFlash[m.idx] > 0, isPixel, clamp(hp / WING_BLADES_SOLO_USES_EACH, 0, 1));
       ctx.restore();
     }
   }

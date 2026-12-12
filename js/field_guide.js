@@ -48,10 +48,13 @@ import {
   FORCE_QUIT_DUR,
   FORCE_QUIT_TOGGLE_INTERVAL,
   GHOST_BLAST_DEBUFF_DUR,
+  GHOST_FATAL_BLAST_RADIUS,
   GHOST_FATAL_BURN_DUR,
   GHOST_FATAL_FIRST_LOCK_MAX,
   GHOST_FATAL_FIRST_LOCK_MIN,
   GHOST_FATAL_HP,
+  GHOST_FATAL_LINGER_MAX,
+  GHOST_FATAL_LINGER_MIN,
   GHOST_FATAL_LOCK_COOLDOWN,
   GHOST_FATAL_LOCK_DUR,
   GHOST_FATAL_REGEN_AMT,
@@ -229,7 +232,7 @@ export const FIELD_GUIDE_ENTRIES = [
     lines: [
       `Ghost Process (${GHOST_PROCESS_HP} HP) drifts off-screen and wraps from new edges without counting as re-entry, firing 3x-sized glitch fireballs (2 hits to kill: 1st unshielded hit burns your gauge & marks you with a subtle burning aura for ${GHOST_FIRE_AURA_DUR}s; a 2nd fireball or ANY Ghost/Fatal.ERR death AoE while marked kills you!). After ${GHOST_TRANSFORM_DELAY}s alive it morphs into Fatal.ERR (${GHOST_FATAL_HP} HP, strictly max 1 on field, no ranged shots).`,
       `Fatal.ERR locks on (100%) ${GHOST_FATAL_FIRST_LOCK_MIN}–${GHOST_FATAL_FIRST_LOCK_MAX}s after morphing for ${GHOST_FATAL_LOCK_DUR}s at half speed, then enters a ${GHOST_FATAL_LOCK_COOLDOWN}s cooldown (+${GHOST_FATAL_REGEN_AMT} HP every ${GHOST_FATAL_REGEN_INTERVAL}s for ${GHOST_FATAL_REGEN_DUR}s) before retrying lock-on at ${pct(GHOST_FATAL_RELOCK_CHANCE)}. Touching Fatal.ERR wipes ALL shields at once (including Prism Shields) or takes 2 lives if unshielded!`,
-      `Death flames (when unmarked): Ghost Process drops a Lightning-sized glitch blast (-50% power-up DMG for ${GHOST_BLAST_DEBUFF_DUR}s); Fatal.ERR's +20% larger flame sets your Power-Up Gauge on fire for ${GHOST_FATAL_BURN_DUR}s (locking all power-ups & buttons EXCEPT Force Quit / Purge).`,
+      `Death flames (when unmarked): Ghost Process drops a Lightning-sized glitch blast (-50% power-up DMG for ${GHOST_BLAST_DEBUFF_DUR}s); Fatal.ERR's larger ${GHOST_FATAL_BLAST_RADIUS}px (+32% vs 1st form) glitch flame lingers for an additional ${GHOST_FATAL_LINGER_MIN}–${GHOST_FATAL_LINGER_MAX}s and sets your Power-Up Gauge on fire for ${GHOST_FATAL_BURN_DUR}s (locking all power-ups & buttons EXCEPT Force Quit / Purge).`,
       `Purge Capsule arms Force Quit: placement alternates between the Enemy Zone & Player Dodge Zone with no timer. Tap Fire to lock a ${FORCE_QUIT_DUR}s staggered purge that clears zone hazards and deletes random entities scaled to your lives (1 life: 6, 2: 10, 3: 14, 4: 18, 5: ALL — incl. split Bit Bugs, serpent segments & Mirai Legion Botnets). Fatal.ERR (2nd form) is immune to Force Quit! You can keep firing freely while purging.`
     ]
   },
@@ -269,7 +272,7 @@ export const FIELD_GUIDE_ENTRIES = [
     tag: 'SEC 01 W2 / W3+',
     accent: 'cyan',
     lines: [
-      'Spoofs (Wave 2+, 2 HP) carry no guns, dive 1.5x more often with mid-swoop fake-outs back to formation, and have a 25% chance to peel off wave-entry paths early.',
+      'Spoofs (Wave 2+, 2 HP) carry no guns, dive 1.5x faster and 1.5x more often using two fake-outs (mid-swoop snap-back or a deep low-altitude bottom U-turn scoop back up the flank), and have a 25% chance to peel off wave-entry paths early.',
       'Lancers (Wave 3+, 5 HP) fire twin bolts straight down and descend in a stepped, stop-and-surge marching cadence while swaying across their locked vertical lane.'
     ]
   },
@@ -280,7 +283,7 @@ export const FIELD_GUIDE_ENTRIES = [
     accent: 'emerald',
     lines: [
       'Wraith (4 HP) is the fastest enemy in the Nexus (slowing to normal ship speed for 6s after launching 4 ranged blades). Its detached blades block Homing Missiles, and its spinning 3-blitz melee rotor shreds shields and deflects Plasma Rings.',
-      'Razor Capsule equips Wing Blades (2 wings/side, 1 dmg/0.2s, deflects projectiles, 20 uses or 16s). While Dual Fighter is active, they form 4 giant clockwise Spinning Swords (2 dmg/slice, 5 uses per sword before breaking). Both forms count as shields and are wiped by FATAL.ERR.'
+      'Razor Capsule equips Wing Blades (2 wings/side, 1 dmg/0.2s, 10 uses per individual wing [40 total], no timer). Dual Fighter forges 4 giant clockwise Spinning Swords (2 dmg/slice, 15 uses per sword [60 total], no timer). Deflected threats ricochet back into enemies (1 dmg standard projectiles, 1.5 dmg blitzing Botnets, 2 dmg Metamorph snipers). Both forms count as shields and are wiped by FATAL.ERR.'
     ]
   },
 

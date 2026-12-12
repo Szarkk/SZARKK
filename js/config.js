@@ -213,7 +213,9 @@ export const GHOST_WRAP_PAUSE = 0.34;           // Brief offscreen glitch phase 
 export const GHOST_BLAST_RADIUS = 78;           // Same AoE radius as Lightning Cannon (78px)
 export const GHOST_BLAST_PWR_DMG_MULT = 0.50;   // -50% power-up damage when caught in 1st Form glitch flame
 export const GHOST_BLAST_DEBUFF_DUR = 8.0;      // 8.0s power-up damage reduction duration
-export const GHOST_FATAL_BLAST_RADIUS = Math.round(78 * 1.20); // 94px (+20% larger glitch flame on Fatal.ERR death!)
+export const GHOST_FATAL_BLAST_RADIUS = Math.round(78 * 1.20 * 1.10); // 103px (+10% over previous 94px, +32% larger than 1st form 78px!)
+export const GHOST_FATAL_LINGER_MIN = 2.0;        // Additional min seconds Fatal.ERR glitch flame lingers after detonation
+export const GHOST_FATAL_LINGER_MAX = 6.0;        // Additional max seconds Fatal.ERR glitch flame lingers after detonation
 export const GHOST_FATAL_BURN_DUR = 8.0;        // 8.0s burning glitch gauge disabling power-ups (except Force Quit / Purge!)
 export const GHOST_DROP_PURGE = 0.10;           // 10% Purge Capsule drop chance
 export const PURGE_POWERUP_START_SECTOR = 10;   // Purge Capsule (Force Quit) unlocks Sector 10+
@@ -271,12 +273,16 @@ export const ZERO_DAY_BULLET_INFECT_CHANCE = 0.05; // Zero-Day bullets: 5% chanc
 export const ZERO_DAY_BULLET_SPEED = 380;       // Half player bullet speed (760 * 0.5 = 380 px/s)
 export const ZERO_DAY_BULLET_DMG = 0.5;         // Half player bullet damage (0.5 dmg)
 
+// MIXED SQUAD WAVE ENTRY (40% chance per live wave to assign distinct entry paths per mirrored row band)
+export const MIXED_ENTRY_CHANCE = 0.40;
+
 // SPOOF (Sector 01 Wave 2+ Normal Decoy Diver) & LANCER (Sector 01 Wave 3+ Advanced Siege Striker)
 export const SPOOF_START_SECTOR = 1;
 export const SPOOF_START_WAVE = 2;
 export const SPOOF_HP = 2;
 export const SPOOF_DIVE_RATE_MULT = 1.5;          // Dives 1.5x more frequently than standard scouts
-export const SPOOF_FAKEOUT_CHANCE = 0.40;         // 40% chance to abort a dive mid-swoop and return to formation
+export const SPOOF_DIVE_SPEED_MULT = 1.5;         // Dives 1.5x faster during attack swoops
+export const SPOOF_FAKEOUT_CHANCE = 0.50;         // 50% chance to fake out: half mid-dive snap-back, half low bottom U-turn scoop
 export const SPOOF_EARLY_BREAK_CHANCE = 0.25;     // 25% chance to break off its wave-entry curve early and dive
 
 export const LANCER_START_SECTOR = 1;
@@ -285,7 +291,7 @@ export const LANCER_HP = 5;
 export const LANCER_MARCH_FAST_SPEED = 82;        // Downward surge phase speed during stepped lane advance
 export const LANCER_MARCH_BRACE_SPEED = 24;       // Brief slow brace phase between downward surges
 export const LANCER_LANE_SWAY_AMP = 28;           // Smooth horizontal oscillation around locked dive lane
-export const LANCER_DIVE_FIRE_INTERVAL = 1.25;    // Straight-down twin plasma salvo cadence while advancing
+export const LANCER_DIVE_FIRE_INTERVAL = 2.50;    // Straight-down twin plasma salvo cadence while advancing (2x slower)
 
 // WRAITH (Sector 05+ Elite Bladed Dragonfly — Fastest Enemy in the Game)
 export const WRAITH_START_SECTOR = 5;
@@ -308,16 +314,22 @@ export const WRAITH_MELEE_SHRED_INTERVAL = 0.18;  // Rapid shield-shred contact 
 export const WRAITH_DROP_RAZOR = 0.10;            // 10% Razor Capsule (Wing Blades) drop
 export const WRAITH_DROP_CIPHER = 0.01;           // 1% Cipher Capsule (Bit Render) drop
 
-// RAZOR CAPSULE -> WING BLADES (Solo) / SPINNING SWORDS (Dual Fighter)
+// RAZOR CAPSULE -> WING BLADES (Solo) / SPINNING SWORDS (Dual Fighter) — NO TIMER (use-based until broken!)
 export const RAZOR_POWERUP_START_SECTOR = 5;
-export const WING_BLADES_DURATION = 16.0;         // 16.0s max duration (pauses during banners/wave gaps/gauge burn)
-export const WING_BLADES_SOLO_USES = 20;          // 20 shared total uses (bullet deflections + enemy contact slices)
+export const WING_BLADES_DURATION = 0;            // No duration timer — persists until all blades break or wiped by FATAL.ERR
+export const WING_BLADES_SOLO_COUNT = 4;          // 4 individual bladed wings (2 per side)
+export const WING_BLADES_SOLO_USES_EACH = 10;     // 10 uses per individual wing before breaking (40 total)
+export const WING_BLADES_SOLO_USES = WING_BLADES_SOLO_COUNT * WING_BLADES_SOLO_USES_EACH; // 40 total solo uses
 export const WING_BLADES_SOLO_DMG = 1.0;          // 1.0 dmg per wing contact tick (solo)
 export const WING_BLADES_HIT_INTERVAL = 0.20;     // 1 dmg per 0.2s per target (solo) / per blade-target (dual)
 export const WING_BLADES_DUAL_COUNT = 4;          // 4 oversized quad clockwise-spinning sword wings (Dual Fighter)
-export const WING_BLADES_DUAL_USES_EACH = 5;      // Each individual Spinning Sword holds 5 uses before breaking
+export const WING_BLADES_DUAL_USES_EACH = 15;     // 15 uses per Spinning Sword before breaking (60 total)
+export const WING_BLADES_DUAL_USES = WING_BLADES_DUAL_COUNT * WING_BLADES_DUAL_USES_EACH; // 60 total dual uses
 export const WING_BLADES_DUAL_DMG = 2.0;          // 2.0 dmg per Spinning Sword slice (Dual Fighter)
 export const WING_BLADES_SPIN_SPEED = 4.2;        // Moderate clockwise angular velocity (rad/s)
+export const WING_BLADES_DEFLECT_DMG = 1.0;       // Ricocheted standard projectiles / Wraith blades / orbs deal 1.0 dmg
+export const WING_BLADES_DEFLECT_SNIPER_DMG = 2.0;// Ricocheted Metamorph sniper shots deal 2.0 dmg
+export const WING_BLADES_DEFLECT_BOTNET_DMG = 1.5;// Ricocheted blitzing Botnets deal 1.5 dmg on impact
 
 export const UNIT_META = {
   DRONE:                { tier: 1, cost: 1, minSec: 1 },
@@ -545,12 +557,14 @@ export const COLORS = {
   bitBugInvLime: '#8d3dff',
   bitBugInvGold: '#ff284d',
   bitBugInvBright: '#d4dcff',
-  // Phantom Jade / Chrome-Silver Razor palette for Wraith & Razor Capsule (Wing Blades)
-  wraithOutline: '#061714',
-  wraithDark: '#0e3f36',
-  wraithJade: '#16b38f',
-  wraithBright: '#6effd2',
-  wraithChrome: '#e2fff6',
+  // Liquid Mercury palette (Smoked Obsidian, Mirror Steel-Chrome & Ruby Eyes) for Wraith & Razor Capsule (Wing Blades)
+  wraithOutline: '#0d0f14',
+  wraithDark: '#3b414e',
+  wraithJade: '#9ea8ba',
+  wraithBright: '#e6ecf5',
+  wraithChrome: '#ffffff',
+  wraithEye: '#ff5c7c',
+  wraithEyeCore: '#ffd9e1',
   // Holographic Sky-Mirage palette for Spoof (Sector 01 W2+ decoy scout)
   spoofDeep: '#0c2952',
   spoofSky: '#38c0ff',
@@ -930,17 +944,18 @@ export const ARCHIVE_ENTRIES = [
       { text: 'SHIELD LAYER', cls: 'warn' }
     ],
     statBoxes: [
-      { label: 'SOLO DMG', value: `${WING_BLADES_SOLO_DMG.toFixed(0)}`, sub: 'EVERY 0.2S', tone: 'dmg' },
-      { label: 'USES', value: `${WING_BLADES_SOLO_USES}`, sub: 'OR 16.0S', tone: 'ammo' },
-      { label: 'DUAL SWORDS', value: `${WING_BLADES_DUAL_DMG.toFixed(0)} x${WING_BLADES_DUAL_COUNT}`, sub: `${WING_BLADES_DUAL_USES_EACH} USES EACH`, tone: 'strong' }
+      { label: 'SOLO WINGS', value: `${WING_BLADES_SOLO_USES_EACH} x${WING_BLADES_SOLO_COUNT}`, sub: `${WING_BLADES_SOLO_USES} • NO TIMER`, tone: 'ammo' },
+      { label: 'SLICE DMG', value: `${WING_BLADES_SOLO_DMG.toFixed(0)} / ${WING_BLADES_DUAL_DMG.toFixed(0)}`, sub: 'SOLO / DUAL', tone: 'dmg' },
+      { label: 'DUAL SWORDS', value: `${WING_BLADES_DUAL_USES_EACH} x${WING_BLADES_DUAL_COUNT}`, sub: `${WING_BLADES_DUAL_USES} • NO TIMER`, tone: 'strong' }
     ],
     specRows: [
-      { label: 'SOLO MODE', value: `2 bladed wings per side — deflects enemy projectiles & deals ${WING_BLADES_SOLO_DMG} dmg per ${WING_BLADES_HIT_INTERVAL}s on contact (${WING_BLADES_SOLO_USES} shared uses or ${WING_BLADES_DURATION.toFixed(0)}s)` },
-      { label: 'DUAL FIGHTER', value: `Transforms into ${WING_BLADES_DUAL_COUNT} giant clockwise-spinning SPINNING SWORDS dealing ${WING_BLADES_DUAL_DMG} dmg per slice; each sword holds ${WING_BLADES_DUAL_USES_EACH} uses before shattering (${WING_BLADES_DURATION.toFixed(0)}s max)`, tone: 'strong' },
+      { label: 'SOLO MODE', value: `2 bladed wings per side (${WING_BLADES_SOLO_USES_EACH} uses per wing, ${WING_BLADES_SOLO_USES} total, NO timer) — deflects & ricochets projectiles & blitzing Botnets, deals ${WING_BLADES_SOLO_DMG} dmg per ${WING_BLADES_HIT_INTERVAL}s; each wing breaks individually at 0` },
+      { label: 'DUAL FIGHTER', value: `Transforms into ${WING_BLADES_DUAL_COUNT} giant clockwise-spinning SPINNING SWORDS dealing ${WING_BLADES_DUAL_DMG} dmg per slice (${WING_BLADES_DUAL_USES_EACH} uses per sword, ${WING_BLADES_DUAL_USES} total, NO timer; +${WING_BLADES_DUAL_USES - WING_BLADES_SOLO_USES} if upgraded mid-pickup, excess kept on ship loss)`, tone: 'strong' },
+      { label: 'RICOCHET DMG', value: `${WING_BLADES_DEFLECT_DMG} dmg standard projectiles • ${WING_BLADES_DEFLECT_BOTNET_DMG} dmg blitzing Botnets • ${WING_BLADES_DEFLECT_SNIPER_DMG} dmg Metamorph snipers`, tone: 'buff' },
       { label: 'SHIELD TAG', value: 'Counts as a shield layer — FATAL.ERR contact wipes all active blades immediately', tone: 'warn' },
       { label: 'HOW TO GET', value: `${_fmtSec(RAZOR_POWERUP_START_SECTOR)}+ • ${_fmtPct(WRAITH_DROP_RAZOR)} Wraith • Light Prism pool` }
     ],
-    fullDesc: `Phantom-jade & chrome-silver Razor Capsule (${_fmtSec(RAZOR_POWERUP_START_SECTOR)}+ • ${_fmtPct(WRAITH_DROP_RAZOR)} drop from Wraiths, plus floating capsules, 1UP reserves & Light Prism pool) — equips your solo Aurex Fighter with 2 bladed wings on each side that deflect incoming bullets and slice touching enemies for ${WING_BLADES_SOLO_DMG} dmg every ${WING_BLADES_HIT_INTERVAL}s (${WING_BLADES_SOLO_USES} total uses across deflections & hits, or ${WING_BLADES_DURATION.toFixed(0)}s duration). While Dual Fighter is active, they forge into ${WING_BLADES_DUAL_COUNT} oversized clockwise-spinning SPINNING SWORDS dealing ${WING_BLADES_DUAL_DMG} dmg per slice; each sword tracks ${WING_BLADES_DUAL_USES_EACH} individual uses before snapping off (uses convert seamlessly on Solo/Dual shifts). Both forms count as active shields and can be wiped instantly by FATAL.ERR contact.`,
+    fullDesc: `Liquid-mercury & mirror-chrome Razor Capsule (${_fmtSec(RAZOR_POWERUP_START_SECTOR)}+ • ${_fmtPct(WRAITH_DROP_RAZOR)} drop from Wraiths, plus floating capsules, 1UP reserves & Light Prism pool) — equips your solo Aurex Fighter with 2 bladed wings on each side that deflect & ricochet incoming projectiles and blitzing Botnets back into enemies (${WING_BLADES_DEFLECT_DMG} dmg standard shots/blades/orbs, ${WING_BLADES_DEFLECT_BOTNET_DMG} dmg blitzing Botnets, ${WING_BLADES_DEFLECT_SNIPER_DMG} dmg Metamorph snipers) and slice touching enemies for ${WING_BLADES_SOLO_DMG} dmg every ${WING_BLADES_HIT_INTERVAL}s. Each of the ${WING_BLADES_SOLO_COUNT} wings holds ${WING_BLADES_SOLO_USES_EACH} uses (${WING_BLADES_SOLO_USES} total) with NO timer and shatters individually once depleted. While Dual Fighter is active, they forge into ${WING_BLADES_DUAL_COUNT} oversized clockwise-spinning SPINNING SWORDS dealing ${WING_BLADES_DUAL_DMG} dmg per slice with ${WING_BLADES_DUAL_USES_EACH} uses each (${WING_BLADES_DUAL_USES} total, NO timer). Upgrading to Dual mid-pickup adds +${WING_BLADES_DUAL_USES_EACH - WING_BLADES_SOLO_USES_EACH} uses per wing (capped at ${WING_BLADES_DUAL_USES_EACH}), and losing a fighter preserves remaining uses. Both forms count as active shields and can be wiped instantly by FATAL.ERR contact.`,
     desc: ''
   },
   {
@@ -1004,11 +1019,11 @@ export const ARCHIVE_ENTRIES = [
     cardClass: 'tier-spoof',
     stats: [
       { text: `HP: ${SPOOF_HP}`, cls: '' },
-      { text: 'NO BULLETS • 1.5x DIVE', cls: 'warn' },
+      { text: `NO BULLETS • ${SPOOF_DIVE_SPEED_MULT}x SPD & RATE`, cls: 'warn' },
       { text: 'FAKE-OUT SWOOPS', cls: 'emerald' },
       { text: `${_fmtPct(SPOOF_EARLY_BREAK_CHANCE)} EARLY BREAK`, cls: 'gold' }
     ],
-    desc: `Holographic decoy scout debuting in ${_fmtSec(SPOOF_START_SECTOR)} Wave ${SPOOF_START_WAVE} (${SPOOF_HP} HP). Carries no ranged weapon, relying on high-pressure bluff dives at ${SPOOF_DIVE_RATE_MULT}x standard frequency — often feinting mid-swoop in a mirage flicker to snap straight back into formation. Has a ${_fmtPct(SPOOF_EARLY_BREAK_CHANCE)} chance to break off its wave-entry flight path early and dive immediately.`
+    desc: `Holographic decoy scout debuting in ${_fmtSec(SPOOF_START_SECTOR)} Wave ${SPOOF_START_WAVE} (${SPOOF_HP} HP). Carries no ranged weapon, relying on high-pressure bluff dives at ${SPOOF_DIVE_SPEED_MULT}x speed and ${SPOOF_DIVE_RATE_MULT}x standard frequency with two fake-out styles — either snapping back to formation mid-swoop in a mirage flicker, or committing deep toward the bottom before whipping through a tight low-altitude U-turn scoop and climbing straight back up the flank into formation. Has a ${_fmtPct(SPOOF_EARLY_BREAK_CHANCE)} chance to break off its wave-entry flight path early and dive immediately.`
   },
   {
     id: 'BOTNET',
@@ -1049,7 +1064,7 @@ export const ARCHIVE_ENTRIES = [
       { text: 'TWIN VERTICAL BARRAGE', cls: 'gold' },
       { text: 'STEPPED LANE ADVANCE', cls: 'warn' }
     ],
-    desc: `Armored twin-rail siege striker debuting in ${_fmtSec(LANCER_START_SECTOR)} Wave ${LANCER_START_WAVE} (${LANCER_HP} HP). Fires twin plasma bolts straight down at standard combat cadence. On attack runs, it locks a vertical lane and executes a stepped, stop-and-surge marching descent while swaying side-to-side — laying down steady dual downward shots until cycling off the bottom edge.`
+    desc: `Armored twin-rail siege striker debuting in ${_fmtSec(LANCER_START_SECTOR)} Wave ${LANCER_START_WAVE} (${LANCER_HP} HP). Fires twin plasma bolts straight down at a measured, deliberate cadence. On attack runs, it locks a vertical lane and executes a stepped, stop-and-surge marching descent while swaying side-to-side — firing periodic dual downward shots until cycling off the bottom edge.`
   },
   {
     id: 'CENTOID',
@@ -1119,7 +1134,7 @@ export const ARCHIVE_ENTRIES = [
       { text: '2-HIT FIREBALL MARK', cls: 'emerald' },
       { text: `DROP: ${_fmtPct(GHOST_DROP_PURGE)} PURGE`, cls: '' }
     ],
-    desc: `Obsidian Aurora floating glitch skull (${_fmtSec(GHOST_PROCESS_START_SECTOR)}+, ${GHOST_PROCESS_HP} HP) drifting at electro-ball speed and wrapping off-screen to emerge from another edge (never counts as re-entry). Fires oversized 3x glitch fireballs (2 hits to kill!): the 1st unshielded hit burns your Power-Up Gauge (${GHOST_FATAL_BURN_DUR.toFixed(0)}s) and marks you with a subtle burning aura for ${GHOST_FIRE_AURA_DUR.toFixed(0)}s — hitting a 2nd fireball or ANY Ghost/Fatal.ERR death explosion while marked kills you! Defeating 1st form bursts a ${GHOST_BLAST_RADIUS}px glitch flame cutting power-up DMG by 50% for ${GHOST_BLAST_DEBUFF_DUR.toFixed(0)}s. If alive for ${GHOST_TRANSFORM_DELAY.toFixed(0)}s (max 1 active at a time), mutates into distorted 2nd form FATAL.ERR (${GHOST_FATAL_HP} HP, no ranged shots): locks on at 100% chance ${GHOST_FATAL_FIRST_LOCK_MIN.toFixed(0)}–${GHOST_FATAL_FIRST_LOCK_MAX.toFixed(0)}s after morphing for ${GHOST_FATAL_LOCK_DUR.toFixed(0)}s at half speed, then enters a ${GHOST_FATAL_LOCK_COOLDOWN.toFixed(0)}s cooldown (regenerating ${GHOST_FATAL_REGEN_AMT} HP every ${GHOST_FATAL_REGEN_INTERVAL}s for ${GHOST_FATAL_REGEN_DUR.toFixed(0)}s) before retrying lock-on at ${_fmtPct(GHOST_FATAL_RELOCK_CHANCE)}. Touching FATAL.ERR wipes ALL shields at once (including Prism Shields), or deducts 2 lives if unshielded! FATAL.ERR is immune to Force Quit. Defeating FATAL.ERR bursts a ${GHOST_FATAL_BLAST_RADIUS}px (+20%) flame burning your Power-Up Gauge for ${GHOST_FATAL_BURN_DUR.toFixed(0)}s (only Force Quit / Purge allowed). ${_fmtPct(GHOST_DROP_PURGE)} Purge Capsule drop.`
+    desc: `Obsidian Aurora floating glitch skull (${_fmtSec(GHOST_PROCESS_START_SECTOR)}+, ${GHOST_PROCESS_HP} HP) drifting at electro-ball speed and wrapping off-screen to emerge from another edge (never counts as re-entry). Fires oversized 3x glitch fireballs (2 hits to kill!): the 1st unshielded hit burns your Power-Up Gauge (${GHOST_FATAL_BURN_DUR.toFixed(0)}s) and marks you with a subtle burning aura for ${GHOST_FIRE_AURA_DUR.toFixed(0)}s — hitting a 2nd fireball or ANY Ghost/Fatal.ERR death explosion while marked kills you! Defeating 1st form bursts a ${GHOST_BLAST_RADIUS}px glitch flame cutting power-up DMG by 50% for ${GHOST_BLAST_DEBUFF_DUR.toFixed(0)}s. If alive for ${GHOST_TRANSFORM_DELAY.toFixed(0)}s (max 1 active at a time), mutates into distorted 2nd form FATAL.ERR (${GHOST_FATAL_HP} HP, no ranged shots): locks on at 100% chance ${GHOST_FATAL_FIRST_LOCK_MIN.toFixed(0)}–${GHOST_FATAL_FIRST_LOCK_MAX.toFixed(0)}s after morphing for ${GHOST_FATAL_LOCK_DUR.toFixed(0)}s at half speed, then enters a ${GHOST_FATAL_LOCK_COOLDOWN.toFixed(0)}s cooldown (regenerating ${GHOST_FATAL_REGEN_AMT} HP every ${GHOST_FATAL_REGEN_INTERVAL}s for ${GHOST_FATAL_REGEN_DUR.toFixed(0)}s) before retrying lock-on at ${_fmtPct(GHOST_FATAL_RELOCK_CHANCE)}. Touching FATAL.ERR wipes ALL shields at once (including Prism Shields), or deducts 2 lives if unshielded! FATAL.ERR is immune to Force Quit. Defeating FATAL.ERR bursts a ${GHOST_FATAL_BLAST_RADIUS}px (+32% vs 1st form) glitch flame that lingers for an additional ${GHOST_FATAL_LINGER_MIN.toFixed(0)}–${GHOST_FATAL_LINGER_MAX.toFixed(0)}s, burning your Power-Up Gauge for ${GHOST_FATAL_BURN_DUR.toFixed(0)}s (only Force Quit / Purge allowed). ${_fmtPct(GHOST_DROP_PURGE)} Purge Capsule drop.`
   },
   {
     id: 'WRAITH',
@@ -1133,7 +1148,7 @@ export const ARCHIVE_ENTRIES = [
       { text: 'BLOCKS HOMING / PLASMA', cls: 'warn' },
       { text: `DROP: ${_fmtPct(WRAITH_DROP_RAZOR)}R / ${_fmtPct(WRAITH_DROP_CIPHER)}C`, cls: 'gold' }
     ],
-    desc: `Phantom-jade 6-winged bladed dragonfly striker (${_fmtSec(WRAITH_START_SECTOR)}+, ${WRAITH_HP} HP) — the fastest-moving enemy in the Nexus, occasionally darting between vantage points at blistering speed. Every ${WRAITH_ATTACK_INTERVAL.toFixed(0)}s it rolls ${_fmtPct(WRAITH_ATTACK_CHANCE)} to unleash a Ranged or Melee assault. RANGED: detaches ${WRAITH_RANGED_BLADES} bladed wings either all at once tightly aimed around your fighter OR in a rapid left-to-right / right-to-left sweep (${WRAITH_RANGED_COOLDOWN.toFixed(0)}s cooldown to regrow; slows to normal ship speed while blades are detached). Detached blades intercept & block Homing Missiles! MELEE: swoops near your fighter spinning its 6 wings like a high-speed rotor that rapidly shreds shields and deflects Plasma Rings, performing ${WRAITH_MELEE_BLITZ_COUNT} short-range moderate-speed blitzes that stop on each targeted point before retargeting — then climbs back into formation for a ${WRAITH_MELEE_COOLDOWN.toFixed(0)}s cooldown. Drops: ${_fmtPct(WRAITH_DROP_RAZOR)} Razor Capsule (Wing Blades), ${_fmtPct(WRAITH_DROP_CIPHER)} Cipher Capsule (Bit Render).`
+    desc: `Liquid-mercury 6-winged bladed dragonfly striker (${_fmtSec(WRAITH_START_SECTOR)}+, ${WRAITH_HP} HP) — the fastest-moving enemy in the Nexus, occasionally darting between vantage points at blistering speed. Every ${WRAITH_ATTACK_INTERVAL.toFixed(0)}s it rolls ${_fmtPct(WRAITH_ATTACK_CHANCE)} to unleash a Ranged or Melee assault. RANGED: detaches ${WRAITH_RANGED_BLADES} bladed wings either all at once tightly aimed around your fighter OR in a rapid left-to-right / right-to-left sweep (${WRAITH_RANGED_COOLDOWN.toFixed(0)}s cooldown to regrow; slows to normal ship speed while blades are detached). Detached blades intercept & block Homing Missiles! MELEE: swoops near your fighter spinning its 6 wings like a high-speed rotor that rapidly shreds shields and deflects Plasma Rings, performing ${WRAITH_MELEE_BLITZ_COUNT} short-range moderate-speed blitzes that stop on each targeted point before retargeting — then climbs back into formation for a ${WRAITH_MELEE_COOLDOWN.toFixed(0)}s cooldown. Drops: ${_fmtPct(WRAITH_DROP_RAZOR)} Razor Capsule (Wing Blades), ${_fmtPct(WRAITH_DROP_CIPHER)} Cipher Capsule (Bit Render).`
   },
   {
     id: 'SENTRY',

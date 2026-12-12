@@ -18,6 +18,7 @@ import { clamp, readLS, writeLS } from './utils.js';
 import {
   ENTRY_PATTERNS,
   SWAY_MODES,
+  buildWaveEntryQueue,
   spawnDirectEnemy,
   spawnEnemyFromItem
 } from './enemies.js';
@@ -394,41 +395,6 @@ export function summarizeFormationUnits(units) {
   return parts.join(' • ');
 }
 
-function buildCustomEntryPath(entryPattern, squad, homeX, homeY) {
-  const fromLeft = squad % 2 === 0;
-  const sx = fromLeft ? -32 : LOGICAL_W + 32;
-  if (entryPattern === 'SPIRAL') {
-    return [
-      { x: fromLeft ? 70 : LOGICAL_W - 70, y: -36 },
-      { x: fromLeft ? LOGICAL_W - 45 : 45, y: 270 },
-      { x: fromLeft ? 95 : LOGICAL_W - 95, y: 360 },
-      { x: homeX, y: homeY }
-    ];
-  }
-  if (entryPattern === 'TOP_DROP') {
-    return [
-      { x: clamp(homeX + (fromLeft ? -90 : 90), 36, LOGICAL_W - 36), y: -34 },
-      { x: fromLeft ? 390 : 90, y: 245 },
-      { x: fromLeft ? 110 : 370, y: 185 },
-      { x: homeX, y: homeY }
-    ];
-  }
-  if (entryPattern === 'PINCER') {
-    return [
-      { x: sx, y: 310 - (squad % 4) * 32 },
-      { x: fromLeft ? 190 : 290, y: 380 },
-      { x: fromLeft ? 375 : 105, y: 175 },
-      { x: homeX, y: homeY }
-    ];
-  }
-  return [
-    { x: sx, y: 118 + (squad % 4) * 26 },
-    { x: fromLeft ? 340 : 140, y: 310 },
-    { x: fromLeft ? 120 : 360, y: 205 },
-    { x: homeX, y: homeY }
-  ];
-}
-
 /**
  * Deploys a normalized Custom Formation onto the Sandbox arena (instant or animated entry!).
  */
@@ -471,9 +437,9 @@ export function deployCustomFormation(game, design, instant = true) {
     return true;
   }
 
-  // Animated fly-in entry!
+  // Animated fly-in entry (shares buildWaveEntryQueue so all 8 patterns + MIXED_SQUADS work identically!)
   const entryPattern = (game.sandbox && game.sandbox.entry) || norm.entry || 'CROSS';
-  let regIdx = 0;
+  const regularSlots = [];
   let legionIdx = 0;
   let centoidIdx = 0;
   for (const u of norm.units) {
@@ -505,20 +471,14 @@ export function deployCustomFormation(game, design, instant = true) {
       });
       centoidIdx++;
     } else {
-      const squad = u.x < LOGICAL_W * 0.5 ? (regIdx % 2 === 0 ? 0 : 2) : (regIdx % 2 === 0 ? 1 : 3);
-      game.waveQueue.push({
-        delay: 0.16 + regIdx * 0.075,
-        type: u.t,
-        homeX: u.x,
-        homeY: u.y,
-        rowIdx: clamp(Math.floor((u.y - 70) / 62), 0, 3),
-        path: buildCustomEntryPath(entryPattern, squad, u.x, u.y),
-        pathDur: 1.25,
-        challenge: false,
-        challengeElite: false
-      });
-      regIdx++;
+      const rowIdx = clamp(Math.floor((u.y - 70) / 62), 0, 3);
+      const squad = rowIdx * 2 + (u.x < LOGICAL_W * 0.5 ? 0 : 1);
+      regularSlots.push({ type: u.t, homeX: u.x, homeY: u.y, rowIdx, squad });
     }
+  }
+  if (regularSlots.length > 0) {
+    regularSlots.sort((a, b) => a.squad - b.squad);
+    game.waveQueue.push(...buildWaveEntryQueue(entryPattern, regularSlots, 1.25));
   }
   game.waveQueue.sort((a, b) => a.delay - b.delay);
   game.sectorPhase = 'ENTRY';

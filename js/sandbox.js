@@ -518,6 +518,7 @@ export function clearSandboxArena(game, keepCapsules = false) {
   game.enemies = [];
   game.enemyBullets = [];
   game.wraithBlades = [];
+  game.deflectedProjectiles = [];
   game.enforcerWings = [];
   game.threadTrails = [];
   game.electroBalls = [];

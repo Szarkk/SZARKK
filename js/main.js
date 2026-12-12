@@ -61,6 +61,7 @@ import {
 } from './ghost_bitbug.js';
 import {
   createWingBladesState,
+  updateDeflectedProjectiles,
   updateWingBlades,
   updateWraithBlades
 } from './wraith_razor.js';
@@ -349,6 +350,7 @@ export class SzarkkGame {
     this.enemyBuffWaves = [];
     this.enemyBullets = [];
     this.wraithBlades = [];
+    this.deflectedProjectiles = [];
     this.enemies = [];
     this.enforcerWings = [];
     this.threadTrails = [];
@@ -789,7 +791,7 @@ export class SzarkkGame {
       destroyAndCollectCapsule
     });
     updateGhostFlames(this, dt, isPlasmaShieldActive, isLightningShieldActive);
-    updateWingBlades(this, dt, {
+    const razorCombatHooks = {
       removePowerupSlot,
       isPlasmaShieldActive,
       isSentryByteShieldActive,
@@ -802,7 +804,9 @@ export class SzarkkGame {
       },
       spawnBurst: (g, x, y, col, n, spd) => g.spawnDeleteBurst(x, y, col, n, spd, 'PLAYER'),
       spawnScorePopup: (g, x, y, txt, col) => g.spawnPopup(x, y, txt, col, 0.85)
-    });
+    };
+    updateWingBlades(this, dt, razorCombatHooks);
+    updateDeflectedProjectiles(this, dt, razorCombatHooks);
     updateWraithBlades(this, dt, {
       getPlayerShipOffsets: (g) => (g.player && g.player.dual ? [-14, 14] : [0]),
       isPlasmaShieldActive,

@@ -40,6 +40,8 @@ import {
   GHOST_FATAL_FIRST_LOCK_MAX,
   GHOST_FATAL_FIRST_LOCK_MIN,
   GHOST_FATAL_HP,
+  GHOST_FATAL_LINGER_MAX,
+  GHOST_FATAL_LINGER_MIN,
   GHOST_FATAL_LOCK_COOLDOWN,
   GHOST_FATAL_LOCK_DUR,
   GHOST_FATAL_LOCK_SPEED_MULT,
@@ -572,6 +574,10 @@ export function spawnGhostDeathFlame(game, e, opts = null) {
   if (opts && opts.fromForceQuit) return; // Force Quit cleanly terminates without self-burning!
   const isFatal = e.ghostPhase === 2;
   const maxR = isFatal ? GHOST_FATAL_BLAST_RADIUS : GHOST_BLAST_RADIUS;
+  const blastDur = isFatal ? 0.96 : 0.80;
+  const lingerDur = isFatal
+    ? (GHOST_FATAL_LINGER_MIN + Math.random() * (GHOST_FATAL_LINGER_MAX - GHOST_FATAL_LINGER_MIN))
+    : 0;
   if (!Array.isArray(game.ghostFlames)) game.ghostFlames = [];
   game.ghostFlames.push({
     x: clamp(e.x, 12, LOGICAL_W - 12),
@@ -580,7 +586,11 @@ export function spawnGhostDeathFlame(game, e, opts = null) {
     maxRadius: maxR,
     isFatal,
     age: 0,
-    maxLife: isFatal ? 0.96 : 0.80,
+    blastDur,
+    lingerDur,
+    maxLife: blastDur + lingerDur,
+    animPhase: 0,
+    isLingering: false,
     hitPlayer: false,
     seed: Math.floor(Math.random() * 9999)
   });
@@ -594,13 +604,21 @@ export function updateGhostFlames(game, dt, isPlasmaShieldFn, isLightningShieldF
   for (let i = game.ghostFlames.length - 1; i >= 0; i--) {
     const fl = game.ghostFlames[i];
     fl.age += dt;
-    const u = clamp(fl.age / Math.max(0.01, fl.maxLife), 0, 1);
-    const expand = 1 - Math.pow(1 - Math.min(1, u * 1.65), 3);
+    const blastDur = Math.max(0.01, fl.blastDur || fl.maxLife);
+    const lingerDur = Math.max(0, fl.lingerDur || 0);
+    const hasLinger = !!fl.isFatal && lingerDur > 0;
+    const uBlast = clamp(fl.age / blastDur, 0, 1);
+    const settle = hasLinger ? clamp((uBlast - 0.56) / 0.44, 0, 1) : 0;
+    const lingerMix = settle * settle * (3 - 2 * settle);
+    fl.animPhase = (fl.animPhase || 0) + dt * (1 - 0.56 * lingerMix);
+    fl.isLingering = hasLinger && fl.age > blastDur;
+    const expand = 1 - Math.pow(1 - Math.min(1, uBlast * 1.65), 3);
     fl.radius = lerp(16, fl.maxRadius, expand);
+    const hazardActive = hasLinger ? (fl.age <= fl.maxLife - 0.22) : (uBlast <= 0.78);
 
     if (
       !fl.hitPlayer &&
-      u <= 0.78 &&
+      hazardActive &&
       p &&
       p.alive &&
       !p.capturedById &&

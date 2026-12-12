@@ -6501,48 +6501,48 @@ button.pwr-ready-btn.pwr-purge {
    WRAITH / RAZOR CAPSULE (WING BLADES), SPOOF & LANCER THEME TOKENS
    ========================================================================= */
 #powerup-gauge-bar.pwr-razor {
-  border-top-color: #16b38f;
-  box-shadow: inset 0 1px 0 rgba(226, 255, 246, 0.36), 0 -4px 18px rgba(22, 179, 143, 0.44);
+  border-top-color: #9ea8ba;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 -4px 18px rgba(158, 168, 186, 0.44);
 }
 .pwr-slot.pwr-razor .pwr-gauge-name,
 .pwr-slot.pwr-razor .pwr-gauge-val,
 .flt-pwr-slot.pwr-razor .flt-pwr-val {
-  color: #a8ffe6;
-  text-shadow: 0 0 8px rgba(22, 179, 143, 0.85);
+  color: #eef2f8;
+  text-shadow: 0 0 8px rgba(230, 236, 245, 0.72);
 }
 .pwr-slot.pwr-razor .pwr-gauge-track,
 .flt-pwr-slot.pwr-razor .flt-pwr-track {
-  --px-bdr: #16b38f;
-  border-color: rgba(110, 255, 210, 0.82);
-  background: #041612;
+  --px-bdr: #9ea8ba;
+  border-color: rgba(230, 236, 245, 0.80);
+  background: #0d0f14;
 }
 .pwr-slot.pwr-razor .pwr-gauge-fill,
 .flt-pwr-slot.pwr-razor .flt-pwr-fill {
-  background: linear-gradient(90deg, #0e6f58 0%, #16b38f 50%, #6effd2 88%, #ffffff 100%);
-  box-shadow: 0 0 12px rgba(110, 255, 210, 0.68);
+  background: linear-gradient(90deg, #3b414e 0%, #9ea8ba 46%, #e6ecf5 82%, #ffffff 100%);
+  box-shadow: 0 0 12px rgba(230, 236, 245, 0.62);
 }
 button.pwr-ready-btn.pwr-razor {
-  --px-bg: #051c16;
-  --px-pip: #e2fff6;
-  --px-top: #6effd2;
-  --px-sides: #16b38f;
-  --px-bot: #0b5242;
-  --px-in: rgba(22, 179, 143, 0.32);
-  --px-halo: rgba(110, 255, 210, 0.56);
-  background: linear-gradient(180deg, #072921 0%, #051c16 60%, #041310 100%);
+  --px-bg: #12151e;
+  --px-pip: #ff5c7c;
+  --px-top: #ffffff;
+  --px-sides: #9ea8ba;
+  --px-bot: #3b414e;
+  --px-in: rgba(158, 168, 186, 0.32);
+  --px-halo: rgba(230, 236, 245, 0.54);
+  background: linear-gradient(180deg, #202430 0%, #141720 60%, #0d0f14 100%);
 }
 .sbx-pwr-item.sbx-c-razor,
 .sbx-chip.sbx-c-razor {
-  --px-bdr: #16b38f;
-  color: #9effe2 !important;
-  background: linear-gradient(135deg, #051c16, #0d4035) !important;
+  --px-bdr: #9ea8ba;
+  color: #e6ecf5 !important;
+  background: linear-gradient(135deg, #10131a, #2c313d) !important;
 }
 .sbx-chip.sbx-c-razor.selected,
 .sbx-chip.sbx-c-razor.is-active,
 .sbx-pwr-item.sbx-c-razor.is-active {
-  --px-bdr: #e2fff6;
+  --px-bdr: #ff5c7c;
   color: #ffffff !important;
-  background: linear-gradient(90deg, rgba(22, 179, 143, 0.42), rgba(110, 255, 210, 0.34)) !important;
+  background: linear-gradient(90deg, rgba(158, 168, 186, 0.38), rgba(230, 236, 245, 0.32)) !important;
 }
 .sbx-chip.sbx-c-spoof {
   --px-bdr: #38c0ff;
@@ -6564,9 +6564,9 @@ button.pwr-ready-btn.pwr-razor {
 }
 .archive-card.tier-pwr-razor,
 .archive-card.tier-wraith {
-  --px-bdr: rgba(22, 179, 143, 0.86);
-  border-color: rgba(110, 255, 210, 0.62);
-  background: linear-gradient(155deg, rgba(4, 22, 18, 0.97), rgba(12, 54, 45, 0.9));
+  --px-bdr: rgba(158, 168, 186, 0.88);
+  border-color: rgba(230, 236, 245, 0.60);
+  background: linear-gradient(155deg, rgba(13, 15, 20, 0.97), rgba(46, 52, 64, 0.90));
 }
 .archive-card.tier-spoof {
   --px-bdr: rgba(56, 192, 255, 0.84);
@@ -6579,9 +6579,9 @@ button.pwr-ready-btn.pwr-razor {
   background: linear-gradient(155deg, rgba(22, 28, 44, 0.96), rgba(54, 38, 18, 0.9));
 }
 .tier-badge.razor {
-  --px-bdr: rgba(110, 255, 210, 0.82);
-  color: #a8ffe6;
-  background: rgba(6, 36, 29, 0.9);
+  --px-bdr: rgba(230, 236, 245, 0.80);
+  color: #eef2f8;
+  background: rgba(24, 28, 36, 0.92);
 }
 .tier-badge.spoof {
   --px-bdr: rgba(56, 192, 255, 0.84);
@@ -6593,14 +6593,14 @@ button.pwr-ready-btn.pwr-razor {
   color: #ffe8b3;
   background: rgba(44, 32, 14, 0.9);
 }
-.archive-capsule-label.cap-razor { color: #8cffe0; }
+.archive-capsule-label.cap-razor { color: #d8e0ed; }
 .sector-unit-cap.cap-razor {
-  color: #a8ffe6;
-  border-color: rgba(22, 179, 143, 0.56);
-  background: rgba(5, 28, 22, 0.88);
+  color: #eef2f8;
+  border-color: rgba(158, 168, 186, 0.64);
+  background: rgba(18, 21, 30, 0.90);
 }
 .lb-pwr-chip.pwr-razor {
-  color: #a8ffe6;
-  border-color: rgba(22, 179, 143, 0.82);
-  background: rgba(5, 28, 22, 0.90);
+  color: #eef2f8;
+  border-color: rgba(158, 168, 186, 0.82);
+  background: rgba(18, 21, 30, 0.90);
 }

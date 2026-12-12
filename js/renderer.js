@@ -77,6 +77,7 @@ import {
   drawTractorBeam
 } from './sprites.js';
 import {
+  drawDeflectedProjectiles,
   drawPlayerWingBlades,
   drawWraithBlades,
   drawWraithTelegraphs
@@ -722,7 +723,7 @@ export function renderFrame(game) {
 
   // 5) Enemies + Tractor Capacitor Shield ring & fixed drop-lane telegraph during BEAM_APPROACH
   // Wraith speed-burst afterimages, ranged lock sightlines & melee blitz stop-point reticles
-  drawWraithTelegraphs(ctx, game, game.clock);
+  drawWraithTelegraphs(ctx, game, game.clock, isPixelEnemyFx);
 
   // First draw subtle predatory hunt lock-lines for any Master Centophage chasing an entity!
   if (game.centoidChains && game.centoidChains.size > 0) {
@@ -1511,8 +1512,9 @@ export function renderFrame(game) {
     }
   }
 
-  // Detached Wraith ranged razor wing-blades (block Homing Missiles!)
+  // Detached Wraith ranged razor wing-blades & projectiles ricocheted by Wing Blades / Spinning Swords
   drawWraithBlades(ctx, game, game.clock, isPixelEnemyFx);
+  drawDeflectedProjectiles(ctx, game, game.clock, isPixelPlayerFx);
 
   // 10c) Full-Screen Death Cross Lightning (copied across BOTH 32-Bit AND Alpha Test skins!)
   if (game.deathCrossLightnings && game.deathCrossLightnings.length > 0) {

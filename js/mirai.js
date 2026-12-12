@@ -1839,6 +1839,26 @@ export function updateMiraiSystem(game, dt, damageEnemyFn, startDiveFn = null) {
         }
         e.state = 'BOTNET_RETURN';
       }
+    } else if (e.state === 'BOTNET_RICOCHET') {
+      // Moved & collision-tested inside updateDeflectedProjectiles(); smoothly hand back to BOTNET_RETURN when finished
+      if (e.ricochetDone) {
+        e.ricochetDone = false;
+        e.angle = 0;
+        e.blitzTrail = [];
+        if (!e.ricochetHitMid) {
+          if (!e.miraiLegionId && !e.selfOwnerId && Number.isFinite(e.origHomeX) && Number.isFinite(e.origHomeY)) {
+            e.homeX = e.origHomeX;
+            e.homeY = e.origHomeY;
+            e.origHomeX = null;
+            e.origHomeY = null;
+          }
+          const anchor = getBotnetReturnAnchor(game, e);
+          e.x = anchor.x;
+          e.y = -24;
+        }
+        e.ricochetHitMid = false;
+        e.state = 'BOTNET_RETURN';
+      }
     } else if (e.state === 'BOTNET_RETURN') {
       const anchor = getBotnetReturnAnchor(game, e);
       const dx = anchor.x - e.x;
